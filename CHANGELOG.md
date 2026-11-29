@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-29
+
 ### Fixed
 
 - A verb decorator without its parentheses, such as `@method.get` for `@method.get()`, raises `DefinitionError` when the class is defined, naming the endpoint and the fix. The class used to be defined anyway, and the first call failed with a `TypeError` that didn't point at the decorator.
@@ -86,7 +88,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/slatecipher/ClientX/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/slatecipher/ClientX/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/slatecipher/ClientX/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/slatecipher/ClientX/compare/v0.4.0...v0.4.1
