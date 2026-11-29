@@ -129,6 +129,14 @@ def test_an_endpoints_parameters_are_checked_when_it_is_decorated(source: str, m
         method.get("/items")(namespace["call"])  # pyright: ignore[reportCallIssue, reportArgumentType]
 
 
+def test_a_verb_without_parentheses_raises_when_it_is_decorated() -> None:
+    with pytest.raises(DefinitionError, match=r"Endpoint '.*API\.ping': write `@method\.get\(\)`, with parentheses"):
+
+        class API(ClientX):
+            @method.get  # pyright: ignore[reportArgumentType]
+            def ping(self) -> None: ...
+
+
 def test_an_annotation_that_names_an_undefined_type_names_the_endpoint() -> None:
     with pytest.raises(DefinitionError, match=r"Endpoint '.*API\.items': name 'Filters' is not defined"):
 
