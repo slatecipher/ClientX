@@ -12,6 +12,7 @@ from clientx._endpoint import Endpoint
 from clientx._registry import register_endpoint_function
 from clientx._signature import BoundCall, inspect_definition
 from clientx._types import Decoder, MethodType, ToolOptions, UseClientDefault
+from clientx.exceptions import DefinitionError
 
 
 # --- What type checkers see ---------------------------------------------------
@@ -106,7 +107,7 @@ class Method:
     ) -> DecodedEndpointDecorator[D]: ...
     def __call__(
         self,
-        path: str = "",
+        path: str | Callable[..., object] = "",
         *,
         decoder: Decoder | None = None,
         stream: bool = False,
@@ -147,6 +148,7 @@ class Method:
             raise_for_status: Whether a 4xx or 5xx response raises
                 ``httpx2.HTTPStatusError``; ``None`` uses the client's setting.
         """
+        path = _checked_path(self.method, path)
 
         def decorator[T: EndpointOwner, **P, R](func: Callable[Concatenate[T, P], R]) -> Callable[Concatenate[T, P], R]:
             endpoint = Endpoint(
@@ -204,6 +206,19 @@ class Method:
             return endpoint_function
 
         return decorator
+
+
+def _checked_path(method: MethodType, path: str | Callable[..., object]) -> str:
+    """Return ``path``; raise ``DefinitionError`` if it's the decorated method.
+
+    That's a verb without its parentheses, such as ``@method.get``.
+    """
+    if callable(path):
+        raise DefinitionError(
+            f"Endpoint '{path.__qualname__}': write `@method.{method.lower()}()`, with parentheses, even for an "
+            "endpoint with no path."
+        )
+    return path
 
 
 def _check_arguments(endpoint: Endpoint, client: ClientX | AsyncClientX, bound: BoundCall) -> None:

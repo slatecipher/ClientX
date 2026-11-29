@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A verb decorator without its parentheses, such as `@method.get` for `@method.get()`, raises `DefinitionError` when the class is defined, naming the endpoint and the fix. The class used to be defined anyway, and the first call failed with a `TypeError` that didn't point at the decorator.
+
 ## [0.6.0] - 2026-11-24
 
 ### Added
