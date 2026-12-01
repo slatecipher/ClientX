@@ -217,10 +217,6 @@ def plan_request(path_template: str, parameters: Sequence[ParameterInfo], *, is_
         else:
             planned.append(_plan_keyed(parameter, argument))
 
-    # Then the parameters together.
-    _check_one_body(parameters)
-    _check_one_whole_body(parameters)
-    _check_keys(planned)
     return RequestPlan(path=path, parameters=tuple(planned), body=body)
 
 
@@ -239,8 +235,6 @@ class HttpxArgumentSpec:
             messages: ``"Query()"``.
         accepts: Where it goes and what it takes, for messages: ``"the
             headers, which take a plain value"``.
-        body_kind: The kind of body it makes, for the one-body check, or
-            ``None`` if it isn't a body.
         send_options: The ``Send`` options it supports, by field name. Any
             other option set on its parameter raises.
         whole_body: A parameter going there is the whole of it, so there's
@@ -256,15 +250,12 @@ class HttpxArgumentSpec:
             is always left out.
         streams: An iterable value is streamed, so it must match the client:
             sync for a sync client, async for an async one.
-        keys_can_repeat: Two values under one key are both sent, so keys
-            can't clash.
         tuples_are_values: A tuple is one value, not a collection of them.
     """
 
     argument: ClassVar[HttpxArgument]
     helper: ClassVar[str]
     accepts: ClassVar[str]
-    body_kind: ClassVar[str | None] = None
     send_options: ClassVar[frozenset[str]] = frozenset()
     whole_body: ClassVar[bool] = False
     takes_text: ClassVar[bool] = False
@@ -272,26 +263,12 @@ class HttpxArgumentSpec:
     lone_is_body: ClassVar[bool] = False
     sends_null: ClassVar[bool] = False
     streams: ClassVar[bool] = False
-    keys_can_repeat: ClassVar[bool] = False
     tuples_are_values: ClassVar[bool] = False
 
     @classmethod
     def key(cls, name: str, alias: str | None) -> str:
         """Return the key a value is sent under: the alias, or else the name."""
         return alias or name
-
-    @classmethod
-    def clash_key(cls, key: str) -> str:
-        """Return the form of a key that's compared to find clashes: as is."""
-        return key
-
-    @classmethod
-    def check_key(cls, key: str, source: str) -> None:
-        """Raise ``DefinitionError`` if the argument can't send under ``key``.
-
-        ``source`` says where the key comes from, for messages, such as
-        ``"parameter 'note'"``. Any key can be sent, by default.
-        """
 
     @classmethod
     def takes_value(cls, annotation: Any) -> bool:
@@ -351,21 +328,6 @@ class HeadersSpec(HttpxArgumentSpec):
         # FastAPI's Header() does. An alias is sent as written.
         return alias or name.replace("_", "-")
 
-    @classmethod
-    def clash_key(cls, key: str) -> str:
-        # Header names are case-insensitive in HTTP: X-Trace is x-trace.
-        return key.lower()
-
-    @classmethod
-    def check_key(cls, key: str, source: str) -> None:
-        # httpx2 sends header names as ASCII, and would raise UnicodeEncodeError
-        # at the call. A Python name can be any letter, so check them all.
-        if not key.isascii():
-            raise DefinitionError(
-                f"{source.capitalize()} is sent by Header() as {key!r}, which isn't ASCII, and header names must be. "
-                "Give it an ASCII alias."
-            )
-
 
 class DataSpec(HttpxArgumentSpec):
     argument = HttpxArgument.DATA
@@ -373,7 +335,6 @@ class DataSpec(HttpxArgumentSpec):
     accepts = "the form, which takes a plain value or a collection of them"
     takes_text = True
     takes_lists = True
-    body_kind = "a form"
     # json_part sends a value as a JSON part of a multipart form, as some APIs
     # take next to files. The dump options act on a spread model or a JSON
     # part; exclude_none on a JSON part only, since a form leaves out None.
@@ -392,12 +353,10 @@ class FilesSpec(HttpxArgumentSpec):
     argument = HttpxArgument.FILES
     helper = "File()"
     accepts = "the form's files, which take a file or a collection of them"
-    body_kind = "a form"
     # Several files under one field, as from <input type="file" multiple>. They
     # go to httpx2 as a list of pairs, so two File() parameters can share a
     # field too.
     takes_lists = True
-    keys_can_repeat = True
     # A tuple is one file, (filename, content...), so a list of files is a
     # list, not a tuple.
     tuples_are_values = True
@@ -418,7 +377,6 @@ class ContentSpec(HttpxArgumentSpec):
     argument = HttpxArgument.CONTENT
     helper = "Body()"
     accepts = "the raw body"
-    body_kind = "raw content"
     # A Body() parameter is the whole raw body, so there's one.
     whole_body = True
     # httpx2 streams an iterable body: a sync Client takes only a sync one, and
@@ -438,7 +396,6 @@ class JsonSpec(HttpxArgumentSpec):
     argument = HttpxArgument.JSON
     helper = "Json()"
     accepts = "the JSON body"
-    body_kind = "JSON"
     # A lone model is the body, {"name": ...}, as in FastAPI; Send(embed=True)
     # sends it under its name instead, {"user": {"name": ...}}.
     lone_is_body = True
@@ -728,7 +685,7 @@ def _plan_keyed(parameter: ParameterInfo, argument: HttpxArgument) -> PlannedPar
         )
     if spec.takes_lists and all(spec.takes_value(arm) or _is_list_of(arm, spec) for arm in arms):
         return PlannedParameter(parameter.name, argument, key, many=True, only_if_passed=only_if_passed)
-    if spec.takes_text and len(arms) == 1 and _has_fields(arms[0]):
+    if spec.takes_text and len(arms) == 1 and has_fields(arms[0]):
         return _plan_spread(parameter, argument, arms[0])
     raise DefinitionError(
         f"Parameter {parameter.name!r} is marked {spec.helper}, so it goes to {spec.accepts}. {spec.what_fits()}"
@@ -759,13 +716,13 @@ def _plan_spread(parameter: ParameterInfo, argument: HttpxArgument, annotation: 
                 f"{spec.accepts}. Its value type isn't one."
             )
         return SpreadParameter(parameter.name, argument, many=spec.takes_lists, only_if_passed=dump.exclude_unset)
-    if _has_model_serializer(cls):
+    if has_model_serializer(cls):
         # It decides its own keys, so what it dumps is sent, as a mapping is.
         return SpreadParameter(
             parameter.name, argument, many=spec.takes_lists, only_if_passed=dump.exclude_unset, dump=dump
         )
     keys: list[tuple[str, str]] = []
-    for attribute, (field_type, alias) in _fields_of(cls).items():
+    for attribute, (field_type, alias) in fields_of(cls).items():
         if not _fits(field_type, spec):
             raise DefinitionError(
                 f"Parameter {parameter.name!r} is marked {spec.helper}, so each field of {cls.__name__} goes to "
@@ -777,7 +734,7 @@ def _plan_spread(parameter: ParameterInfo, argument: HttpxArgument, annotation: 
     )
 
 
-def _fields_of(cls: type[Any]) -> dict[str, tuple[Any, str | None]]:
+def fields_of(cls: type[Any]) -> dict[str, tuple[Any, str | None]]:
     """Return each field's type and serialization alias, by attribute name.
 
     A model's computed fields count too: they're dumped like fields.
@@ -793,7 +750,7 @@ def _fields_of(cls: type[Any]) -> dict[str, tuple[Any, str | None]]:
     return {field.name: (hints.get(field.name, Any), None) for field in fields(cls)}
 
 
-def _has_model_serializer(cls: type[Any]) -> bool:
+def has_model_serializer(cls: type[Any]) -> bool:
     """Return whether a model or pydantic dataclass has a model serializer."""
     decorators = getattr(cls, "__pydantic_decorators__", None)
     return decorators is not None and bool(decorators.model_serializers)
@@ -806,43 +763,6 @@ def _fits(annotation: Any, spec: type[HttpxArgumentSpec]) -> bool:
     them, or a type that takes either.
     """
     return all(spec.takes_value(arm) or (spec.takes_lists and _is_list_of(arm, spec)) for arm in union_arms(annotation))
-
-
-def _check_keys(planned: Sequence[PlannedParameter | SpreadParameter]) -> None:
-    """Raise ``DefinitionError`` for a key that can't be sent or that clashes.
-
-    Each key is checked by its argument's spec, as a header name must be ASCII.
-    Two values going to one argument under one key clash: httpx2 would keep
-    only one of them, silently. Only keys known now count: a mapping's keys
-    exist only at the call, so a clash with one is the caller's to avoid. An
-    argument whose spec ``keys_can_repeat``, such as files, sends both, so it
-    can't clash.
-    """
-    # Each (argument, clash key) seen so far, to where it came from and its key.
-    sources: dict[tuple[HttpxArgument, str], tuple[str, str]] = {}
-    for item in planned:
-        if isinstance(item, PlannedParameter):
-            keyed = [(item.key, f"parameter {item.name!r}")]
-        elif item.keys is not None:
-            keyed = [(key, f"field {attribute!r} of parameter {item.name!r}") for attribute, key in item.keys]
-        else:
-            continue
-        spec = _SPECS[item.httpx_argument]
-        for key, source in keyed:
-            spec.check_key(key, source)
-        if spec.keys_can_repeat:
-            continue
-        for key, source in keyed:
-            where = (item.httpx_argument, spec.clash_key(key))
-            if where not in sources:
-                sources[where] = (source, key)
-                continue
-            earlier_source, earlier_key = sources[where]
-            sent_as = f"both sent as {key!r}" if key == earlier_key else f"sent as {earlier_key!r} and {key!r}"
-            raise DefinitionError(
-                f"{earlier_source.capitalize()} and {source} are {sent_as} by {spec.helper}, the same key, so "
-                "one would be lost. Rename one, or give it an alias."
-            )
 
 
 # --- The body -----------------------------------------------------------------
@@ -907,44 +827,6 @@ def _check_stream_kind(parameter: ParameterInfo, spec: type[HttpxArgumentSpec], 
                 f"Parameter {parameter.name!r} is marked {spec.helper} with an async iterable, but the endpoint is "
                 "sync, and a sync client streams only an iterable of bytes. Make it an Iterator[bytes], or bytes, "
                 "or move the endpoint to an AsyncClientX."
-            )
-
-
-def _check_one_body(parameters: Sequence[ParameterInfo]) -> None:
-    """Raise ``DefinitionError`` if the parameters mix kinds of body.
-
-    httpx2 sends one body, and given several, it silently drops the others.
-    """
-    body_parameters: list[tuple[str, str]] = []
-    for parameter in parameters:
-        if parameter.httpx_argument is None:  # A path parameter without Url().
-            continue
-        kind = _SPECS[parameter.httpx_argument].body_kind
-        if kind is not None:
-            body_parameters.append((parameter.name, kind))
-    if len({kind for _, kind in body_parameters}) > 1:
-        listed = ", ".join(f"{name!r} ({kind})" for name, kind in body_parameters)
-        raise DefinitionError(
-            f"The parameters make more than one kind of body: {listed}. A request has one body: JSON, "
-            "the raw content of one Body() parameter, or a form of Form() and File() parameters."
-        )
-
-
-def _check_one_whole_body(parameters: Sequence[ParameterInfo]) -> None:
-    """Raise ``DefinitionError`` if two parameters go where only one can.
-
-    That's an argument whose spec has ``whole_body``, such as ``content``: a
-    ``Body()`` parameter is the whole raw body.
-    """
-    names_by_argument: dict[HttpxArgument, list[str]] = {}
-    for parameter in parameters:
-        if parameter.httpx_argument is not None and _SPECS[parameter.httpx_argument].whole_body:
-            names_by_argument.setdefault(parameter.httpx_argument, []).append(repr(parameter.name))
-    for argument, names in names_by_argument.items():
-        if len(names) > 1:
-            raise DefinitionError(
-                f"Parameters {', '.join(names)} are all marked {_SPECS[argument].helper}, but an endpoint "
-                "can have only one."
             )
 
 
@@ -1045,7 +927,7 @@ def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iter
         yield from _walk(arg, seen)
 
 
-def _has_fields(annotation: Any) -> bool:
+def has_fields(annotation: Any) -> bool:
     """Return whether the type is a model, dataclass or mapping: has fields."""
     cls = class_of(annotation)
     return cls is not None and (issubclass(cls, BaseModel | Mapping) or is_dataclass(cls))

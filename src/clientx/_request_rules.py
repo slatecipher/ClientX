@@ -14,11 +14,21 @@ builds its error next to it.
   type that can't be ``None``, which would always fail at the call.
 - Every other parameter needs a helper, which says where it goes, and that
   helper can't be ``Url()``: there's no placeholder for it to fill.
+- A request has one kind of body: JSON, the raw content of one ``Body()``
+  parameter, or a form of ``Form()`` and ``File()`` parameters.
+- Two values sent to one argument under one key clash, as httpx2 would keep
+  only one, but files, which repeat the field. Header names compare
+  case-insensitively, and must be ASCII. A key is the alias, or else the
+  name, a header's ``_`` sent as ``-``; a spread model or dataclass sends each
+  field under its own. A spread mapping's keys, and those of a model with its
+  own model serializer, exist only at the call, so they aren't checked.
 
 The planner still checks the rest, as they move here one group at a time.
 """
 
-from typing import Any
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, cast
 
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
@@ -29,6 +39,9 @@ from clientx._planner import (
     all_plain,
     allows_none,
     class_of,
+    fields_of,
+    has_fields,
+    has_model_serializer,
     is_helper,
     is_send,
     parse_path,
@@ -48,6 +61,22 @@ _HELPER_NAMES: dict[HttpxArgument, str] = {
     HttpxArgument.JSON: "Json()",
 }
 
+# The kind of body each body argument makes. Form() and File() make the same
+# one, a form.
+_BODY_KINDS: dict[HttpxArgument, str] = {
+    HttpxArgument.JSON: "JSON",
+    HttpxArgument.CONTENT: "raw content",
+    HttpxArgument.DATA: "a form",
+    HttpxArgument.FILES: "a form",
+}
+
+# The arguments whose values are sent under a key that can clash. Files can
+# share a key, and Url() and Body() have none.
+_KEYED_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA, HttpxArgument.JSON})
+
+# The arguments that spread a model, dataclass or mapping, a key per field.
+_SPREAD_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
+
 
 # --- Entry point --------------------------------------------------------------
 def check_request_model(path_template: str, model: type[BaseModel]) -> None:
@@ -61,6 +90,7 @@ def check_request_model(path_template: str, model: type[BaseModel]) -> None:
         raise _unfilled_placeholder_error(path_template, missing)
 
     by_name = {placeholder.name: placeholder for placeholder in placeholders}
+    together = _Parameters()
     for name, field_info in model.model_fields.items():
         if error := _find_marked_model_field_error(name, field_info):
             raise error
@@ -73,6 +103,42 @@ def check_request_model(path_template: str, model: type[BaseModel]) -> None:
             raise _missing_helper_error(name, field_info)
         if argument is HttpxArgument.URL:
             raise _url_without_placeholder_error(path_template, name)
+        together.add(name, field_info, argument)
+
+    if error := together.find_error():
+        raise error
+
+
+@dataclass
+class _Parameters:
+    """What the parameters outside the path are checked for together.
+
+    ``check_request_model`` adds each in its one pass, then asks for the first
+    error: more than one kind of body, more than one ``Body()``, then a key that
+    can't be sent or that clashes.
+    """
+
+    # Each body parameter's kind of body, by name.
+    body_kinds: dict[str, str] = field(default_factory=dict[str, str])
+    # The Body() parameters.
+    raw_bodies: list[str] = field(default_factory=list[str])
+    # Each key sent, as (argument, key, source), in parameter order.
+    keys: list[tuple[HttpxArgument, str, str]] = field(default_factory=list[tuple[HttpxArgument, str, str]])
+
+    def add(self, name: str, field_info: FieldInfo, argument: HttpxArgument) -> None:
+        if argument in _BODY_KINDS:
+            self.body_kinds[name] = _BODY_KINDS[argument]
+        if argument is HttpxArgument.CONTENT:
+            self.raw_bodies.append(name)
+        if argument in _KEYED_ARGUMENTS:
+            self.keys.extend((argument, key, source) for key, source in _sent_keys(name, field_info, argument))
+
+    def find_error(self) -> DefinitionError | None:
+        if len(set(self.body_kinds.values())) > 1:
+            return _mixed_body_error(self.body_kinds)
+        if len(self.raw_bodies) > 1:
+            return _several_raw_bodies_error(self.raw_bodies)
+        return _find_key_error(self.keys)
 
 
 # --- Helpers and Send on a model's fields -------------------------------------
@@ -174,3 +240,93 @@ def _url_without_placeholder_error(path_template: str, name: str) -> DefinitionE
         f"Parameter {name!r} is marked Url(), but the path {path_template!r} has no placeholder {{{name}}}. Add "
         "the placeholder, or remove Url()."
     )
+
+
+# --- The body -----------------------------------------------------------------
+def _mixed_body_error(body_kinds: dict[str, str]) -> DefinitionError:
+    """Return the error for parameters that make more than one kind of body.
+
+    httpx2 sends one body, and given several, it silently drops the others.
+    """
+    listed = ", ".join(f"{name!r} ({kind})" for name, kind in body_kinds.items())
+    return DefinitionError(
+        f"The parameters make more than one kind of body: {listed}. A request has one body: JSON, the raw "
+        "content of one Body() parameter, or a form of Form() and File() parameters."
+    )
+
+
+def _several_raw_bodies_error(raw_bodies: list[str]) -> DefinitionError:
+    listed = ", ".join(repr(name) for name in raw_bodies)
+    return DefinitionError(f"Parameters {listed} are all marked Body(), but an endpoint can have only one.")
+
+
+# --- Keys ---------------------------------------------------------------------
+def _sent_keys(name: str, field_info: FieldInfo, argument: HttpxArgument) -> list[tuple[str, str]]:
+    """Return each key a parameter is sent under, with where it comes from.
+
+    A spread parameter sends each field of its type under its own key. A spread
+    mapping, or a model with its own model serializer, has its keys only at
+    the call, so none are known here.
+    """
+    if not _is_spread(field_info, argument):
+        return [(_key(name, field_info.serialization_alias, argument), f"parameter {name!r}")]
+    cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
+    if issubclass(cls, Mapping) or has_model_serializer(cls):
+        return []
+    return [
+        (_key(attribute, alias, argument), f"field {attribute!r} of parameter {name!r}")
+        for attribute, (_, alias) in fields_of(cls).items()
+    ]
+
+
+def _is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
+    """Return whether a parameter is spread, a key per field of its type.
+
+    That's a lone model, dataclass or mapping marked ``Query()``, ``Header()``
+    or ``Form()``, unless it's a form's JSON part. The last ``Send`` wins.
+    """
+    send = next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
+    if argument not in _SPREAD_ARGUMENTS or send.json_part:
+        return False
+    arms = union_arms(field_info.annotation)
+    return len(arms) == 1 and has_fields(arms[0])
+
+
+def _key(name: str, alias: str | None, argument: HttpxArgument) -> str:
+    """Return the key a value is sent under: its alias, or else its name.
+
+    A header name's ``_`` is sent as ``-``, as FastAPI's ``Header()`` does,
+    since Python names can't have ``-``. An alias is sent as written.
+    """
+    if alias:
+        return alias
+    return name.replace("_", "-") if argument is HttpxArgument.HEADERS else name
+
+
+def _find_key_error(keys: list[tuple[HttpxArgument, str, str]]) -> DefinitionError | None:
+    """Return the error for a key that can't be sent or that clashes, if any.
+
+    ``keys`` are each ``(argument, key, source)``, in parameter order. httpx2
+    sends a header name as ASCII, and would raise ``UnicodeEncodeError`` at
+    the call; a Python name can be any letter.
+    """
+    # Each (argument, compared key) seen so far, to its source and key.
+    seen: dict[tuple[HttpxArgument, str], tuple[str, str]] = {}
+    for argument, key, source in keys:
+        is_header = argument is HttpxArgument.HEADERS
+        if is_header and not key.isascii():
+            return DefinitionError(
+                f"{source.capitalize()} is sent by Header() as {key!r}, which isn't ASCII, and header names must "
+                "be. Give it an ASCII alias."
+            )
+        compared = (argument, key.lower() if is_header else key)
+        if compared not in seen:
+            seen[compared] = (source, key)
+            continue
+        earlier_source, earlier_key = seen[compared]
+        sent_as = f"both sent as {key!r}" if key == earlier_key else f"sent as {earlier_key!r} and {key!r}"
+        return DefinitionError(
+            f"{earlier_source.capitalize()} and {source} are {sent_as} by {_HELPER_NAMES[argument]}, the same key, "
+            "so one would be lost. Rename one, or give it an alias."
+        )
+    return None
