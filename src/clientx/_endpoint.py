@@ -22,11 +22,10 @@ from pydantic import BaseModel
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, is_stream
 from clientx._paths import PathPlaceholder, parse_path
-from clientx._planner import RequestPlan, plan_request
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
 from clientx._request_routes import FieldRoute, plan_routes
-from clientx._request_rules import check_request_model
+from clientx._request_rules import check_request_model, request_schema
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._types import BuildRequestKwargs, Decoder, MethodType, ToolOptions, UseClientDefault
 from clientx.exceptions import DefinitionError
@@ -82,8 +81,6 @@ class Endpoint:
         owner: The client or resource class whose body declares the endpoint, or
             ``None`` until that class is defined. An endpoint has one owner, so
             a resource joins its prefix once.
-        request_plan: How a call's arguments become the request, or ``None``
-            until the owner class is defined and calls ``set_up_request_plan``.
         request_model: The pydantic model of the parameters, which validates a
             call's arguments, or ``None`` until ``set_up_request_plan`` builds
             it.
@@ -112,7 +109,6 @@ class Endpoint:
     read_only: bool = field(init=False)
     destructive: bool = field(init=False)
     idempotent: bool = field(init=False)
-    request_plan: RequestPlan | None = field(default=None, init=False)
     request_model: type[BaseModel] | None = field(default=None, init=False, repr=False)
     request_routes: tuple[FieldRoute, ...] | None = field(default=None, init=False, repr=False)
     request_path: tuple[str | PathPlaceholder, ...] = field(default=(), init=False, repr=False)
@@ -310,21 +306,21 @@ class Endpoint:
         """Work out how a call's arguments become the request, once.
 
         It builds the endpoint's request model, checks it against the path,
-        then plans the request. ``_class_setup`` calls it when the owner class
-        is defined, after joining a resource's prefix onto ``raw_path``: the
-        prefix can add placeholders.
+        then works out each argument's route. ``_class_setup`` calls it when
+        the owner class is defined, after joining a resource's prefix onto
+        ``raw_path``: the prefix can add placeholders.
 
         Raises:
             DefinitionError: If a parameter can't go in the request model, see
                 ``build_request_model``, or the model and the path don't fit
-                together, see ``check_request_model`` and ``plan_request``.
+                together, see ``check_request_model``.
         """
         try:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
-            check_request_model(self.raw_path, self.request_model, is_async=self.signature.is_async)
-            self.request_routes = plan_routes(self.request_model, self.raw_path)
+            schema = request_schema(self.request_model)
+            check_request_model(self.raw_path, self.request_model, schema, is_async=self.signature.is_async)
+            self.request_routes = plan_routes(self.request_model, self.raw_path, schema)
             self.request_path = parse_path(self.raw_path)
-            self.request_plan = plan_request(self.raw_path, self.parameters())
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
 
@@ -340,7 +336,7 @@ class Endpoint:
 
         Raises:
             DefinitionError: If the endpoint isn't declared in the body of a
-                client or resource class, so it has no ``request_plan``.
+                client or resource class, so it has no request model.
             ArgumentError: If an argument doesn't fit its annotation, or its
                 value can't be sent.
         """

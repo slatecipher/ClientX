@@ -6,7 +6,7 @@ takes one type, ``Annotated`` and ``type`` aliases unwrapped where it matters:
 
 - A union splits into its arms, ``None`` left out (``union_arms``), and
   ``allows_none`` asks about ``None``.
-- A plain value is on an allow-list (``PLAIN_TYPES``): ``str``, ``int``,
+- A plain value is on an allow-list (``_PLAIN_TYPES``): ``str``, ``int``,
   ``float``, ``bool``, ``Enum``, ``date``, ``datetime``, ``time``, ``UUID``,
   ``Decimal``, ``bytes``, a ``Literal`` of those, or a ``NewType`` of one.
   ``Any``, or no annotation, is the escape hatch.
@@ -88,7 +88,7 @@ def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iter
 # --- What a type is -----------------------------------------------------------
 # The plain-value allow-list: each has one defined text form. A subclass counts
 # too, so bool (an int), datetime (a date) and any Enum are in.
-PLAIN_TYPES = (str, int, float, bool, Enum, date, datetime, time, UUID, Decimal, bytes)
+_PLAIN_TYPES = (str, int, float, bool, Enum, date, datetime, time, UUID, Decimal, bytes)
 
 
 def is_plain(annotation: Any) -> bool:
@@ -102,9 +102,9 @@ def is_plain(annotation: Any) -> bool:
         return True
     if get_origin(annotation) is Literal:
         # Literal["asc", "desc"]: each value is plain. None is left out.
-        return all(value is None or isinstance(value, PLAIN_TYPES) for value in get_args(annotation))
+        return all(value is None or isinstance(value, _PLAIN_TYPES) for value in get_args(annotation))
     cls = class_of(annotation)
-    return cls is not None and issubclass(cls, PLAIN_TYPES)
+    return cls is not None and issubclass(cls, _PLAIN_TYPES)
 
 
 # How deep union_arms follows unions inside unions, so a type alias that

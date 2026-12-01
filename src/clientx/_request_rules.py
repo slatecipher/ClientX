@@ -40,8 +40,8 @@ builds its error next to it.
   field under its own. A spread mapping's keys, and those of a model with its
   own model serializer, exist only at the call, so they aren't checked.
 
-The planner still checks the rest, and checks types again by its own list of
-plain types, until it's removed.
+``request_schema`` builds the model's serialization schema, which the rules
+and the routes read.
 """
 
 from collections.abc import AsyncIterable, Collection, Iterable, Mapping, Sequence
@@ -121,24 +121,32 @@ _SPREAD_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, Http
 
 
 # --- Entry point --------------------------------------------------------------
-def check_request_model(path_template: str, model: type[BaseModel], *, is_async: bool) -> None:
+def request_schema(model: type[BaseModel]) -> JsonSchemaValue:
+    """Return what each of the request model's fields dumps to.
+
+    It's the model's serialization schema, keyed by field name, not alias. A
+    field pydantic can't describe is marked rather than failing the schema.
+    """
+    return model.model_json_schema(by_alias=False, mode="serialization", schema_generator=_MarkUnknown)
+
+
+def check_request_model(path_template: str, model: type[BaseModel], schema: JsonSchemaValue, *, is_async: bool) -> None:
     """Raise ``DefinitionError`` at the first rule the model breaks.
 
     ``path_template`` is the endpoint's final path, a resource's prefix joined
-    on, and ``is_async`` says whether the endpoint is ``async def``, which a
-    streamed body must match. The rules are in the module docstring.
+    on; ``schema`` is the model's, from ``request_schema``; and ``is_async``
+    says whether the endpoint is ``async def``, which a streamed body must
+    match. The rules are in the module docstring.
     """
     placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
     if missing := [placeholder for placeholder in placeholders if placeholder.name not in model.model_fields]:
         raise _unfilled_placeholder_error(path_template, missing)
 
     by_name = {placeholder.name: placeholder for placeholder in placeholders}
-    # What each field dumps to, keyed by field name, not alias.
-    schema = model.model_json_schema(by_alias=False, mode="serialization", schema_generator=_MarkUnknown)
     defs: dict[str, JsonSchemaValue] = schema.get("$defs", {})
     together = _Parameters()
     for name, field_info in model.model_fields.items():
-        field_schema = _resolve_refs(schema["properties"][name], defs)
+        field_schema = resolve_refs(schema["properties"][name], defs)
         if error := _find_marked_model_field_error(name, field_info):
             raise error
         if placeholder := by_name.get(name):
@@ -364,7 +372,7 @@ def _find_spread_field_error(
         }
     lists = argument is not HttpxArgument.HEADERS
     for attribute, (unresolved, part_type) in parts.items():
-        judged = _judge(_resolve_refs(unresolved, defs), part_type, (), lists=lists)
+        judged = _judge(resolve_refs(unresolved, defs), part_type, (), lists=lists)
         source = f"field {attribute!r} of parameter {name!r}" if attribute else f"each value of parameter {name!r}"
         if judged == "unknown":
             return _unknown_dump_error(source)
@@ -395,10 +403,10 @@ def _judge(
     included, rules the type out: what it returns is unknown without a
     ``return_type``.
     """
-    if _has_unknown_schema(schema):
+    if has_unknown_schema(schema):
         has_serializer = contains_metadata(annotation, _is_serializer) or any(_is_serializer(meta) for meta in metadata)
         return "fits" if not has_serializer and _fits_by_type(annotation, lists=lists) else "unknown"
-    fits = _is_plain_or_list_schema(schema) if lists else _is_plain_schema(schema)
+    fits = _is_plain_or_list_schema(schema) if lists else is_plain_schema(schema)
     return "fits" if fits else "doesn't fit"
 
 
@@ -465,7 +473,7 @@ class _MarkUnknown(GenerateJsonSchema):
         return {_UNKNOWN: True}
 
 
-def _resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
+def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
     """Return a schema with its ``$ref`` replaced by the definition.
 
     Pydantic puts an Enum or a model under ``$defs`` and refers to it. A union's
@@ -477,25 +485,25 @@ def _resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> 
         return defs[schema["$ref"].removeprefix("#/$defs/")]
     resolved = dict(schema)
     if "anyOf" in schema:
-        resolved["anyOf"] = [_resolve_refs(arm, defs) for arm in schema["anyOf"]]
+        resolved["anyOf"] = [resolve_refs(arm, defs) for arm in schema["anyOf"]]
     if "items" in schema:
-        resolved["items"] = _resolve_refs(schema["items"], defs)
+        resolved["items"] = resolve_refs(schema["items"], defs)
     if "prefixItems" in schema:
-        resolved["prefixItems"] = [_resolve_refs(item, defs) for item in schema["prefixItems"]]
+        resolved["prefixItems"] = [resolve_refs(item, defs) for item in schema["prefixItems"]]
     return resolved
 
 
-def _has_unknown_schema(schema: JsonSchemaValue) -> bool:
+def has_unknown_schema(schema: JsonSchemaValue) -> bool:
     """Return whether a schema, or a union arm or item in it, is unknown."""
     if _UNKNOWN in schema:
         return True
     parts = [*schema.get("anyOf", ()), *schema.get("prefixItems", ())]
     if "items" in schema:
         parts.append(schema["items"])
-    return any(_has_unknown_schema(part) for part in parts)
+    return any(has_unknown_schema(part) for part in parts)
 
 
-def _is_plain_schema(schema: JsonSchemaValue) -> bool:
+def is_plain_schema(schema: JsonSchemaValue) -> bool:
     """Return whether a value with this schema dumps to one plain value.
 
     That's a string, number, integer or boolean, an ``enum`` or ``const`` of
@@ -504,7 +512,7 @@ def _is_plain_schema(schema: JsonSchemaValue) -> bool:
     parameter can't be ``None``.
     """
     if "anyOf" in schema:
-        return all(_is_plain_schema(arm) for arm in schema["anyOf"] if arm.get("type") != "null")
+        return all(is_plain_schema(arm) for arm in schema["anyOf"] if arm.get("type") != "null")
     if "type" in schema:
         return schema["type"] in _PLAIN_SCHEMA_TYPES
     if "enum" in schema or "const" in schema:
@@ -521,7 +529,7 @@ def _is_plain_or_list_schema(schema: JsonSchemaValue) -> bool:
     A union's ``null`` arm is skipped, as ``None`` is left out.
     """
     arms = [arm for arm in schema.get("anyOf", [schema]) if arm.get("type") != "null"]
-    return all(_is_plain_schema(arm) or _is_plain_list_schema(arm) for arm in arms)
+    return all(is_plain_schema(arm) or _is_plain_list_schema(arm) for arm in arms)
 
 
 def _is_plain_list_schema(schema: JsonSchemaValue) -> bool:
@@ -535,7 +543,7 @@ def _is_plain_list_schema(schema: JsonSchemaValue) -> bool:
     items = [*schema.get("prefixItems", ())]
     if "items" in schema:
         items.append(schema["items"])
-    return all(_is_plain_schema(item) for item in items)
+    return all(is_plain_schema(item) for item in items)
 
 
 # --- Files and the raw body ---------------------------------------------------

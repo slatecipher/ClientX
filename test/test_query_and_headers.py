@@ -410,13 +410,16 @@ def test_a_value_or_a_list_of_them_is_decided_at_the_call(
     assert only_request(sent).url.query.decode() == query
 
 
-def test_a_serializer_in_a_parameters_type_fails() -> None:
+def test_a_serializer_in_a_parameters_type_runs(mock_transport: MockTransport) -> None:
     epoch = Annotated[datetime.datetime, PlainSerializer(lambda d: int(d.timestamp()), return_type=int)]
-    with pytest.raises(DefinitionError, match=re.escape("has a pydantic serializer in its type")):
 
-        class API(ClientX):
-            @method.get("/items")
-            def search(self, since: Annotated[epoch, Query()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+    class API(ClientX):
+        @method.get("/items")
+        def search(self, since: Annotated[epoch, Query()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).search(datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+    assert only_request(sent).url.params["since"] == "1767225600"
 
 
 def test_a_value_that_cant_become_text_raises_before_sending(mock_transport: MockTransport) -> None:

@@ -250,18 +250,6 @@ def test_the_parameters_send_replaces_an_aliass(mock_transport: MockTransport) -
     ("path", "annotation", "message"),
     [
         pytest.param(
-            "/items",
-            Annotated[int, Query(), Send(embed=True)],
-            "has Send(embed=...), which applies only to a Json() parameter, but it's marked Query()",
-            id="query parameter",
-        ),
-        pytest.param(
-            "/items",
-            Annotated[int, Query(), Send(embed=False)],
-            "has Send(embed=...)",
-            id="embed=False counts too",
-        ),
-        pytest.param(
             "/items/{p}",
             Annotated[int, Send(embed=True)],
             "so Send doesn't apply to it",
@@ -414,6 +402,21 @@ class StdWindow:
 
 class Opaque:
     pass
+
+
+def test_a_default_factory_runs_when_the_argument_is_left_out(mock_transport: MockTransport) -> None:
+    # = None marks it optional for type checkers; a None passed is still null.
+    class API(ClientX):
+        @method.post("/items")
+        def create(
+            self, tags: Annotated[list[str] | None, Json(default_factory=lambda: ["new"]), Send(embed=True)] = None
+        ) -> None: ...
+
+    sent: list[httpx2.Request] = []
+    api = API(BASE_URL, transport=mock_transport(sent))
+    api.create()
+    api.create(tags=None)
+    assert [json.loads(request.content) for request in sent] == [{"tags": ["new"]}, {"tags": None}]
 
 
 def test_exclude_if_on_a_helper_leaves_out_a_value(mock_transport: MockTransport) -> None:

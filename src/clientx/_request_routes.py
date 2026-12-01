@@ -13,8 +13,9 @@ each call without reading annotations:
   instead; a mapping, or a model with its own model serializer, sends the keys
   it dumps.
 - The lone ``Json()`` parameter is the whole JSON body, unless it has
-  ``Send(embed=True)`` or is a plain value, which is sent under its name, as
-  FastAPI does. ``Any`` isn't plain here.
+  ``Send(embed=True)`` or dumps to a plain value, which is sent under its
+  name, as FastAPI does. ``Any``, and a type whose dump can't be known, aren't
+  plain here.
 """
 
 from dataclasses import dataclass, field
@@ -22,11 +23,12 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
+from pydantic.json_schema import JsonSchemaValue
 
-from clientx._annotations import all_plain, union_arms
+from clientx._annotations import union_arms
 from clientx._arguments import get_httpx_argument
 from clientx._paths import PathPlaceholder, parse_path
-from clientx._request_rules import is_spread, sent_key, spread_keys
+from clientx._request_rules import has_unknown_schema, is_plain_schema, is_spread, resolve_refs, sent_key, spread_keys
 from clientx._types import HttpxArgument, Send
 
 
@@ -55,12 +57,13 @@ class FieldRoute:
     whole_body: bool = False
 
 
-def plan_routes(model: type[BaseModel], path_template: str) -> tuple[FieldRoute, ...]:
+def plan_routes(model: type[BaseModel], path_template: str, schema: JsonSchemaValue) -> tuple[FieldRoute, ...]:
     """Return each of the request model's fields as a ``FieldRoute``, in order.
 
     ``path_template`` is the endpoint's final path, a resource's prefix joined
-    on.
+    on, and ``schema`` the model's, from ``request_schema``.
     """
+    defs: dict[str, JsonSchemaValue] = schema.get("$defs", {})
     in_path = {part.name for part in parse_path(path_template) if isinstance(part, PathPlaceholder)}
     fields = model.model_fields
     json_fields = [name for name, info in fields.items() if get_httpx_argument(info) is HttpxArgument.JSON]
@@ -74,7 +77,8 @@ def plan_routes(model: type[BaseModel], path_template: str) -> tuple[FieldRoute,
         argument = cast("HttpxArgument", get_httpx_argument(field_info))
         key = sent_key(name, field_info.serialization_alias, argument)
         keys = (spread_keys(field_info, argument) or ()) if is_spread(field_info, argument) else None
-        whole_body = json_fields == [name] and _is_whole_json_body(field_info, send)
+        field_schema = resolve_refs(schema["properties"][name], defs)
+        whole_body = json_fields == [name] and _is_whole_json_body(field_info, field_schema, send)
         routes.append(FieldRoute(name, key, argument, send, spread_keys=keys, whole_body=whole_body))
     return tuple(routes)
 
@@ -84,13 +88,15 @@ def _send_of(field_info: FieldInfo) -> Send:
     return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
 
 
-def _is_whole_json_body(field_info: FieldInfo, send: Send) -> bool:
+def _is_whole_json_body(field_info: FieldInfo, field_schema: JsonSchemaValue, send: Send) -> bool:
     """Return whether the lone ``Json()`` field is the whole JSON body.
 
-    It is unless it has ``Send(embed=True)`` or is a plain value. ``Any`` isn't
-    plain here: a value of any type is the whole body.
+    It is unless it has ``Send(embed=True)`` or dumps to a plain value. ``Any``
+    isn't plain here, whose schema says nothing, nor is a type whose dump can't
+    be known: a value of any type is the whole body.
     """
     if send.embed:
         return False
-    annotation: Any = field_info.annotation
-    return not all_plain(annotation) or Any in union_arms(annotation)
+    if Any in union_arms(field_info.annotation) or has_unknown_schema(field_schema):
+        return True
+    return not is_plain_schema(field_schema)
