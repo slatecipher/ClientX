@@ -382,18 +382,28 @@ def _sent_keys(name: str, field_info: FieldInfo, argument: HttpxArgument) -> lis
     mapping, or a model with its own model serializer, has its keys only at
     the call, so none are known here.
     """
-    if not _is_spread(field_info, argument):
-        return [(_key(name, field_info.serialization_alias, argument), f"parameter {name!r}")]
-    cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
-    if issubclass(cls, Mapping) or has_model_serializer(cls):
-        return []
+    if not is_spread(field_info, argument):
+        return [(sent_key(name, field_info.serialization_alias, argument), f"parameter {name!r}")]
     return [
-        (_key(attribute, alias, argument), f"field {attribute!r} of parameter {name!r}")
-        for attribute, (_, alias) in fields_of(cls).items()
+        (key, f"field {attribute!r} of parameter {name!r}")
+        for attribute, key in spread_keys(field_info, argument) or ()
     ]
 
 
-def _is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
+def spread_keys(field_info: FieldInfo, argument: HttpxArgument) -> tuple[tuple[str, str], ...] | None:
+    """Return each field of a spread parameter's type, with its key.
+
+    The pairs are ``(attribute, key)``, computed fields included. A mapping, or
+    a model with its own model serializer, has its keys only at the call:
+    ``None``, and what it dumps is sent under its own keys.
+    """
+    cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
+    if issubclass(cls, Mapping) or has_model_serializer(cls):
+        return None
+    return tuple((attribute, sent_key(attribute, alias, argument)) for attribute, (_, alias) in fields_of(cls).items())
+
+
+def is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
     """Return whether a parameter is spread, a key per field of its type.
 
     That's a lone model, dataclass or mapping marked ``Query()``, ``Header()``
@@ -406,7 +416,7 @@ def _is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
     return len(arms) == 1 and has_fields(arms[0])
 
 
-def _key(name: str, alias: str | None, argument: HttpxArgument) -> str:
+def sent_key(name: str, alias: str | None, argument: HttpxArgument) -> str:
     """Return the key a value is sent under: its alias, or else its name.
 
     A header name's ``_`` is sent as ``-``, as FastAPI's ``Header()`` does,

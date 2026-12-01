@@ -24,6 +24,7 @@ from clientx._decoding import default_decoder, is_stream
 from clientx._planner import RequestPlan, plan_request
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
+from clientx._request_routes import FieldRoute, plan_routes
 from clientx._request_rules import check_request_model
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._types import BuildRequestKwargs, Decoder, MethodType, ToolOptions, UseClientDefault
@@ -85,6 +86,8 @@ class Endpoint:
         request_model: The pydantic model of the parameters, which validates a
             call's arguments, or ``None`` until ``set_up_request_plan`` builds
             it.
+        request_routes: Where each of the request model's fields goes, or
+            ``None`` until ``set_up_request_plan`` works it out.
         stream: Whether requests are sent in streaming mode: with
             ``stream_response``, or because the return annotation is an
             ``Iterator`` (``AsyncIterator`` for ``async def``).
@@ -108,6 +111,7 @@ class Endpoint:
     idempotent: bool = field(init=False)
     request_plan: RequestPlan | None = field(default=None, init=False)
     request_model: type[BaseModel] | None = field(default=None, init=False, repr=False)
+    request_routes: tuple[FieldRoute, ...] | None = field(default=None, init=False, repr=False)
     stream: bool = field(init=False)
 
     def __post_init__(self, tool_options: ToolOptions | None) -> None:
@@ -314,6 +318,7 @@ class Endpoint:
         try:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
             check_request_model(self.raw_path, self.request_model, is_async=self.signature.is_async)
+            self.request_routes = plan_routes(self.request_model, self.raw_path)
             self.request_plan = plan_request(self.raw_path, self.parameters())
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
