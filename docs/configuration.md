@@ -88,7 +88,7 @@ class ExampleAPI(ClientX, base_url="https://api.example.com"):
     def list_users(self, page: Annotated[int, Query(ge=1)] = 1) -> None: ...
 
 
-with ExampleAPI(validate_arguments=True) as api:
+with ExampleAPI() as api:
     try:
         api.list_users(page=0)
     except ArgumentError as error:
