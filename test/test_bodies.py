@@ -8,11 +8,11 @@ import math
 import pathlib
 import re
 from collections.abc import AsyncIterator, Callable, Iterator
-from typing import Annotated, Any
+from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field, RootModel
+from pydantic import BaseModel, Field, RootModel, SkipValidation
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from clientx import ArgumentError, AsyncClientX, Body, ClientX, DefinitionError, File, Form, Json, Query, Send, method
@@ -319,7 +319,9 @@ def test_form_fields_are_sent_url_encoded(mock_transport: MockTransport) -> None
 def test_files_with_form_fields_are_sent_as_multipart(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.post("/upload")
-        def upload(self, file: Annotated[Any, File(alias="attachment")], title: Annotated[str, Form()]) -> None: ...
+        def upload(
+            self, file: Annotated[Any, File(alias="attachment"), SkipValidation], title: Annotated[str, Form()]
+        ) -> None: ...
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).upload(("a.txt", b"hello", "text/plain"), title="T")
@@ -539,6 +541,22 @@ def test_a_json_value_holding_nan_raises_before_sending(
 
 
 @pytest.mark.parametrize(
+    ("annotation", "helper"),
+    [
+        pytest.param(Annotated[BinaryIO, File()], "File()", id="a binary file"),
+        pytest.param(Annotated[Iterator[bytes], Body()], "Body()", id="a stream"),
+    ],
+)
+def test_a_file_or_stream_without_skip_validation_fails(annotation: Any, helper: str) -> None:
+    message = f"is marked {helper} with a type other than str or bytes, so it needs SkipValidation"
+    with pytest.raises(DefinitionError, match=re.escape(message)):
+
+        class API(ClientX):
+            @method.post("/upload")
+            def upload(self, doc: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+
+@pytest.mark.parametrize(
     "annotation",
     [
         pytest.param(str, id="str"),
@@ -554,7 +572,7 @@ def test_a_file_that_isnt_bytes_a_binary_file_or_a_file_tuple_fails(annotation: 
 
         class API(ClientX):
             @method.post("/upload")
-            def upload(self, doc: Annotated[annotation, File()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+            def upload(self, doc: Annotated[annotation, File(), SkipValidation]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
 
 @pytest.mark.parametrize(
@@ -574,7 +592,7 @@ def test_file_values_that_fit_are_sent(
 ) -> None:
     class API(ClientX):
         @method.post("/upload")
-        def upload(self, doc: Annotated[annotation, File()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+        def upload(self, doc: Annotated[annotation, File(), SkipValidation]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).upload(value)
@@ -587,8 +605,8 @@ def test_a_list_of_files_repeats_the_field(mock_transport: MockTransport) -> Non
         @method.post("/upload")
         def upload(
             self,
-            docs: Annotated[list[tuple[str, bytes] | None], File()],
-            extra: Annotated[tuple[str, bytes], File(alias="docs")],
+            docs: Annotated[list[tuple[str, bytes] | None], File(), SkipValidation],
+            extra: Annotated[tuple[str, bytes], File(alias="docs"), SkipValidation],
         ) -> None: ...
 
     sent: list[httpx2.Request] = []
@@ -615,13 +633,13 @@ def test_a_raw_body_that_isnt_text_bytes_or_a_stream_fails(annotation: Any) -> N
 
         class API(ClientX):
             @method.put("/blobs")
-            def upload(self, data: Annotated[annotation, Body()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+            def upload(self, data: Annotated[annotation, Body(), SkipValidation]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
 
 def test_a_sync_client_streams_an_iterable_of_bytes(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.put("/blobs")
-        def upload(self, data: Annotated[Iterator[bytes], Body()]) -> None: ...
+        def upload(self, data: Annotated[Iterator[bytes], Body(), SkipValidation]) -> None: ...
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).upload(iter([b"a", b"b"]))
@@ -633,7 +651,7 @@ def test_an_async_stream_on_a_sync_client_fails() -> None:
 
         class API(ClientX):
             @method.put("/blobs")
-            def upload(self, data: Annotated[AsyncIterator[bytes], Body()]) -> None: ...
+            def upload(self, data: Annotated[AsyncIterator[bytes], Body(), SkipValidation]) -> None: ...
 
 
 def test_a_sync_stream_on_an_async_client_fails() -> None:
@@ -642,7 +660,7 @@ def test_a_sync_stream_on_an_async_client_fails() -> None:
 
         class API(AsyncClientX):
             @method.put("/blobs")
-            async def upload(self, data: Annotated[list[bytes], Body()]) -> None: ...
+            async def upload(self, data: Annotated[list[bytes], Body(), SkipValidation]) -> None: ...
 
 
 @pytest.mark.anyio
@@ -653,7 +671,7 @@ async def test_an_async_client_streams_an_async_iterable(mock_transport: MockTra
 
     class API(AsyncClientX):
         @method.put("/blobs")
-        async def upload(self, data: Annotated[AsyncIterator[bytes], Body()]) -> None: ...
+        async def upload(self, data: Annotated[AsyncIterator[bytes], Body(), SkipValidation]) -> None: ...
 
     sent: list[httpx2.Request] = []
     await API(BASE_URL, transport=mock_transport(sent)).upload(chunks())

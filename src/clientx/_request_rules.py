@@ -14,6 +14,15 @@ builds its error next to it.
   type that can't be ``None``, which would always fail at the call.
 - Every other parameter needs a helper, which says where it goes, and that
   helper can't be ``Url()``: there's no placeholder for it to fill.
+- A file (``File()``) is ``bytes``, a binary file, or a ``(filename,
+  content[, content_type[, headers]])`` tuple, or a list of them, never
+  ``str``. The raw body (``Body()``) is ``str``, ``bytes``, or a stream of
+  bytes that matches the endpoint: sync for ``def``, async for ``async def``.
+- A ``File()`` or ``Body()`` typed as anything but ``str`` or ``bytes`` needs
+  ``SkipValidation`` in its annotation, as in ``Annotated[BinaryIO, File(),
+  SkipValidation]``. Pydantic can't validate ``typing``'s IO types, and its
+  dump would wrap a file or stream in an iterator, so such a value is passed
+  on as it is; ``SkipValidation`` says so in the signature.
 - A request has one kind of body: JSON, the raw content of one ``Body()``
   parameter, or a form of ``Form()`` and ``File()`` parameters.
 - Two values sent to one argument under one key clash, as httpx2 would keep
@@ -26,11 +35,11 @@ builds its error next to it.
 The planner still checks the rest, as they move here one group at a time.
 """
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, cast, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SkipValidation
 from pydantic.fields import FieldInfo
 
 from clientx._arguments import get_httpx_argument
@@ -42,6 +51,8 @@ from clientx._planner import (
     fields_of,
     has_fields,
     has_model_serializer,
+    is_content,
+    is_file,
     is_helper,
     is_send,
     parse_path,
@@ -79,11 +90,12 @@ _SPREAD_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, Http
 
 
 # --- Entry point --------------------------------------------------------------
-def check_request_model(path_template: str, model: type[BaseModel]) -> None:
+def check_request_model(path_template: str, model: type[BaseModel], *, is_async: bool) -> None:
     """Raise ``DefinitionError`` at the first rule the model breaks.
 
     ``path_template`` is the endpoint's final path, a resource's prefix joined
-    on. The rules are in the module docstring.
+    on, and ``is_async`` says whether the endpoint is ``async def``, which a
+    streamed body must match. The rules are in the module docstring.
     """
     placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
     if missing := [placeholder for placeholder in placeholders if placeholder.name not in model.model_fields]:
@@ -103,6 +115,8 @@ def check_request_model(path_template: str, model: type[BaseModel]) -> None:
             raise _missing_helper_error(name, field_info)
         if argument is HttpxArgument.URL:
             raise _url_without_placeholder_error(path_template, name)
+        if error := _find_file_or_body_error(name, field_info, argument, is_async=is_async):
+            raise error
         together.add(name, field_info, argument)
 
     if error := together.find_error():
@@ -240,6 +254,106 @@ def _url_without_placeholder_error(path_template: str, name: str) -> DefinitionE
         f"Parameter {name!r} is marked Url(), but the path {path_template!r} has no placeholder {{{name}}}. Add "
         "the placeholder, or remove Url()."
     )
+
+
+# --- Files and the raw body ---------------------------------------------------
+def _find_file_or_body_error(
+    name: str, field_info: FieldInfo, argument: HttpxArgument, *, is_async: bool
+) -> DefinitionError | None:
+    """Return the error for a file or raw body that can't be sent, if any.
+
+    The schema can't describe files or streams, so this reads the type itself.
+    """
+    if argument not in {HttpxArgument.FILES, HttpxArgument.CONTENT}:
+        return None
+    if not _is_str_or_bytes(field_info) and not _skips_validation(field_info):
+        return _missing_skip_validation_error(name, argument)
+    arms = union_arms(field_info.annotation)
+    if argument is HttpxArgument.FILES:
+        if all(is_file(arm) or _is_list_of_files(arm) for arm in arms):
+            return None
+        return DefinitionError(
+            f"Parameter {name!r} is marked File(), so it goes to the form's files, which take a file or a "
+            'collection of them. A file is bytes, a binary file such as open(path, "rb"), or a (filename, '
+            "content[, content_type[, headers]]) tuple, or Any. Pass text as bytes, with text.encode(), and open "
+            "a path yourself."
+        )
+    if not all(is_content(arm) for arm in arms):
+        return DefinitionError(
+            f"Parameter {name!r} is marked Body(), so it goes to the raw body. The raw body is str, bytes, or an "
+            "iterable or async iterable of bytes, or Any."
+        )
+    return _find_wrong_stream_error(name, arms, is_async=is_async)
+
+
+def _is_str_or_bytes(field_info: FieldInfo) -> bool:
+    """Return whether the field's type is ``str``, ``bytes``, or both.
+
+    ``None`` is left out, as ``union_arms`` drops it.
+    """
+    classes = [class_of(arm) for arm in union_arms(field_info.annotation)]
+    return bool(classes) and all(cls is not None and issubclass(cls, str | bytes) for cls in classes)
+
+
+def _skips_validation(field_info: FieldInfo) -> bool:
+    """Return whether the field has ``SkipValidation`` in its annotation.
+
+    ``Annotated[T, SkipValidation]`` adds the class itself to the metadata, and
+    ``SkipValidation[T]`` an instance of it.
+    """
+    # Pydantic declares SkipValidation as an Annotated alias for type checkers,
+    # but at runtime it's a class, which isinstance needs.
+    skip_validation = cast("type[Any]", SkipValidation)
+    return any(meta is skip_validation or isinstance(meta, skip_validation) for meta in field_info.metadata)
+
+
+def _missing_skip_validation_error(name: str, argument: HttpxArgument) -> DefinitionError:
+    helper = _HELPER_NAMES[argument]
+    return DefinitionError(
+        f"Parameter {name!r} is marked {helper} with a type other than str or bytes, so it needs "
+        "SkipValidation: ClientX sends a file or stream as it is, without validating it. Add it, as in "
+        f"Annotated[BinaryIO, {helper}, SkipValidation]."
+    )
+
+
+def _is_list_of_files(annotation: Any) -> bool:
+    """Return whether the type is a collection of files, sent under one field.
+
+    A tuple is one file, ``(filename, content)``, so it isn't a collection
+    here; nor are ``str``, ``bytes`` and mappings. A bare collection's items
+    count as ``Any``.
+    """
+    cls = class_of(annotation)
+    if cls is None or not issubclass(cls, Collection):
+        return False
+    if issubclass(cls, str | bytes | bytearray | Mapping | tuple):
+        return False
+    return all(is_file(arm) for item in get_args(annotation) for arm in union_arms(item))
+
+
+def _find_wrong_stream_error(name: str, arms: list[Any], *, is_async: bool) -> DefinitionError | None:
+    """Return the error for a stream the endpoint's client can't send, if any.
+
+    httpx2 raises at the call otherwise: a sync ``Client`` can't send an async
+    iterable, and an ``AsyncClient`` can't send a sync one, a ``list[bytes]``
+    included. ``str`` and ``bytes`` fit both.
+    """
+    for arm in arms:
+        cls = class_of(arm)
+        if cls is None or issubclass(cls, str | bytes):
+            continue
+        if is_async and issubclass(cls, Iterable):
+            return DefinitionError(
+                f"Parameter {name!r} is marked Body() with a sync iterable, but the endpoint is async, and an "
+                "async client streams only an async iterable of bytes. Make it an AsyncIterator[bytes], or bytes."
+            )
+        if not is_async and issubclass(cls, AsyncIterable):
+            return DefinitionError(
+                f"Parameter {name!r} is marked Body() with an async iterable, but the endpoint is sync, and a sync "
+                "client streams only an iterable of bytes. Make it an Iterator[bytes], or bytes, or move the "
+                "endpoint to an AsyncClientX."
+            )
+    return None
 
 
 # --- The body -----------------------------------------------------------------

@@ -6,7 +6,7 @@ from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SkipValidation, ValidationError
 
 from clientx import ArgumentError, AsyncClientX, ClientX, File, Form, Json, Query, method
 
@@ -71,7 +71,9 @@ def test_the_callers_values_are_sent_unchanged(mock_transport: MockTransport) ->
 def test_a_parameter_pydantic_cant_validate_isnt_checked(mock_transport: MockTransport) -> None:
     class Files(ClientX):
         @method.post("/files")
-        def upload(self, doc: Annotated[BinaryIO, File()], copies: Annotated[int, Form(ge=1)]) -> None: ...
+        def upload(
+            self, doc: Annotated[BinaryIO, File(), SkipValidation], copies: Annotated[int, Form(ge=1)]
+        ) -> None: ...
 
     sent: list[httpx2.Request] = []
     api = Files(BASE_URL, transport=mock_transport(sent), validate_arguments=True)

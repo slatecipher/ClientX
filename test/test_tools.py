@@ -7,7 +7,7 @@ from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SkipValidation
 
 from clientx import AsyncClientX, ClientX, DefinitionError, File, Header, Json, Query, Resource, Response, Send, method
 from clientx.tools import Tool, ToolError, ToolOptions, list_tools, tool
@@ -82,7 +82,7 @@ def test_an_endpoint_a_model_cant_use_isnt_a_tool() -> None:
         def backup(self) -> bytes: ...
 
         @method.post("/upload")
-        def upload(self, file: Annotated[BinaryIO, File()]) -> None: ...
+        def upload(self, file: Annotated[BinaryIO, File(), SkipValidation]) -> None: ...
 
         @method.get("/users")
         def users(self) -> list[User]: ...

@@ -191,13 +191,8 @@ class SpreadParameter:
 
 
 # --- Entry point --------------------------------------------------------------
-def plan_request(path_template: str, parameters: Sequence[ParameterInfo], *, is_async: bool) -> RequestPlan:
-    """Work out an endpoint's ``RequestPlan`` from its path and parameters.
-
-    ``is_async`` says whether the endpoint is ``async def``, which is also
-    whether its client is async, since each kind of endpoint goes on its own
-    kind of client. A streamed body must match it.
-    """
+def plan_request(path_template: str, parameters: Sequence[ParameterInfo]) -> RequestPlan:
+    """Work out an endpoint's ``RequestPlan`` from its path and parameters."""
     path = parse_path(path_template)
     path_placeholders = {part.name: part for part in path if isinstance(part, PathPlaceholder)}
 
@@ -213,7 +208,7 @@ def plan_request(path_template: str, parameters: Sequence[ParameterInfo], *, is_
             continue
         argument = _helper_argument(parameter, path_template)
         if parameter is lone_body or _SPECS[argument].whole_body:
-            body = _plan_body(parameter, argument, is_async=is_async)
+            body = _plan_body(parameter, argument)
         else:
             planned.append(_plan_keyed(parameter, argument))
 
@@ -248,8 +243,6 @@ class HttpxArgumentSpec:
         sends_null: A parameter passed explicitly as ``None`` is sent as
             ``null``; one that isn't passed is left out. Without it, ``None``
             is always left out.
-        streams: An iterable value is streamed, so it must match the client:
-            sync for a sync client, async for an async one.
         tuples_are_values: A tuple is one value, not a collection of them.
     """
 
@@ -262,7 +255,6 @@ class HttpxArgumentSpec:
     takes_lists: ClassVar[bool] = False
     lone_is_body: ClassVar[bool] = False
     sends_null: ClassVar[bool] = False
-    streams: ClassVar[bool] = False
     tuples_are_values: ClassVar[bool] = False
 
     @classmethod
@@ -363,14 +355,7 @@ class FilesSpec(HttpxArgumentSpec):
 
     @classmethod
     def takes_value(cls, annotation: Any) -> bool:
-        return _is_file(annotation)
-
-    @classmethod
-    def what_fits(cls) -> str:
-        return (
-            'A file is bytes, a binary file such as open(path, "rb"), or a (filename, content[, content_type[, '
-            "headers]]) tuple, or Any. Pass text as bytes, with text.encode(), and open a path yourself."
-        )
+        return is_file(annotation)
 
 
 class ContentSpec(HttpxArgumentSpec):
@@ -379,17 +364,6 @@ class ContentSpec(HttpxArgumentSpec):
     accepts = "the raw body"
     # A Body() parameter is the whole raw body, so there's one.
     whole_body = True
-    # httpx2 streams an iterable body: a sync Client takes only a sync one, and
-    # an AsyncClient only an async one.
-    streams = True
-
-    @classmethod
-    def takes_value(cls, annotation: Any) -> bool:
-        return _is_content(annotation)
-
-    @classmethod
-    def what_fits(cls) -> str:
-        return "The raw body is str, bytes, or an iterable or async iterable of bytes, or Any."
 
 
 class JsonSpec(HttpxArgumentSpec):
@@ -785,49 +759,16 @@ def _find_lone_body(parameters: Sequence[ParameterInfo]) -> ParameterInfo | None
     return parameter
 
 
-def _plan_body(parameter: ParameterInfo, argument: HttpxArgument, *, is_async: bool) -> PlannedParameter:
+def _plan_body(parameter: ParameterInfo, argument: HttpxArgument) -> PlannedParameter:
     """Plan a parameter that's the whole body: ``Body()``, or a lone ``Json()``.
 
-    Its value must be one the argument's spec takes, and a stream must match
-    the client, or ``DefinitionError`` is raised. ``None`` means no body, never
-    ``null``, for JSON too: an API that takes an object rarely wants the body
-    ``null``.
+    ``_request_rules`` checked what a ``Body()`` can be; a JSON body can be
+    anything. ``None`` means no body, never ``null``, for JSON too: an API that
+    takes an object rarely wants the body ``null``.
     """
-    spec = _SPECS[argument]
-    if not all(spec.takes_value(arm) for arm in union_arms(parameter.annotation)):
-        raise DefinitionError(
-            f"Parameter {parameter.name!r} is marked {spec.helper}, so it goes to {spec.accepts}. {spec.what_fits()}"
-        )
-    if spec.streams:
-        _check_stream_kind(parameter, spec, is_async=is_async)
     # The key isn't used: the value is the whole body.
     dump = _dump_options(parameter)
     return PlannedParameter(parameter.name, argument, key=parameter.name, only_if_passed=dump.exclude_unset, dump=dump)
-
-
-def _check_stream_kind(parameter: ParameterInfo, spec: type[HttpxArgumentSpec], *, is_async: bool) -> None:
-    """Raise ``DefinitionError`` if a streamed body doesn't match the client.
-
-    httpx2 raises ``RuntimeError`` at the call otherwise: a sync ``Client``
-    can't send an async iterable, and an ``AsyncClient`` can't send a sync one,
-    a ``list[bytes]`` included. ``str``, ``bytes`` and ``Any`` fit both.
-    """
-    for arm in union_arms(parameter.annotation):
-        cls = class_of(arm)
-        if cls is None or issubclass(cls, str | bytes):
-            continue
-        if is_async and issubclass(cls, Iterable):
-            raise DefinitionError(
-                f"Parameter {parameter.name!r} is marked {spec.helper} with a sync iterable, but the endpoint is "
-                "async, and an async client streams only an async iterable of bytes. Make it an "
-                "AsyncIterator[bytes], or bytes."
-            )
-        if not is_async and issubclass(cls, AsyncIterable):
-            raise DefinitionError(
-                f"Parameter {parameter.name!r} is marked {spec.helper} with an async iterable, but the endpoint is "
-                "sync, and a sync client streams only an iterable of bytes. Make it an Iterator[bytes], or bytes, "
-                "or move the endpoint to an AsyncClientX."
-            )
 
 
 # --- What a type is -----------------------------------------------------------
@@ -953,7 +894,7 @@ def _is_list_of(annotation: Any, spec: type[HttpxArgumentSpec]) -> bool:
     return all(spec.takes_value(arm) for item in item_types for arm in union_arms(item))
 
 
-def _is_file(annotation: Any) -> bool:
+def is_file(annotation: Any) -> bool:
     """Return whether a value of this type is one file httpx2 can send.
 
     That's file content (``bytes`` or a binary file), a ``(filename,
@@ -1033,7 +974,7 @@ def _is_text_or_none(annotation: Any) -> bool:
     return all(arm is Any or (isinstance(arm, type) and issubclass(arm, str)) for arm in union_arms(annotation))
 
 
-def _is_content(annotation: Any) -> bool:
+def is_content(annotation: Any) -> bool:
     """Return whether a value of this type is a raw body httpx2 can send.
 
     That's ``str`` (sent as UTF-8), ``bytes``, or an iterable or async

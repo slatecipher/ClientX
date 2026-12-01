@@ -189,13 +189,14 @@ class NotesAPI(ClientX):
 from typing import Annotated
 
 from clientx import ClientX, File, Form, Response, method
+from pydantic import SkipValidation
 
 
 class ProfilesAPI(ClientX):
     @method.post("/profile/avatar")
     def upload_avatar(
         self,
-        image: Annotated[tuple[str, bytes, str], File()],
+        image: Annotated[tuple[str, bytes, str], File(), SkipValidation],
         caption: Annotated[str, Form()] = "",
     ) -> Response: ...
 ```
@@ -213,7 +214,7 @@ Some APIs take a JSON document as one part of a multipart form, next to the file
 from typing import Annotated
 
 from clientx import ClientX, File, Form, Response, Send, method
-from pydantic import BaseModel
+from pydantic import BaseModel, SkipValidation
 
 
 class Message(BaseModel):
@@ -226,7 +227,7 @@ class MessagesAPI(ClientX):
         self,
         channel_id: int,
         message: Annotated[Message, Form(alias="payload_json"), Send(json_part=True)],
-        attachments: Annotated[list[tuple[str, bytes]] | None, File()] = None,
+        attachments: Annotated[list[tuple[str, bytes]] | None, File(), SkipValidation] = None,
     ) -> Response: ...
 ```
 

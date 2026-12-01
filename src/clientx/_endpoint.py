@@ -318,8 +318,8 @@ class Endpoint:
         """
         try:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
-            check_request_model(self.raw_path, self.request_model)
-            self.request_plan = plan_request(self.raw_path, self.parameters(), is_async=self.signature.is_async)
+            check_request_model(self.raw_path, self.request_model, is_async=self.signature.is_async)
+            self.request_plan = plan_request(self.raw_path, self.parameters())
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
 

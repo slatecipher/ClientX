@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field, computed_field, field_serializer, model_serializer
+from pydantic import BaseModel, Field, SkipValidation, computed_field, field_serializer, model_serializer
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from clientx import ClientX, DefinitionError, File, Form, Header, Json, Query, Send, method
@@ -124,7 +124,9 @@ def test_a_models_fields_become_headers(mock_transport: MockTransport) -> None:
 def test_a_models_fields_become_form_fields(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.post("/signup")
-        def signup(self, form: Annotated[Signup, Form()], avatar: Annotated[Any, File()] = None) -> None: ...
+        def signup(
+            self, form: Annotated[Signup, Form()], avatar: Annotated[Any, File(), SkipValidation] = None
+        ) -> None: ...
 
     sent: list[httpx2.Request] = []
     api = API(BASE_URL, transport=mock_transport(sent))
