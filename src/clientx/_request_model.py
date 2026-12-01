@@ -42,7 +42,7 @@ from typing import Annotated, Any, get_args
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from pydantic_core import PydanticUndefined
 
-from clientx._planner import contains_metadata, is_helper, is_send
+from clientx._annotations import contains_metadata, is_helper, is_send
 from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
 from clientx._validation import describe_errors
 from clientx.exceptions import ArgumentError, DefinitionError

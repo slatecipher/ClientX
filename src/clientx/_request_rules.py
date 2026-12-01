@@ -42,9 +42,7 @@ from typing import Any, cast, get_args
 from pydantic import BaseModel, SkipValidation
 from pydantic.fields import FieldInfo
 
-from clientx._arguments import get_httpx_argument
-from clientx._planner import (
-    PathPlaceholder,
+from clientx._annotations import (
     all_plain,
     allows_none,
     class_of,
@@ -55,9 +53,10 @@ from clientx._planner import (
     is_file,
     is_helper,
     is_send,
-    parse_path,
     union_arms,
 )
+from clientx._arguments import get_httpx_argument
+from clientx._paths import PathPlaceholder, parse_path
 from clientx._types import HttpxArgument, Send
 from clientx.exceptions import DefinitionError
 

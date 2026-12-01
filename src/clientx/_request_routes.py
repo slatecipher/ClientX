@@ -23,8 +23,9 @@ from typing import Any, cast
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
+from clientx._annotations import all_plain, union_arms
 from clientx._arguments import get_httpx_argument
-from clientx._planner import PathPlaceholder, all_plain, parse_path, union_arms
+from clientx._paths import PathPlaceholder, parse_path
 from clientx._request_rules import is_spread, sent_key, spread_keys
 from clientx._types import HttpxArgument, Send
 

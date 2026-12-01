@@ -52,7 +52,7 @@ from urllib.parse import quote
 from pydantic import BaseModel
 from pydantic_core import PydanticSerializationError, to_jsonable_python
 
-from clientx._planner import PathPlaceholder
+from clientx._paths import PathPlaceholder
 from clientx._request_routes import FieldRoute
 from clientx._types import BuildRequestKwargs, HttpxArgument
 from clientx.exceptions import ArgumentError

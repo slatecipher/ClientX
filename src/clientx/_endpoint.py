@@ -21,7 +21,8 @@ from pydantic import BaseModel
 
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, is_stream
-from clientx._planner import PathPlaceholder, RequestPlan, parse_path, plan_request
+from clientx._paths import PathPlaceholder, parse_path
+from clientx._planner import RequestPlan, plan_request
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
 from clientx._request_routes import FieldRoute, plan_routes

@@ -60,35 +60,32 @@ isn't part of a placeholder raises.
 
 from __future__ import annotations
 
-import io
-from collections.abc import AsyncIterable, Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, fields, is_dataclass
-from datetime import date, datetime, time
-from decimal import Decimal
-from enum import Enum
-from string import Formatter
-from types import NoneType, UnionType
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, fields
 from typing import (
-    IO,
     Any,
     ClassVar,
-    Literal,
-    TextIO,
-    TypeAliasType,
-    Union,
     cast,
     get_args,
-    get_origin,
-    get_type_hints,
 )
-from uuid import UUID
 
-from pydantic import BaseModel, PlainSerializer, WrapSerializer
-from pydantic.dataclasses import is_pydantic_dataclass
+from pydantic import PlainSerializer, WrapSerializer
 from pydantic_core import PydanticUndefined
 
-from clientx._arguments import get_httpx_argument
-from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
+from clientx._annotations import (
+    PLAIN_TYPES,
+    all_plain,
+    class_of,
+    contains_metadata,
+    fields_of,
+    has_fields,
+    has_model_serializer,
+    is_file,
+    is_plain,
+    union_arms,
+)
+from clientx._paths import PathPlaceholder, parse_path
+from clientx._signature import ParameterInfo
 from clientx._types import HttpxArgument, Send
 from clientx.exceptions import DefinitionError
 
@@ -262,7 +259,7 @@ class HttpxArgumentSpec:
 
         It takes one type, not a union: the planner splits one first.
         """
-        return _is_plain(annotation)
+        return is_plain(annotation)
 
     @classmethod
     def check_send(cls, send: Send, name: str) -> None:
@@ -275,7 +272,7 @@ class HttpxArgumentSpec:
     @classmethod
     def what_fits(cls) -> str:
         """Return what a value can be, for messages: a plain value."""
-        plain_names = ", ".join(plain_type.__name__ for plain_type in _PLAIN_TYPES)
+        plain_names = ", ".join(plain_type.__name__ for plain_type in PLAIN_TYPES)
         return (
             f"A plain value is one of {plain_names}, or Any. For another type, annotate the parameter as str "
             "and convert the value at the call."
@@ -372,12 +369,6 @@ _SPECS: dict[HttpxArgument, type[HttpxArgumentSpec]] = {
 
 
 # --- The path -----------------------------------------------------------------
-_PATH_SYNTAX = (
-    "A placeholder is {name}, for one path segment, or {name:path}, for a value that keeps its "
-    "slashes, where name is a parameter's name."
-)
-
-
 def _check_path_parameter(parameter: ParameterInfo, placeholder: PathPlaceholder, path_template: str) -> None:
     """Raise ``DefinitionError`` unless a path parameter is a plain value.
 
@@ -387,65 +378,6 @@ def _check_path_parameter(parameter: ParameterInfo, placeholder: PathPlaceholder
     if not all(UrlSpec.takes_value(arm) for arm in union_arms(parameter.annotation)):
         fills = f"Parameter {parameter.name!r} fills {placeholder} in the path {path_template!r}"
         raise DefinitionError(f"{fills}, so it must be a plain value. {UrlSpec.what_fits()}")
-
-
-@dataclass(frozen=True)
-class PathPlaceholder:
-    """A ``{name}`` slot in the path template.
-
-    Attributes:
-        keep_slashes: ``{name:path}`` was written, so the builder sends any
-            ``/`` in the value as it is, rather than encoding it as ``%2F``.
-    """
-
-    name: str
-    keep_slashes: bool = False
-
-    def __str__(self) -> str:
-        return f"{{{self.name}:path}}" if self.keep_slashes else f"{{{self.name}}}"
-
-
-def parse_path(path_template: str) -> tuple[str | PathPlaceholder, ...]:
-    """Split a path template into text and placeholders, in order."""
-    # Formatter().parse splits "/user/{user_id}" into (text, name, spec,
-    # conversion) chunks: ("/user/", "user_id", "", None).
-    # parse() is lazy, so list() makes it raise here, inside the try, rather
-    # than partway through the loop.
-    try:
-        chunks = list(Formatter().parse(path_template))
-    except ValueError as error:
-        raise DefinitionError(
-            f"Path {path_template!r} has a brace that isn't part of a placeholder. {_PATH_SYNTAX}"
-        ) from error
-
-    parts: list[str | PathPlaceholder] = []
-    for text, name, spec, conversion in chunks:
-        # Formatter turns {{ and }} into a brace in the text. ClientX has no
-        # literal braces, so any brace there is a mistake.
-        if "{" in text or "}" in text:
-            raise DefinitionError(
-                f"Path {path_template!r} has a brace that isn't part of a placeholder. {_PATH_SYNTAX}"
-            )
-        if text:
-            parts.append(text)
-        if name is None:
-            continue
-        _check_placeholder(path_template, name, spec, conversion)
-        parts.append(PathPlaceholder(name, keep_slashes=spec == "path"))
-    return tuple(parts)
-
-
-def _check_placeholder(path_template: str, name: str, spec: str | None, conversion: str | None) -> None:
-    """Raise ``DefinitionError`` unless it's ``{name}`` or ``{name:path}``.
-
-    ``Formatter`` only checks the braces, so ``{user-id}``, ``{a.b}``,
-    ``{c[0]}``, ``{}``, ``{d!r}`` and ``{e:int}`` all reach here.
-    """
-    if name.isidentifier() and conversion is None and spec in {"", "path"}:
-        return
-    # Rebuild the placeholder as it was written, for the message.
-    written = "{" + name + (f"!{conversion}" if conversion else "") + (f":{spec}" if spec else "") + "}"
-    raise DefinitionError(f"Path {path_template!r}: ClientX can't fill the placeholder {written}. {_PATH_SYNTAX}")
 
 
 # --- Parameters outside the path ----------------------------------------------
@@ -480,22 +412,6 @@ def _helper_argument(parameter: ParameterInfo, path_template: str) -> HttpxArgum
 def _dump_options(parameter: ParameterInfo) -> DumpOptions:
     """Return no dump options: ``Send`` has none now."""
     return DumpOptions()
-
-
-# --- Metadata in a type -------------------------------------------------------
-def contains_metadata(annotation: Any, wanted: Callable[[object], bool]) -> bool:
-    """Return whether ``annotation``, or a type inside it, has ``wanted``."""
-    return any(wanted(meta) for _, metadata in _walk(annotation) for meta in metadata)
-
-
-def is_helper(meta: object) -> bool:
-    """Return whether ``meta`` is a ``clientx.arguments`` helper's field."""
-    return get_httpx_argument(meta) is not None
-
-
-def is_send(meta: object) -> bool:
-    """Return whether ``meta`` is a ``Send``."""
-    return isinstance(meta, Send)
 
 
 # --- Serializers in a parameter's type ----------------------------------------
@@ -614,28 +530,6 @@ def _plan_spread(parameter: ParameterInfo, argument: HttpxArgument, annotation: 
     )
 
 
-def fields_of(cls: type[Any]) -> dict[str, tuple[Any, str | None]]:
-    """Return each field's type and serialization alias, by attribute name.
-
-    A model's computed fields count too: they're dumped like fields.
-    """
-    if issubclass(cls, BaseModel):
-        model_fields = {name: (info.annotation, info.serialization_alias) for name, info in cls.model_fields.items()}
-        computed = {name: (info.return_type, info.alias) for name, info in cls.model_computed_fields.items()}
-        return model_fields | computed
-    if is_pydantic_dataclass(cls):
-        return {name: (info.annotation, info.serialization_alias) for name, info in cls.__pydantic_fields__.items()}
-    # A standard library dataclass: its fields have no aliases.
-    hints = get_type_hints(cls)
-    return {field.name: (hints.get(field.name, Any), None) for field in fields(cls)}
-
-
-def has_model_serializer(cls: type[Any]) -> bool:
-    """Return whether a model or pydantic dataclass has a model serializer."""
-    decorators = getattr(cls, "__pydantic_decorators__", None)
-    return decorators is not None and bool(decorators.model_serializers)
-
-
 def _fits(annotation: Any, spec: type[HttpxArgumentSpec]) -> bool:
     """Return whether a value of this type can go to the spec's argument.
 
@@ -678,106 +572,6 @@ def _plan_body(parameter: ParameterInfo, argument: HttpxArgument) -> PlannedPara
 
 
 # --- What a type is -----------------------------------------------------------
-# The plain-value allow-list: each has one defined text form. A subclass counts
-# too, so bool (an int), datetime (a date) and any Enum are in.
-_PLAIN_TYPES = (str, int, float, bool, Enum, date, datetime, time, UUID, Decimal, bytes)
-
-
-def _is_plain(annotation: Any) -> bool:
-    """Return whether a value of this type is sent as one piece of text.
-
-    It is if it's on the allow-list (a ``NewType`` of one counts), a
-    ``Literal`` of values on it, or ``Any`` or no annotation, the escape hatch.
-    It takes one type: ``all_plain`` splits a union first.
-    """
-    if annotation is Any or annotation is NO_VALUE:
-        return True
-    if get_origin(annotation) is Literal:
-        # Literal["asc", "desc"]: each value is plain. None is left out.
-        return all(value is None or isinstance(value, _PLAIN_TYPES) for value in get_args(annotation))
-    cls = class_of(annotation)
-    return cls is not None and issubclass(cls, _PLAIN_TYPES)
-
-
-# How deep union_arms follows unions inside unions, so a type alias that
-# contains itself, such as ``type U = int | U``, can't recurse forever.
-_MAX_UNION_DEPTH = 100
-
-
-def union_arms(annotation: Any, depth: int = 0) -> list[Any]:
-    """Return the types a value of ``annotation`` can have, without ``None``.
-
-    For a union, they're its members, each without ``Annotated`` or a ``type``
-    alias, and a union inside a union is flattened: ``int | (str | None)`` gives
-    ``[int, str]``. A type that isn't a union is the only one.
-    """
-    base, _ = unwrap_annotated(annotation)
-    if base is NoneType:
-        return []
-    # Union is Optional[int] and Union[int, str]; UnionType is int | str.
-    if get_origin(base) not in {Union, UnionType} or depth > _MAX_UNION_DEPTH:
-        return [base]
-    return [arm for member in get_args(base) for arm in union_arms(member, depth + 1)]
-
-
-def all_plain(annotation: Any) -> bool:
-    return all(_is_plain(arm) for arm in union_arms(annotation))
-
-
-def allows_none(annotation: Any, depth: int = 0) -> bool:
-    """Return whether ``None`` is one of the types a value can have.
-
-    ``union_arms`` drops ``None``, so this is how to ask about it:
-    ``int | None``, ``Optional[int]`` and ``Literal["a", None]`` allow it.
-    """
-    base, _ = unwrap_annotated(annotation)
-    if base is NoneType or base is None:
-        return True
-    if get_origin(base) is Literal:
-        return None in get_args(base)
-    if get_origin(base) not in {Union, UnionType} or depth > _MAX_UNION_DEPTH:
-        return False
-    return any(allows_none(member, depth + 1) for member in get_args(base))
-
-
-def class_of(annotation: Any) -> type[Any] | None:
-    """Return the class a type stands for, or ``None`` if it isn't one.
-
-    ``list[str]`` stands for ``list``, and ``NewType("UserId", int)`` for
-    ``int``. ``Literal["a"]`` and a ``TypeVar``, for example, aren't classes.
-    """
-    # A NewType isn't a class; the type it's made from is.
-    while hasattr(annotation, "__supertype__"):
-        annotation = annotation.__supertype__
-    # get_origin gives list for list[str], and None for a plain class like int.
-    cls: object = get_origin(annotation) or annotation
-    return cast("type[Any]", cls) if isinstance(cls, type) else None
-
-
-def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iterator[tuple[Any, tuple[Any, ...]]]:
-    """Yield the type and each type inside it, outermost first.
-
-    Each comes split by ``unwrap_annotated`` into its type and its metadata.
-    That expands a ``type`` alias too, so metadata inside one counts. ``seen``
-    holds the aliases already expanded on the way here, so one that contains
-    itself, such as ``type Value = dict[str, Value] | str``, is expanded only
-    once.
-    """
-    alias = annotation if isinstance(annotation, TypeAliasType) else get_origin(annotation)
-    if isinstance(alias, TypeAliasType):
-        if alias in seen:
-            return
-        seen |= {alias}
-    base, metadata = unwrap_annotated(annotation)
-    yield base, metadata
-    for arg in get_args(base):
-        yield from _walk(arg, seen)
-
-
-def has_fields(annotation: Any) -> bool:
-    """Return whether the type is a model, dataclass or mapping: has fields."""
-    cls = class_of(annotation)
-    return cls is not None and (issubclass(cls, BaseModel | Mapping) or is_dataclass(cls))
 
 
 def _is_list_of(annotation: Any, spec: type[HttpxArgumentSpec]) -> bool:
@@ -798,105 +592,3 @@ def _is_list_of(annotation: Any, spec: type[HttpxArgumentSpec]) -> bool:
     # types, so its items count as Any.
     item_types = [item for item in get_args(annotation) if item is not Ellipsis]
     return all(spec.takes_value(arm) for item in item_types for arm in union_arms(item))
-
-
-def is_file(annotation: Any) -> bool:
-    """Return whether a value of this type is one file httpx2 can send.
-
-    That's file content (``bytes`` or a binary file), a ``(filename,
-    content[, content_type[, headers]])`` tuple, or ``Any``. Not ``str``:
-    httpx2 would send the string as the file's content, so ``"report.pdf"``
-    would upload that text, named ``upload``.
-    """
-    cls = class_of(annotation)
-    if cls is not None and issubclass(cls, tuple):
-        return _is_file_tuple(annotation)
-    return _is_file_content(annotation)
-
-
-def _is_file_content(annotation: Any) -> bool:
-    """Return whether the type is ``bytes``, a binary file, or ``Any``."""
-    if annotation is Any or annotation is NO_VALUE:
-        return True
-    cls = class_of(annotation)
-    return cls is not None and (issubclass(cls, bytes) or _is_binary_file(cls, annotation))
-
-
-def _is_binary_file(cls: type[Any], annotation: Any) -> bool:
-    """Return whether the type, whose class is ``cls``, is a file of bytes.
-
-    ``IO[bytes]`` and ``BinaryIO`` are; so are ``io.BytesIO`` and what
-    ``open(path, "rb")`` returns. ``IO[str]``, ``TextIO`` and a text file
-    aren't. A bare ``IO`` has no item type, so it counts as ``Any``.
-    """
-    if issubclass(cls, IO):
-        type_args = get_args(annotation)
-        return not issubclass(cls, TextIO) and (not type_args or type_args[0] is bytes or type_args[0] is Any)
-    return issubclass(cls, io.RawIOBase | io.BufferedIOBase)
-
-
-def _is_file_tuple(annotation: Any) -> bool:
-    """Return whether the type is ``(filename, content[, type[, headers]])``.
-
-    The filename and content type are ``str`` or ``None``; the content is file
-    content; the headers, the file part's own, a mapping of ``str`` to
-    ``str``. A bare ``tuple`` has no item types, so it counts as ``Any``.
-    """
-    type_args = get_args(annotation)
-    if not type_args:
-        return True
-    if len(type_args) not in {2, 3, 4} or Ellipsis in type_args:
-        return False
-    filename, content, *rest = type_args
-    content_arms = union_arms(content)
-    return (
-        _is_text_or_none(filename)
-        and bool(content_arms)
-        and all(_is_file_content(arm) for arm in content_arms)
-        and all(_is_text_or_none(item) for item in rest[:1])
-        and all(_is_text_mapping(item) for item in rest[1:])
-    )
-
-
-def _is_text_mapping(annotation: Any) -> bool:
-    """Return whether the type is a mapping of ``str`` to ``str``, or ``Any``.
-
-    A bare ``Mapping`` or ``dict`` has no item types, so it counts as ``Any``.
-    """
-    arms = union_arms(annotation)
-    for arm in arms:
-        if arm is Any:
-            continue
-        cls = class_of(arm)
-        if cls is None or not issubclass(cls, Mapping):
-            return False
-        if not all(_is_text_or_none(item) for item in get_args(arm)):
-            return False
-    return bool(arms)
-
-
-def _is_text_or_none(annotation: Any) -> bool:
-    """Return whether the type is ``str``, ``None``, both, or ``Any``."""
-    return all(arm is Any or (isinstance(arm, type) and issubclass(arm, str)) for arm in union_arms(annotation))
-
-
-def is_content(annotation: Any) -> bool:
-    """Return whether a value of this type is a raw body httpx2 can send.
-
-    That's ``str`` (sent as UTF-8), ``bytes``, or an iterable or async
-    iterable of bytes, which is streamed; or ``Any``. A model, mapping,
-    ``bytearray`` or ``memoryview`` is iterable too, but not of bytes.
-    """
-    if annotation is Any or annotation is NO_VALUE:
-        return True
-    cls = class_of(annotation)
-    if cls is None:
-        return False
-    if issubclass(cls, str | bytes):
-        return True
-    if issubclass(cls, BaseModel | Mapping | bytearray | memoryview) or not issubclass(cls, Iterable | AsyncIterable):
-        return False
-    # The item type comes first: Iterator[bytes], Generator[bytes, None, None].
-    # A bare Iterator has none, so its items count as Any.
-    type_args = get_args(annotation)
-    return not type_args or all(arm is Any or arm is bytes for arm in union_arms(type_args[0]))
