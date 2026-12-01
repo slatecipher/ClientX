@@ -1,0 +1,141 @@
+"""Build an endpoint's request model: a pydantic model of its parameters.
+
+``Endpoint.set_up_request_plan`` calls ``build_request_model`` when the owner
+class is defined. Each parameter but the first becomes a field, with its full
+annotation, so the helper's alias and constraints apply and the rest of the
+``Annotated`` metadata, such as ``Send``, stays on the field, and with the
+default after ``=``. A ``type`` alias is expanded first: pydantic doesn't read
+a helper inside one. A parameter without an annotation is ``Any``.
+
+The model reads arguments by parameter name, never by alias, which is only the
+key a value is sent under. It validates strictly, as a type checker would:
+``"7"`` doesn't fit an ``int``. An ``Enum`` field holds its value. Defaults are
+the endpoint author's, so they aren't validated.
+
+Building the model merges a helper's default with the signature's and drops
+some names, so these are checked first, on the parameters:
+
+- A helper can't set ``default``: type checkers don't see it, so it goes after
+  ``=``.
+- A helper's ``default_factory`` needs ``= None``, which marks the argument
+  optional for type checkers.
+- A parameter can't have a name pydantic leaves out of a model, one starting
+  with ``_`` or ``model_config``, nor the name of a ``BaseModel`` attribute,
+  such as ``json``. Another name with ``alias=`` on the helper sends the same
+  key.
+"""
+
+from collections.abc import Sequence
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, create_model
+from pydantic_core import PydanticUndefined
+
+from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
+from clientx.exceptions import DefinitionError
+
+# The endpoint model's configuration.
+_CONFIG = ConfigDict(
+    strict=True,
+    arbitrary_types_allowed=True,
+    use_enum_values=True,
+    # A call's arguments are keyed by parameter name; an alias is only the key
+    # a value is sent under.
+    validate_by_name=True,
+    validate_by_alias=False,
+)
+
+
+# --- Entry point --------------------------------------------------------------
+def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> type[BaseModel]:
+    """Return the model that validates a call's arguments to the endpoint.
+
+    ``parameters`` are the endpoint's, without the first, which receives the
+    client or resource. The model is named after the endpoint's ``qualname``.
+
+    Raises:
+        DefinitionError: If a parameter's default or name can't go in a model,
+            by the rules in the module docstring.
+    """
+    for parameter in parameters:
+        if _has_helper_default(parameter):
+            raise _helper_default_error(parameter.name)
+        if _has_factory_without_none_default(parameter):
+            raise _factory_without_none_default_error(parameter.name)
+        if _is_dropped_by_pydantic(parameter.name):
+            raise _dropped_name_error(parameter.name)
+        if hasattr(BaseModel, parameter.name):
+            raise _base_model_name_error(parameter.name)
+    fields = {parameter.name: _field_definition(parameter) for parameter in parameters}
+    return create_model(qualname, __config__=_CONFIG, **fields)
+
+
+def _field_definition(parameter: ParameterInfo) -> Any:
+    """Return the field ``create_model`` takes for a parameter.
+
+    That's the annotation alone, for a required field, or with the default
+    after ``=``. A helper's ``default_factory`` is the default: its ``= None``
+    only tells type checkers the argument is optional. The annotation is
+    rebuilt from ``unwrap_annotated``, which expands a ``type`` alias, as in
+    ``type UserId = Annotated[int, Query(alias="userId")]``.
+    """
+    if parameter.annotation is NO_VALUE:
+        annotation: Any = Any
+    else:
+        base, metadata = unwrap_annotated(parameter.annotation)
+        annotation = Annotated[base, *metadata] if metadata else base
+    field_info = parameter.clientx_field_info
+    if parameter.default is NO_VALUE or (field_info is not None and field_info.default_factory is not None):
+        return annotation
+    return (annotation, parameter.default)
+
+
+# --- Defaults -----------------------------------------------------------------
+def _has_helper_default(parameter: ParameterInfo) -> bool:
+    field_info = parameter.clientx_field_info
+    return field_info is not None and field_info.default is not PydanticUndefined
+
+
+def _helper_default_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has a default inside its helper, where type checkers don't see it. Put the default "
+        "after = instead, as in page: Annotated[int, Query()] = 1."
+    )
+
+
+def _has_factory_without_none_default(parameter: ParameterInfo) -> bool:
+    field_info = parameter.clientx_field_info
+    return field_info is not None and field_info.default_factory is not None and parameter.default is not None
+
+
+def _factory_without_none_default_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has a default_factory in its helper, so its default must be = None, which marks it "
+        "optional for type checkers. For example, tags: Annotated[list[str] | None, Json(default_factory=list)] = "
+        "None."
+    )
+
+
+# --- Names --------------------------------------------------------------------
+def _is_dropped_by_pydantic(name: str) -> bool:
+    """Return whether pydantic leaves the name out of a model, without a word.
+
+    A name starting with ``_`` becomes a private attribute, and
+    ``model_config`` is read as the model's configuration.
+    """
+    return name.startswith("_") or name == "model_config"
+
+
+def _dropped_name_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} can't be an endpoint parameter: pydantic leaves names starting with _, and "
+        "model_config, out of a model, so its value would never be sent. Rename it, and give the helper "
+        "alias=... if the API needs that name."
+    )
+
+
+def _base_model_name_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has the name of a pydantic BaseModel attribute, which the endpoint's model needs. "
+        "Rename it, and give the helper alias=... if the API needs that name."
+    )

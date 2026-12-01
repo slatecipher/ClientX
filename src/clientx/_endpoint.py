@@ -17,12 +17,13 @@ from types import NoneType
 from typing import Any, get_origin
 
 from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
-from pydantic import TypeAdapter
+from pydantic import BaseModel, TypeAdapter
 
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, is_stream
 from clientx._planner import RequestPlan, plan_request
 from clientx._registry import tool_method_for
+from clientx._request_model import build_request_model
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._types import BuildRequestKwargs, Decoder, MethodType, ToolOptions, UseClientDefault
 from clientx._validation import build_arguments_validator, check_arguments
@@ -81,6 +82,9 @@ class Endpoint:
             a resource joins its prefix once.
         request_plan: How a call's arguments become the request, or ``None``
             until the owner class is defined and calls ``set_up_request_plan``.
+        request_model: The pydantic model of the parameters, which validates a
+            call's arguments, or ``None`` until ``set_up_request_plan`` builds
+            it.
         stream: Whether requests are sent in streaming mode: with
             ``stream_response``, or because the return annotation is an
             ``Iterator`` (``AsyncIterator`` for ``async def``).
@@ -106,6 +110,7 @@ class Endpoint:
     destructive: bool = field(init=False)
     idempotent: bool = field(init=False)
     request_plan: RequestPlan | None = field(default=None, init=False)
+    request_model: type[BaseModel] | None = field(default=None, init=False, repr=False)
     stream: bool = field(init=False)
     arguments_validator: TypeAdapter[dict[str, Any]] | None = field(default=None, init=False, repr=False)
 
@@ -300,16 +305,19 @@ class Endpoint:
     def set_up_request_plan(self) -> None:
         """Work out how a call's arguments become the request, once.
 
-        It also checks the path against the parameters. ``_class_setup`` calls
-        it when the owner class is defined, after joining a resource's prefix
-        onto ``raw_path``: the prefix can add placeholders.
+        It checks the path against the parameters, then builds the endpoint's
+        request model, so pydantic only sees parameters the plan accepts.
+        ``_class_setup`` calls it when the owner class is defined, after joining
+        a resource's prefix onto ``raw_path``: the prefix can add placeholders.
 
         Raises:
             DefinitionError: If the path template and the parameters don't fit
-                together; see ``plan_request``.
+                together, see ``plan_request``, or a parameter can't go in the
+                request model, see ``build_request_model``.
         """
         try:
             self.request_plan = plan_request(self.raw_path, self.parameters(), is_async=self.signature.is_async)
+            self.request_model = build_request_model(self.signature.qualname, self.parameters())
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
 
