@@ -11,9 +11,17 @@ builds its error next to it.
   decides where all of its fields go.
 - A parameter that fills a placeholder takes no helper but ``Url()``, no
   alias, since it's matched to its placeholder by name, no ``Send``, and a
-  type that can't be ``None``, which would always fail at the call.
+  type that can't be ``None``, which would always fail at the call, and that
+  dumps to a plain value.
 - Every other parameter needs a helper, which says where it goes, and that
   helper can't be ``Url()``: there's no placeholder for it to fill.
+- A value is judged by what it dumps to, from the model's serialization
+  schema, so a serializer's ``return_type`` counts: a plain value dumps to a
+  string, number or boolean. The query string and a form take a plain value
+  or a list of them, and headers a plain value. A spread model, dataclass or
+  mapping is spread into them, each field or value fitting the same way. A
+  type whose dump can't be known, such as a class of your own without a
+  serializer, raises.
 - A file (``File()``) is ``bytes``, a binary file, or a ``(filename,
   content[, content_type[, headers]])`` tuple, or a list of them, never
   ``str``. The raw body (``Body()``) is ``str``, ``bytes``, or a stream of
@@ -32,26 +40,31 @@ builds its error next to it.
   field under its own. A spread mapping's keys, and those of a model with its
   own model serializer, exist only at the call, so they aren't checked.
 
-The planner still checks the rest, as they move here one group at a time.
+The planner still checks the rest, and checks types again by its own list of
+plain types, until it's removed.
 """
 
-from collections.abc import AsyncIterable, Collection, Iterable, Mapping
+from collections.abc import AsyncIterable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast, get_args
+from typing import Any, Literal, cast, get_args
 
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel, PlainSerializer, SkipValidation, WrapSerializer
 from pydantic.fields import FieldInfo
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue, JsonSchemaWarningKind
+from pydantic_core import core_schema
 
 from clientx._annotations import (
     all_plain,
     allows_none,
     class_of,
+    contains_metadata,
     fields_of,
     has_fields,
     has_model_serializer,
     is_content,
     is_file,
     is_helper,
+    is_plain,
     is_send,
     union_arms,
 )
@@ -84,6 +97,25 @@ _BODY_KINDS: dict[HttpxArgument, str] = {
 # share a key, and Url() and Body() have none.
 _KEYED_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA, HttpxArgument.JSON})
 
+# Where a query, header or form value goes and what it takes, for messages.
+_ACCEPTS: dict[HttpxArgument, str] = {
+    HttpxArgument.PARAMS: "the query string, which takes a plain value or a collection of them",
+    HttpxArgument.HEADERS: "the headers, which take a plain value",
+    HttpxArgument.DATA: "the form, which takes a plain value or a collection of them",
+}
+
+# How to send a type that doesn't fit, for messages.
+_ANOTHER_TYPE = (
+    "For another type, add a PlainSerializer with a plain return_type, or annotate it as str and convert the value "
+    "at the call."
+)
+
+# The key _MarkUnknown puts in the schema of a type pydantic can't describe.
+_UNKNOWN = "x-clientx-unknown"
+
+# The JSON schema types a plain value dumps to.
+_PLAIN_SCHEMA_TYPES = frozenset({"string", "number", "integer", "boolean"})
+
 # The arguments that spread a model, dataclass or mapping, a key per field.
 _SPREAD_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
 
@@ -101,12 +133,16 @@ def check_request_model(path_template: str, model: type[BaseModel], *, is_async:
         raise _unfilled_placeholder_error(path_template, missing)
 
     by_name = {placeholder.name: placeholder for placeholder in placeholders}
+    # What each field dumps to, keyed by field name, not alias.
+    schema = model.model_json_schema(by_alias=False, mode="serialization", schema_generator=_MarkUnknown)
+    defs: dict[str, JsonSchemaValue] = schema.get("$defs", {})
     together = _Parameters()
     for name, field_info in model.model_fields.items():
+        field_schema = _resolve_refs(schema["properties"][name], defs)
         if error := _find_marked_model_field_error(name, field_info):
             raise error
         if placeholder := by_name.get(name):
-            if error := _find_path_parameter_error(path_template, placeholder, name, field_info):
+            if error := _find_path_parameter_error(path_template, placeholder, name, field_info, field_schema):
                 raise error
             continue
         argument = get_httpx_argument(field_info)
@@ -114,7 +150,8 @@ def check_request_model(path_template: str, model: type[BaseModel], *, is_async:
             raise _missing_helper_error(name, field_info)
         if argument is HttpxArgument.URL:
             raise _url_without_placeholder_error(path_template, name)
-        if error := _find_file_or_body_error(name, field_info, argument, is_async=is_async):
+        value_error = _find_value_error(name, field_info, argument, field_schema, defs)
+        if error := value_error or _find_file_or_body_error(name, field_info, argument, is_async=is_async):
             raise error
         together.add(name, field_info, argument)
 
@@ -199,12 +236,9 @@ def _unfilled_placeholder_error(path_template: str, missing: list[PathPlaceholde
 
 
 def _find_path_parameter_error(
-    path_template: str, placeholder: PathPlaceholder, name: str, field_info: FieldInfo
+    path_template: str, placeholder: PathPlaceholder, name: str, field_info: FieldInfo, field_schema: JsonSchemaValue
 ) -> DefinitionError | None:
-    """Return the error for a parameter that can't fill its placeholder, if any.
-
-    Whether it's a plain value is still the planner's to check.
-    """
+    """Return the error for a parameter that can't fill its placeholder."""
     fills = f"Parameter {name!r} fills {placeholder} in the path {path_template!r}"
     argument = get_httpx_argument(field_info)
     if argument is not None and argument is not HttpxArgument.URL:
@@ -220,6 +254,14 @@ def _find_path_parameter_error(
     if allows_none(field_info.annotation):
         return DefinitionError(
             f"{fills}, so it can't be None: a None value would always fail at the call. Remove None from its type."
+        )
+    judged = _judge(field_schema, field_info.annotation, field_info.metadata, lists=False)
+    if judged == "unknown":
+        return _unknown_dump_error(f"parameter {name!r}")
+    if judged == "doesn't fit":
+        return DefinitionError(
+            f"{fills}, so it must be a plain value: one that dumps to a string, number or boolean, as str, int, an "
+            f"Enum or a UUID do. {_ANOTHER_TYPE}"
         )
     if any(isinstance(meta, Send) for meta in field_info.metadata):
         return DefinitionError(f"{fills}, so Send doesn't apply to it. Remove it.")
@@ -253,6 +295,247 @@ def _url_without_placeholder_error(path_template: str, name: str) -> DefinitionE
         f"Parameter {name!r} is marked Url(), but the path {path_template!r} has no placeholder {{{name}}}. Add "
         "the placeholder, or remove Url()."
     )
+
+
+# --- Query strings, headers and forms -----------------------------------------
+def _find_value_error(
+    name: str,
+    field_info: FieldInfo,
+    argument: HttpxArgument,
+    field_schema: JsonSchemaValue,
+    defs: dict[str, JsonSchemaValue],
+) -> DefinitionError | None:
+    """Return the error for a query, header or form value that doesn't fit.
+
+    A form's JSON part takes any value: it's sent as JSON.
+    """
+    if argument not in _ACCEPTS or _send_of(field_info).json_part:
+        return None
+    if is_spread(field_info, argument):
+        return _find_spread_field_error(name, field_info, argument, field_schema, defs)
+    judged = _judge(
+        field_schema, field_info.annotation, field_info.metadata, lists=argument is not HttpxArgument.HEADERS
+    )
+    if judged == "unknown":
+        return _unknown_dump_error(f"parameter {name!r}")
+    if judged == "fits":
+        return None
+    what = (
+        "a string, number or boolean"
+        if argument is HttpxArgument.HEADERS
+        else "a string, number or boolean, or a list of them"
+    )
+    return DefinitionError(
+        f"Parameter {name!r} is marked {_HELPER_NAMES[argument]}, so it goes to {_ACCEPTS[argument]}: it must "
+        f"dump to {what}, as str, int, an Enum or a UUID do. {_ANOTHER_TYPE}"
+    )
+
+
+def _find_spread_field_error(
+    name: str,
+    field_info: FieldInfo,
+    argument: HttpxArgument,
+    field_schema: JsonSchemaValue,
+    defs: dict[str, JsonSchemaValue],
+) -> DefinitionError | None:
+    """Return the error for a spread field, or mapping value, that doesn't fit.
+
+    Each field of a spread model or dataclass, computed fields included, or
+    each value of a mapping, is sent under its own key, so it must fit as a
+    parameter would. A model with its own model serializer decides its keys at
+    the call, so it isn't checked.
+    """
+    cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
+    if has_model_serializer(cls):
+        return None
+    # Each part's schema and type: a mapping's values, under an empty name for
+    # messages, or each field. A bare dict's values are True: anything.
+    parts: dict[str, tuple[JsonSchemaValue, Any]]
+    if issubclass(cls, Mapping):
+        value_schema = field_schema.get("additionalProperties", True)
+        type_args = get_args(union_arms(field_info.annotation)[0])
+        value_type = type_args[1] if len(type_args) == 2 else Any
+        parts = {"": ({} if value_schema is True else value_schema, value_type)}
+    else:
+        types = fields_of(cls)
+        parts = {
+            attribute: (schema, types.get(attribute, (Any, None))[0])
+            for attribute, schema in field_schema.get("properties", {}).items()
+        }
+    lists = argument is not HttpxArgument.HEADERS
+    for attribute, (unresolved, part_type) in parts.items():
+        judged = _judge(_resolve_refs(unresolved, defs), part_type, (), lists=lists)
+        source = f"field {attribute!r} of parameter {name!r}" if attribute else f"each value of parameter {name!r}"
+        if judged == "unknown":
+            return _unknown_dump_error(source)
+        if judged == "fits":
+            continue
+        helper, accepts = _HELPER_NAMES[argument], _ACCEPTS[argument]
+        if not attribute:
+            return DefinitionError(
+                f"Parameter {name!r} is marked {helper}, so each item of the mapping goes to {accepts}. Its value "
+                "type isn't one."
+            )
+        return DefinitionError(
+            f"Parameter {name!r} is marked {helper}, so each field of {cls.__name__} goes to {accepts}. Field "
+            f"{attribute!r} isn't one."
+        )
+    return None
+
+
+def _judge(
+    schema: JsonSchemaValue, annotation: Any, metadata: Sequence[object], *, lists: bool
+) -> Literal["fits", "unknown", "doesn't fit"]:
+    """Return whether a value dumps to a plain value, or a list of them.
+
+    The schema decides, so a serializer's ``return_type`` counts. Where the
+    schema can't tell, as for ``Collection[str]``, which pydantic only checks
+    with ``isinstance``, the type does: ``unknown`` only if neither can, such
+    as for a class of your own. A serializer in the type, ``metadata``
+    included, rules the type out: what it returns is unknown without a
+    ``return_type``.
+    """
+    if _has_unknown_schema(schema):
+        has_serializer = contains_metadata(annotation, _is_serializer) or any(_is_serializer(meta) for meta in metadata)
+        return "fits" if not has_serializer and _fits_by_type(annotation, lists=lists) else "unknown"
+    fits = _is_plain_or_list_schema(schema) if lists else _is_plain_schema(schema)
+    return "fits" if fits else "doesn't fit"
+
+
+def _fits_by_type(annotation: Any, *, lists: bool) -> bool:
+    """Return whether each arm of the type is plain, or a collection of them."""
+    return all(is_plain(arm) or (lists and _is_collection_of_plain(arm)) for arm in union_arms(annotation))
+
+
+def _is_collection_of_plain(annotation: Any) -> bool:
+    """Return whether the type is a collection of plain values.
+
+    ``str``, ``bytes`` and mappings are collections too, but not of values.
+    """
+    cls = class_of(annotation)
+    if cls is None or not issubclass(cls, Collection) or issubclass(cls, str | bytes | bytearray | Mapping):
+        return False
+    return all(is_plain(arm) for item in get_args(annotation) if item is not Ellipsis for arm in union_arms(item))
+
+
+def _is_serializer(meta: object) -> bool:
+    return isinstance(meta, PlainSerializer | WrapSerializer)
+
+
+def _unknown_dump_error(source: str) -> DefinitionError:
+    """Return the error for a value whose dump can't be known.
+
+    ``source`` says where it comes from: ``"parameter 'pet'"`` or ``"field
+    'owner' of parameter 'filters'"``.
+    """
+    return DefinitionError(
+        f"{source.capitalize()} has a type ClientX can't tell the dumped form of, such as a class of your own "
+        "without a serializer. Give it a PlainSerializer with a plain return_type, as in PlainSerializer(str, "
+        "return_type=str), or annotate it with a plain type."
+    )
+
+
+def _send_of(field_info: FieldInfo) -> Send:
+    """Return the field's ``Send``, or an empty one; the last one wins."""
+    return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
+
+
+# --- What a type dumps to -----------------------------------------------------
+class _MarkUnknown(GenerateJsonSchema):
+    """Mark a type pydantic can't describe, rather than failing the schema.
+
+    An arbitrary class with no serializer, or a serializer without a
+    ``return_type``, has no JSON schema. Pydantic would fail the whole model's
+    schema for one such field; this marks that field and carries on. A default
+    that can't be serialized is left out of the schema without a warning: the
+    rules don't read defaults.
+    """
+
+    ignored_warning_kinds: set[JsonSchemaWarningKind] = {"skipped-choice", "non-serializable-default"}  # noqa: RUF012
+
+    def handle_invalid_for_json_schema(
+        self,
+        schema: core_schema.CoreSchema
+        | core_schema.ModelField
+        | core_schema.DataclassField
+        | core_schema.TypedDictField
+        | core_schema.ComputedField,
+        error_info: str,
+    ) -> JsonSchemaValue:
+        return {_UNKNOWN: True}
+
+
+def _resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
+    """Return a schema with its ``$ref`` replaced by the definition.
+
+    Pydantic puts an Enum or a model under ``$defs`` and refers to it. A union's
+    arms and an array's items are resolved too, which is all the rules read. A
+    definition is returned as it is, without resolving inside it, so a model
+    that refers to itself can't loop.
+    """
+    if "$ref" in schema:
+        return defs[schema["$ref"].removeprefix("#/$defs/")]
+    resolved = dict(schema)
+    if "anyOf" in schema:
+        resolved["anyOf"] = [_resolve_refs(arm, defs) for arm in schema["anyOf"]]
+    if "items" in schema:
+        resolved["items"] = _resolve_refs(schema["items"], defs)
+    if "prefixItems" in schema:
+        resolved["prefixItems"] = [_resolve_refs(item, defs) for item in schema["prefixItems"]]
+    return resolved
+
+
+def _has_unknown_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether a schema, or a union arm or item in it, is unknown."""
+    if _UNKNOWN in schema:
+        return True
+    parts = [*schema.get("anyOf", ()), *schema.get("prefixItems", ())]
+    if "items" in schema:
+        parts.append(schema["items"])
+    return any(_has_unknown_schema(part) for part in parts)
+
+
+def _is_plain_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether a value with this schema dumps to one plain value.
+
+    That's a string, number, integer or boolean, an ``enum`` or ``const`` of
+    those, a union of them, or no constraint at all, as for ``Any``. A union's
+    ``null`` arm is skipped: ``None`` is left out of the request, and a path
+    parameter can't be ``None``.
+    """
+    if "anyOf" in schema:
+        return all(_is_plain_schema(arm) for arm in schema["anyOf"] if arm.get("type") != "null")
+    if "type" in schema:
+        return schema["type"] in _PLAIN_SCHEMA_TYPES
+    if "enum" in schema or "const" in schema:
+        values = schema.get("enum", [schema.get("const")])
+        return all(isinstance(value, str | int | float | bool) for value in values)
+    # A model resolves to an object schema, caught above; anything else left is
+    # unconstrained, as Any is.
+    return True
+
+
+def _is_plain_or_list_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether each arm dumps to a plain value or a list of them.
+
+    A union's ``null`` arm is skipped, as ``None`` is left out.
+    """
+    arms = [arm for arm in schema.get("anyOf", [schema]) if arm.get("type") != "null"]
+    return all(_is_plain_schema(arm) or _is_plain_list_schema(arm) for arm in arms)
+
+
+def _is_plain_list_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether the schema is an array of plain values.
+
+    A list, set or ``tuple[str, ...]`` has ``items``; a fixed-length tuple has
+    ``prefixItems``.
+    """
+    if schema.get("type") != "array":
+        return False
+    items = [*schema.get("prefixItems", ())]
+    if "items" in schema:
+        items.append(schema["items"])
+    return all(_is_plain_schema(item) for item in items)
 
 
 # --- Files and the raw body ---------------------------------------------------

@@ -265,9 +265,16 @@ def test_an_alias_on_a_path_parameter_fails() -> None:
             def user(self, user_id: Annotated[int, Url(alias="userId")]) -> None: ...
 
 
-@pytest.mark.parametrize("annotation", [list[int], Price], ids=["list", "your own class"])
-def test_a_placeholders_parameter_must_be_a_plain_value(annotation: Any) -> None:
-    message = "so it must be a plain value. A plain value is one of str, int, float, bool, Enum"
+@pytest.mark.parametrize(
+    ("annotation", "message"),
+    [
+        pytest.param(
+            list[int], "so it must be a plain value: one that dumps to a string, number or boolean", id="list"
+        ),
+        pytest.param(Price, "has a type ClientX can't tell the dumped form of", id="your own class"),
+    ],
+)
+def test_a_placeholders_parameter_must_be_a_plain_value(annotation: Any, message: str) -> None:
     with pytest.raises(DefinitionError, match=re.escape(message)):
 
         class API(ClientX):

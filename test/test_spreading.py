@@ -170,6 +170,15 @@ class WithList(BaseModel):
     tags: list[str]
 
 
+class Opaque:
+    pass
+
+
+@pydantic_dataclass(config={"arbitrary_types_allowed": True})
+class WithOpaque:
+    thing: Opaque
+
+
 @pytest.mark.parametrize(
     ("annotation", "message"),
     [
@@ -183,6 +192,16 @@ class WithList(BaseModel):
             Annotated[WithList, Header()],
             "so each field of WithList goes to the headers, which take a plain value. Field 'tags' isn't one",
             id="header field that's a list",
+        ),
+        pytest.param(
+            Annotated[dict[str, list[int]], Header()],
+            "so each item of the mapping goes to the headers, which take a plain value. Its value type isn't one",
+            id="mapping of lists in headers",
+        ),
+        pytest.param(
+            Annotated[WithOpaque, Query()],
+            "Field 'thing' of parameter 'p' has a type ClientX can't tell the dumped form of",
+            id="field of your own class",
         ),
     ],
 )

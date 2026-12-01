@@ -287,17 +287,16 @@ OrderId = NewType("OrderId", int)
     ("annotation", "message"),
     [
         pytest.param(
-            Annotated[Price, Query()],
-            "goes to the query string, which takes a plain value or a collection of them. A plain value is one of "
-            "str, int, float, bool, Enum, date, datetime, time, UUID, Decimal, bytes, or Any",
-            id="your own class",
+            Annotated[Price, Query()], "has a type ClientX can't tell the dumped form of", id="your own class"
         ),
         pytest.param(
-            Annotated[list[str], Header()], "goes to the headers, which take a plain value.", id="list in a header"
+            Annotated[list[str], Header()],
+            "goes to the headers, which take a plain value: it must dump to a string, number or boolean,",
+            id="list in a header",
         ),
         pytest.param(
             Annotated[list[Price], Form()],
-            "goes to the form, which takes a plain value or a collection of them.",
+            "has a type ClientX can't tell the dumped form of",
             id="list of them in a form",
         ),
     ],
