@@ -12,9 +12,13 @@ key a value is sent under. It validates strictly, as a type checker would:
 ``"7"`` doesn't fit an ``int``. An ``Enum`` field holds its value. Defaults are
 the endpoint author's, so they aren't validated.
 
-Building the model merges a helper's default with the signature's and drops
-some names, so these are checked first, on the parameters:
+Pydantic reads a helper only where ClientX does, building the model merges a
+helper's default with the signature's, and it drops some names, so these are
+checked first, on the parameters:
 
+- A helper or ``Send`` must be in the outermost ``Annotated``, not nested in
+  the type, as in ``Annotated[str, Header()] | None``, where it would be
+  ignored.
 - A helper can't set ``default``: type checkers don't see it, so it goes after
   ``=``.
 - A helper's ``default_factory`` needs ``= None``, which marks the argument
@@ -25,12 +29,13 @@ some names, so these are checked first, on the parameters:
   key.
 """
 
-from collections.abc import Sequence
-from typing import Annotated, Any
+from collections.abc import Callable, Sequence
+from typing import Annotated, Any, get_args
 
 from pydantic import BaseModel, ConfigDict, create_model
 from pydantic_core import PydanticUndefined
 
+from clientx._planner import contains_metadata, is_helper, is_send
 from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
 from clientx.exceptions import DefinitionError
 
@@ -58,6 +63,10 @@ def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> t
             by the rules in the module docstring.
     """
     for parameter in parameters:
+        if _has_nested(parameter, is_helper):
+            raise _nested_helper_error(parameter.name)
+        if _has_nested(parameter, is_send):
+            raise _nested_send_error(parameter.name)
         if _has_helper_default(parameter):
             raise _helper_default_error(parameter.name)
         if _has_factory_without_none_default(parameter):
@@ -88,6 +97,33 @@ def _field_definition(parameter: ParameterInfo) -> Any:
     if parameter.default is NO_VALUE or (field_info is not None and field_info.default_factory is not None):
         return annotation
     return (annotation, parameter.default)
+
+
+# --- Helpers and Send nested in a type ----------------------------------------
+def _has_nested(parameter: ParameterInfo, wanted: Callable[[object], bool]) -> bool:
+    """Return whether metadata ``wanted`` accepts is nested inside the type.
+
+    ``base_type`` is the type without the outermost ``Annotated``, which
+    ``ParameterInfo`` has read, so only what's inside it is searched, through
+    unions, item types and ``type`` aliases.
+    """
+    return any(contains_metadata(arg, wanted) for arg in get_args(parameter.base_type))
+
+
+def _nested_helper_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has a helper inside its type. ClientX reads a helper only in the outermost "
+        "Annotated, so move it there: for example, Annotated[str | None, Header()] rather than "
+        "Annotated[str, Header()] | None."
+    )
+
+
+def _nested_send_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has a Send inside its type. ClientX reads Send only in the outermost Annotated, so "
+        "move it there: for example, Annotated[list[str] | None, Json(), Send(embed=True)] rather than "
+        "Annotated[list[str], Json(), Send(embed=True)] | None."
+    )
 
 
 # --- Defaults -----------------------------------------------------------------

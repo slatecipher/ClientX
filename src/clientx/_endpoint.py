@@ -305,19 +305,19 @@ class Endpoint:
     def set_up_request_plan(self) -> None:
         """Work out how a call's arguments become the request, once.
 
-        It checks the path against the parameters, then builds the endpoint's
-        request model, so pydantic only sees parameters the plan accepts.
-        ``_class_setup`` calls it when the owner class is defined, after joining
-        a resource's prefix onto ``raw_path``: the prefix can add placeholders.
+        It builds the endpoint's request model, then checks the path against
+        the parameters. ``_class_setup`` calls it when the owner class is
+        defined, after joining a resource's prefix onto ``raw_path``: the prefix
+        can add placeholders.
 
         Raises:
-            DefinitionError: If the path template and the parameters don't fit
-                together, see ``plan_request``, or a parameter can't go in the
-                request model, see ``build_request_model``.
+            DefinitionError: If a parameter can't go in the request model, see
+                ``build_request_model``, or the path template and the
+                parameters don't fit together, see ``plan_request``.
         """
         try:
-            self.request_plan = plan_request(self.raw_path, self.parameters(), is_async=self.signature.is_async)
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
+            self.request_plan = plan_request(self.raw_path, self.parameters(), is_async=self.signature.is_async)
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
 

@@ -246,20 +246,20 @@ def test_a_plain_field_inside_a_type_isnt_a_helper(mock_transport: MockTransport
     assert json.loads(only_request(sent).content) == [1, 2]
 
 
-@pytest.mark.parametrize(
-    ("path", "annotation"),
-    [
-        ("/items", Annotated[int, Query(default=1)]),
-        ("/items", Annotated[str, Header(default_factory=str)]),
-    ],
-    ids=["Query(default=)", "Header(default_factory=)"],
-)
-def test_a_default_inside_a_helper_fails(path: str, annotation: Any) -> None:
+def test_a_default_inside_a_helper_fails() -> None:
     with pytest.raises(DefinitionError, match=re.escape("has a default inside its helper")):
 
         class API(ClientX):
-            @method.get(path)
-            def search(self, p: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+            @method.get("/items")
+            def search(self, p: Annotated[int, Query(default=1)]) -> None: ...
+
+
+def test_a_default_factory_without_a_none_default_fails() -> None:
+    with pytest.raises(DefinitionError, match=re.escape("has a default_factory in its helper, so its default must be")):
+
+        class API(ClientX):
+            @method.get("/items")
+            def search(self, p: Annotated[str, Header(default_factory=str)]) -> None: ...
 
 
 def test_query_with_ellipsis_isnt_a_default(mock_transport: MockTransport) -> None:

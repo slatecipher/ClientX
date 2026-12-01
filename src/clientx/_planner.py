@@ -15,9 +15,9 @@ Where each parameter goes is decided once, and never guessed:
    ``Send``.
 2. Every other parameter has a ``clientx.arguments`` helper in its outermost
    ``Annotated``, and goes to that helper's ``build_request`` argument. A
-   parameter without one is an error, and so is a helper or ``Send`` anywhere
-   else in its type, a default inside a helper, or a helper or ``Send`` on a
-   model's field.
+   parameter without one is an error, and so is a default inside a helper, or a
+   helper or ``Send`` on a model's field. A helper or ``Send`` nested deeper in
+   the type is rejected before planning, by ``_request_model``.
 
 A pydantic serializer in a parameter's type is an error too: the builder sends
 a value by its own type, so it wouldn't run.
@@ -213,9 +213,6 @@ def plan_request(path_template: str, parameters: Sequence[ParameterInfo], *, is_
     body: PlannedParameter | None = None
     planned: list[PlannedParameter | SpreadParameter] = []
     for parameter in parameters:
-        # First, so a nested helper gets its own message rather than "needs a
-        # helper": ParameterInfo only reads the outermost Annotated.
-        _check_nested(parameter)
         _check_helper_default(parameter)
         _check_model_fields(parameter)
         _check_serializers(parameter)
@@ -699,40 +696,19 @@ def _contains_class(annotation: Any, wanted: Callable[[type[Any]], bool]) -> boo
     return any((cls := _class_of(base)) is not None and wanted(cls) for base, _ in _walk(annotation))
 
 
-# --- Helpers and Send nested in a type ----------------------------------------
-def _check_nested(parameter: ParameterInfo) -> None:
-    """Raise ``DefinitionError`` if a helper or ``Send`` is inside the type.
-
-    ClientX reads both only in the outermost ``Annotated``, so the helper in
-    ``Annotated[str, Header()] | None`` would be ignored.
-    """
-    # base_type is the type without the outermost Annotated, which
-    # ParameterInfo has already read, so only what's inside it is searched.
-    inside = get_args(parameter.base_type)
-    if any(_contains(arg, _is_helper) for arg in inside):
-        raise DefinitionError(
-            f"Parameter {parameter.name!r} has a helper inside its type. ClientX reads a helper only "
-            "in the outermost Annotated, so move it there: for example, Annotated[str | None, Header()] "
-            "rather than Annotated[str, Header()] | None."
-        )
-    if any(_contains(arg, _is_send) for arg in inside):
-        raise DefinitionError(
-            f"Parameter {parameter.name!r} has a Send inside its type. ClientX reads Send only in the "
-            "outermost Annotated, so move it there: for example, Annotated[list[str] | None, Json(), "
-            "Send(embed=True)] rather than Annotated[list[str], Json(), Send(embed=True)] | None."
-        )
-
-
-def _contains(annotation: Any, wanted: Callable[[object], bool]) -> bool:
+# --- Metadata in a type -------------------------------------------------------
+def contains_metadata(annotation: Any, wanted: Callable[[object], bool]) -> bool:
     """Return whether ``annotation``, or a type inside it, has ``wanted``."""
     return any(wanted(meta) for _, metadata in _walk(annotation) for meta in metadata)
 
 
-def _is_helper(meta: object) -> bool:
+def is_helper(meta: object) -> bool:
+    """Return whether ``meta`` is a ``clientx.arguments`` helper's field."""
     return get_httpx_argument(meta) is not None
 
 
-def _is_send(meta: object) -> bool:
+def is_send(meta: object) -> bool:
+    """Return whether ``meta`` is a ``Send``."""
     return isinstance(meta, Send)
 
 
@@ -744,7 +720,7 @@ def _check_serializers(parameter: ParameterInfo) -> None:
     ``PlainSerializer`` or ``WrapSerializer`` in the parameter's annotation
     would be ignored silently. A model's own serializers do run.
     """
-    if _contains(parameter.annotation, _is_serializer):
+    if contains_metadata(parameter.annotation, _is_serializer):
         raise DefinitionError(
             f"Parameter {parameter.name!r} has a pydantic serializer in its type, but ClientX sends a value by its "
             "own type, so the serializer wouldn't run. Convert the value at the call, or make it a field of a "
@@ -787,13 +763,13 @@ def _check_model_fields(parameter: ParameterInfo) -> None:
         if cls is None or not issubclass(cls, BaseModel):
             continue
         for field_name, field_info in cls.model_fields.items():
-            if _is_helper(field_info):
+            if is_helper(field_info):
                 raise DefinitionError(
                     f"Field {field_name!r} of {cls.__name__} has a clientx.arguments helper, but ClientX reads "
                     f"helpers only on endpoint parameters. Put the helper on parameter {parameter.name!r} "
                     f"instead, as in Annotated[{cls.__name__}, Query()]: all of the model's fields then go there."
                 )
-            if any(_is_send(meta) for meta in field_info.metadata):
+            if any(is_send(meta) for meta in field_info.metadata):
                 raise DefinitionError(
                     f"Field {field_name!r} of {cls.__name__} has a Send, but ClientX reads Send only on "
                     f"endpoint parameters. Put it on parameter {parameter.name!r} instead."
