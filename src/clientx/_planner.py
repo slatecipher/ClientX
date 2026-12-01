@@ -52,12 +52,6 @@ argument, so a rule that differs by argument lives in that argument's class:
   mapping's keys exist only at the call, and so do those of a model with its
   own model serializer, so the builder checks those, and a clash with one is
   the caller's to avoid.
-- ``Send(exclude_unset=True)`` leaves out a parameter the caller didn't pass,
-  as well as a model's unset fields. The dump options must fit the type, since
-  pydantic ignores them silently otherwise: ``exclude_none`` and
-  ``exclude_defaults`` need a model or pydantic dataclass, and
-  ``exclude_unset`` a default other than ``None``, or a pydantic model, to act
-  on. A ``Form()`` takes ``exclude_none`` only on a JSON part.
 
 The path template has ``{name}``, filled with one segment, and ``{name:path}``,
 whose value keeps its slashes. There are no literal braces: any brace that
@@ -300,9 +294,6 @@ class ParamsSpec(HttpxArgumentSpec):
     accepts = "the query string, which takes a plain value or a collection of them"
     takes_text = True
     takes_lists = True
-    # exclude_unset for a parameter with a default, or a model; exclude_defaults
-    # for a spread model. Not exclude_none: a query string leaves out None.
-    send_options = frozenset({"exclude_unset", "exclude_defaults"})
 
 
 class HeadersSpec(HttpxArgumentSpec):
@@ -310,9 +301,6 @@ class HeadersSpec(HttpxArgumentSpec):
     helper = "Header()"
     accepts = "the headers, which take a plain value"
     takes_text = True
-    # exclude_unset for a parameter with a default, or a model; exclude_defaults
-    # for a spread model. Not exclude_none: headers leave out None.
-    send_options = frozenset({"exclude_unset", "exclude_defaults"})
 
     @classmethod
     def key(cls, name: str, alias: str | None) -> str:
@@ -330,15 +318,7 @@ class DataSpec(HttpxArgumentSpec):
     # json_part sends a value as a JSON part of a multipart form, as some APIs
     # take next to files. The dump options act on a spread model or a JSON
     # part; exclude_none on a JSON part only, since a form leaves out None.
-    send_options = frozenset({"exclude_unset", "exclude_none", "exclude_defaults", "json_part"})
-
-    @classmethod
-    def check_send(cls, send: Send, name: str) -> None:
-        if send.exclude_none is not None and not send.json_part:
-            raise DefinitionError(
-                f"Parameter {name!r} has Send(exclude_none=...), but a Form() field leaves out None already. It "
-                "applies only to a JSON part, with Send(json_part=True). Remove it."
-            )
+    send_options = frozenset({"json_part"})
 
 
 class FilesSpec(HttpxArgumentSpec):
@@ -373,7 +353,7 @@ class JsonSpec(HttpxArgumentSpec):
     # A lone model is the body, {"name": ...}, as in FastAPI; Send(embed=True)
     # sends it under its name instead, {"user": {"name": ...}}.
     lone_is_body = True
-    send_options = frozenset({"embed", "exclude_unset", "exclude_none", "exclude_defaults"})
+    send_options = frozenset({"embed"})
     # JSON has null: update(nickname=None) sends {"nickname": null}, to clear
     # it. Query strings, headers and forms have no null.
     sends_null = True
@@ -493,87 +473,13 @@ def _helper_argument(parameter: ParameterInfo, path_template: str) -> HttpxArgum
             f"{supported_by} parameter, but it's marked {spec.helper}. Remove it."
         )
     spec.check_send(parameter.send, parameter.name)
-    _check_dump_options(parameter)
     return argument
 
 
 # --- Send's dump options ------------------------------------------------------
-_PYDANTIC_CLASS = (
-    "a pydantic model or pydantic dataclass (pydantic doesn't apply it to a stdlib dataclass: make it a "
-    "pydantic.dataclasses.dataclass)"
-)
-
-
-def _is_model(cls: type[Any]) -> bool:
-    return issubclass(cls, BaseModel)
-
-
-def _is_model_or_pydantic_dataclass(cls: type[Any]) -> bool:
-    return issubclass(cls, BaseModel) or is_pydantic_dataclass(cls)
-
-
-# Each field-only dump option, the classes whose fields it affects, and those in
-# words, for messages. Dumping a value by its own type, pydantic silently
-# ignores them on a stdlib dataclass and a dict, so an option on a type it
-# can't affect raises instead. exclude_unset isn't here: it also leaves out the
-# parameter itself, so _check_dump_options checks it on its own.
-_DUMP_OPTIONS: dict[str, tuple[Callable[[type[Any]], bool], str]] = {
-    "exclude_none": (_is_model_or_pydantic_dataclass, _PYDANTIC_CLASS),
-    "exclude_defaults": (_is_model_or_pydantic_dataclass, _PYDANTIC_CLASS),
-}
-
-
-def _check_dump_options(parameter: ParameterInfo) -> None:
-    """Raise ``DefinitionError`` for a dump option that would do nothing.
-
-    ``exclude_none`` and ``exclude_defaults`` affect the fields of some classes
-    only (``_DUMP_OPTIONS``), so the type must have one, at any depth:
-    ``list[User]`` counts. ``exclude_unset`` leaves out the parameter when it
-    isn't passed, and a pydantic model's unset fields, so it needs a default
-    other than ``None``, which is left out anyway, or a model.
-    """
-    for option, (affects, described) in _DUMP_OPTIONS.items():
-        if getattr(parameter.send, option) is None:
-            continue
-        if not _contains_class(parameter.annotation, affects):
-            hint = (
-                " To leave out the parameter itself when the caller doesn't pass it, use Send(exclude_unset=True)."
-                if option == "exclude_defaults"
-                else ""
-            )
-            raise DefinitionError(
-                f"Parameter {parameter.name!r} has Send({option}=...), which leaves out fields of "
-                f"{described}, but its type has none. Remove it.{hint}"
-            )
-    if (
-        parameter.send.exclude_unset is not None
-        and (parameter.default is NO_VALUE or parameter.default is None)
-        and not _contains_class(parameter.annotation, _is_model)
-    ):
-        why = (
-            "it has no default, so it's always passed"
-            if parameter.default is NO_VALUE
-            else "its default is None, which is left out anyway"
-        )
-        raise DefinitionError(
-            f"Parameter {parameter.name!r} has Send(exclude_unset=...), but {why}, and its type has no pydantic "
-            "model, whose unset fields it would leave out. Give it another default, or remove it."
-        )
-
-
 def _dump_options(parameter: ParameterInfo) -> DumpOptions:
-    """Return the parameter's ``Send`` dump options, for the plan."""
-    send = parameter.send
-    return DumpOptions(
-        exclude_unset=bool(send.exclude_unset),
-        exclude_none=bool(send.exclude_none),
-        exclude_defaults=bool(send.exclude_defaults),
-    )
-
-
-def _contains_class(annotation: Any, wanted: Callable[[type[Any]], bool]) -> bool:
-    """Return whether ``annotation``, or a type inside it, is a wanted class."""
-    return any((cls := class_of(base)) is not None and wanted(cls) for base, _ in _walk(annotation))
+    """Return no dump options: ``Send`` has none now."""
+    return DumpOptions()
 
 
 # --- Metadata in a type -------------------------------------------------------

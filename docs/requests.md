@@ -271,10 +271,9 @@ The helper says where a parameter goes; `Send` says how it's sent there. Put it 
 | Option | Works with | Effect |
 |---|---|---|
 | `embed=True` | `Json()` | Sends a lone JSON parameter under its alias or name, as a field of a JSON object, instead of as the whole body. FastAPI's `Body(embed=True)` does the same for the request it receives. |
-| `exclude_unset=True` | `Json()`, `Query()`, `Header()`, `Form()` | Leaves out what the caller didn't set, so the server's defaults apply: the parameter, when the caller doesn't pass it, so `page: Annotated[int, Query(), Send(exclude_unset=True)] = 1` sends no `page` unless it's passed; and a model's fields that weren't set when it was made, for a PATCH with only the fields to change. |
-| `exclude_none=True` | `Json()`, `Form()` | Leaves out the fields of a model or Pydantic dataclass that are `None`, instead of sending `null`. With `Form()`, only on a JSON part: a plain form leaves out `None` already, as do the query string and headers. On a JSON field, a `None` passed explicitly is then left out too. |
-| `exclude_defaults=True` | `Json()`, `Query()`, `Header()`, `Form()` | Leaves out the fields of a model or Pydantic dataclass that equal their defaults. With `Query()` and `Header()`, on a spread model; with `Form()`, on a spread model or a JSON part. |
 | `json_part=True` | `Form()` | Sends the parameter's value as its own part of a multipart form, as JSON with the `application/json` content type, as some APIs take next to files (see [Forms and files](#forms-and-files)). |
+
+To leave out a value, use pydantic's `exclude_if` on the helper, which takes `pydantic.Field`'s arguments: `note: Annotated[str | None, Json(exclude_if=lambda v: v is None)] = None` leaves `note` out when it's `None`. On a model's fields, use `Field(exclude_if=...)`.
 
 Many APIs take a body such as `{"ids": [...]}`. Without `embed`, a lone `ids: Annotated[list[str], Json()]` would be the whole body, `[...]`:
 

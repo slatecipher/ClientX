@@ -9,7 +9,7 @@ import httpx2
 import pytest
 from pydantic import BaseModel, Field, SkipValidation
 
-from clientx import AsyncClientX, ClientX, DefinitionError, File, Header, Json, Query, Resource, Response, Send, method
+from clientx import AsyncClientX, ClientX, DefinitionError, File, Header, Json, Query, Resource, Response, method
 from clientx.tools import Tool, ToolError, ToolOptions, list_tools, tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]
@@ -454,15 +454,15 @@ def test_a_call_validates_leniently_and_passes_only_the_given_arguments(mock_tra
             /,
             name: Annotated[str | None, Json()] = None,
             nickname: Annotated[str | None, Json()] = None,
-            page: Annotated[int, Query(), Send(exclude_unset=True)] = 1,
+            page: Annotated[int, Query()] = 1,
         ) -> User: ...
 
     sent: list[httpx2.Request] = []
     api = API(BASE_URL, transport=mock_transport(sent, json={"id": 7, "name": "Ada"}))
     assert tools_of(api)["update"].call({"user_id": "7", "name": "Ada"}) == {"id": 7, "name": "Ada"}
-    # The positional-only user_id is passed, but nickname isn't sent as null,
-    # nor page as 1.
-    assert str(sent[0].url) == "https://api.example.com/users/7"
+    # The positional-only user_id is passed, and nickname isn't sent as null.
+    # page wasn't given, so its default is sent.
+    assert str(sent[0].url) == "https://api.example.com/users/7?page=1"
     assert json.loads(sent[0].content) == {"name": "Ada"}
 
 

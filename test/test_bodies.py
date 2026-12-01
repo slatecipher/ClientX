@@ -12,7 +12,7 @@ from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field, RootModel, SkipValidation
+from pydantic import BaseModel, Field, RootModel, SerializeAsAny, SkipValidation
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from clientx import ArgumentError, AsyncClientX, Body, ClientX, DefinitionError, File, Form, Json, Query, Send, method
@@ -73,12 +73,21 @@ def test_a_lone_model_is_the_whole_json_body(mock_transport: MockTransport) -> N
     }
 
 
-def test_a_model_is_sent_by_its_own_type(mock_transport: MockTransport) -> None:
-    # A subclass keeps its extra fields, and a field the caller didn't set is
-    # sent with its default.
+@pytest.mark.parametrize(
+    ("annotation", "level"),
+    [
+        pytest.param(Annotated[NewUser, Json()], {}, id="annotated type"),
+        pytest.param(Annotated[SerializeAsAny[NewUser], Json()], {"level": 9}, id="SerializeAsAny"),
+    ],
+)
+def test_a_model_is_sent_as_its_annotated_type(
+    annotation: Any, level: dict[str, int], mock_transport: MockTransport
+) -> None:
+    # A subclass's extra fields are dropped, as pydantic does, unless the type
+    # is SerializeAsAny. A field the caller didn't set is sent with its default.
     class API(ClientX):
         @method.post("/users")
-        def create(self, user: Annotated[NewUser, Json()]) -> None: ...
+        def create(self, user: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).create(Admin(name="Root", emailAddress="r@example.com", level=9))
@@ -86,7 +95,7 @@ def test_a_model_is_sent_by_its_own_type(mock_transport: MockTransport) -> None:
         "name": "Root",
         "emailAddress": "r@example.com",
         "joined": None,
-        "level": 9,
+        **level,
     }
 
 
@@ -407,91 +416,20 @@ class Opaque:
     pass
 
 
-@pytest.mark.parametrize(
-    ("annotation", "value", "body"),
-    [
-        pytest.param(
-            Annotated[Profile, Json(), Send(exclude_defaults=True)],
-            Profile(name="sam", nickname="s"),
-            {"nickname": "s"},
-            id="exclude_defaults",
-        ),
-        pytest.param(
-            Annotated[list[Profile], Json(), Send(exclude_unset=True)],
-            [Profile(name="ana")],
-            [{"name": "ana"}],
-            id="nested in a list",
-        ),
-        pytest.param(
-            Annotated[Window, Json(), Send(exclude_none=True)], Window(start=3), {"start": 3}, id="pydantic dataclass"
-        ),
-    ],
-)
-def test_send_dump_options_shape_the_json(
-    annotation: Any, value: object, body: object, mock_transport: MockTransport
-) -> None:
-    class API(ClientX):
-        @method.post("/items")
-        def create(self, p: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
-
-    sent: list[httpx2.Request] = []
-    API(BASE_URL, transport=mock_transport(sent)).create(value)
-    assert json.loads(only_request(sent).content) == body
-
-
-DEFAULT_PROFILE = Profile()
-
-
-def test_send_exclude_unset_leaves_out_a_lone_body_not_passed(mock_transport: MockTransport) -> None:
-    # A PATCH that sends nothing unless asked, and then only the fields set.
-    class API(ClientX):
-        @method.patch("/me")
-        def update(self, profile: Annotated[Profile, Json(), Send(exclude_unset=True)] = DEFAULT_PROFILE) -> None: ...
-
-    sent: list[httpx2.Request] = []
-    api = API(BASE_URL, transport=mock_transport(sent))
-    api.update()
-    api.update(Profile(nickname="s"))
-    assert [request.content for request in sent] == [b"", b'{"nickname":"s"}']
-
-
-def test_exclude_none_on_a_json_field_leaves_out_an_explicit_none(mock_transport: MockTransport) -> None:
+def test_exclude_if_on_a_helper_leaves_out_a_value(mock_transport: MockTransport) -> None:
+    # pydantic's exclude_if, here for a None passed explicitly, which is
+    # otherwise sent as null.
     class API(ClientX):
         @method.patch("/me")
         def update(
             self,
-            profile: Annotated[Profile | None, Json(), Send(exclude_none=True)] = None,
+            profile: Annotated[Profile | None, Json(exclude_if=lambda v: v is None)] = None,
             bio: Annotated[str | None, Json()] = None,
         ) -> None: ...
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).update(profile=None, bio="x")
     assert json.loads(only_request(sent).content) == {"bio": "x"}
-
-
-@pytest.mark.parametrize(
-    ("annotation", "message"),
-    [
-        pytest.param(
-            Annotated[StdWindow, Json(), Send(exclude_none=True)],
-            "leaves out fields of a pydantic model or pydantic dataclass (pydantic doesn't apply it to a stdlib "
-            "dataclass",
-            id="stdlib dataclass",
-        ),
-        pytest.param(Annotated[str, Json(), Send(exclude_defaults=True)], "but its type has none", id="plain value"),
-        pytest.param(
-            Annotated[NewUser, Form(), Send(exclude_none=True)],
-            "but a Form() field leaves out None already. It applies only to a JSON part",
-            id="exclude_none on a plain form field",
-        ),
-    ],
-)
-def test_a_dump_option_where_it_cant_apply_fails(annotation: Any, message: str) -> None:
-    with pytest.raises(DefinitionError, match=re.escape(message)):
-
-        class API(ClientX):
-            @method.post("/items")
-            def create(self, p: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
 
 def test_a_json_value_pydantic_cant_serialize_raises_before_sending(mock_transport: MockTransport) -> None:
@@ -683,15 +621,16 @@ def test_send_json_part_sends_a_form_field_as_a_json_part(mock_transport: MockTr
         @method.post("/messages")
         def create(
             self,
-            message: Annotated[NewUser, Form(alias="payload_json"), Send(json_part=True, exclude_none=True)],
+            message: Annotated[NewUser, Form(alias="payload_json"), Send(json_part=True)],
             doc: Annotated[bytes, File()],
         ) -> None: ...
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).create(NewUser(name="Á", emailAddress="a@x"), b"%PDF")
     request = only_request(sent)
-    # As httpx2 encodes a JSON body: compact, with text as it is. exclude_none
-    # leaves out "joined".
-    part = 'name="payload_json"\r\nContent-Type: application/json\r\n\r\n{"name":"Á","emailAddress":"a@x"}'
+    # As httpx2 encodes a JSON body: compact, with text as it is.
+    part = (
+        'name="payload_json"\r\nContent-Type: application/json\r\n\r\n{"name":"Á","emailAddress":"a@x","joined":null}'
+    )
     assert content_type(request) == "multipart/form-data"
     assert part in request.read().decode()

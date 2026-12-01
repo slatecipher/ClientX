@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, is_stream
-from clientx._planner import RequestPlan, plan_request
+from clientx._planner import PathPlaceholder, RequestPlan, parse_path, plan_request
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
 from clientx._request_routes import FieldRoute, plan_routes
@@ -88,6 +88,8 @@ class Endpoint:
             it.
         request_routes: Where each of the request model's fields goes, or
             ``None`` until ``set_up_request_plan`` works it out.
+        request_path: ``raw_path`` parsed into text and placeholders, set by
+            ``set_up_request_plan``.
         stream: Whether requests are sent in streaming mode: with
             ``stream_response``, or because the return annotation is an
             ``Iterator`` (``AsyncIterator`` for ``async def``).
@@ -112,6 +114,7 @@ class Endpoint:
     request_plan: RequestPlan | None = field(default=None, init=False)
     request_model: type[BaseModel] | None = field(default=None, init=False, repr=False)
     request_routes: tuple[FieldRoute, ...] | None = field(default=None, init=False, repr=False)
+    request_path: tuple[str | PathPlaceholder, ...] = field(default=(), init=False, repr=False)
     stream: bool = field(init=False)
 
     def __post_init__(self, tool_options: ToolOptions | None) -> None:
@@ -319,6 +322,7 @@ class Endpoint:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
             check_request_model(self.raw_path, self.request_model, is_async=self.signature.is_async)
             self.request_routes = plan_routes(self.request_model, self.raw_path)
+            self.request_path = parse_path(self.raw_path)
             self.request_plan = plan_request(self.raw_path, self.parameters())
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
@@ -326,8 +330,8 @@ class Endpoint:
     def request_arguments(self, bound: BoundCall) -> tuple[str, BuildRequestKwargs]:
         """Return a call's URL path and its other ``build_request`` arguments.
 
-        The arguments the caller passed are validated with the request model
-        first. The plan supplies the parts that carry the call's arguments; the
+        The arguments the caller passed are validated with the request model,
+        and the request is built from the validated model by the routes; the
         endpoint adds its ``timeout``.
 
         Args:
@@ -339,14 +343,14 @@ class Endpoint:
             ArgumentError: If an argument doesn't fit its annotation, or its
                 value can't be sent.
         """
-        if self.request_plan is None or self.request_model is None:
+        if self.request_model is None or self.request_routes is None:
             raise DefinitionError(
                 f"Endpoint '{self.signature.qualname}' can't be called: it isn't declared in the body of a "
                 "ClientX, AsyncClientX, Resource or AsyncResource subclass."
             )
         passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
-        validate_call(self.request_model, passed, self.signature.qualname)
-        url, request_arguments = build_request(self.request_plan, bound.arguments, bound.passed)
+        validated = validate_call(self.request_model, passed, self.signature.qualname)
+        url, request_arguments = build_request(self.request_path, self.request_routes, validated)
         request_arguments["timeout"] = self.timeout
         return url, request_arguments
 

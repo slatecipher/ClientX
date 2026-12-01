@@ -1,158 +1,205 @@
-"""Build one call's request by the endpoint's ``RequestPlan``.
+"""Build one call's request from its validated request model and routes.
 
-``Endpoint.request_arguments`` calls ``build_request`` with the plan
-``_planner`` made when the class was defined, the call's arguments, and the
-names the caller passed. The builder only follows the plan: it never reads
-annotations, ``Send`` or the specs, and the only error it raises is
-``ArgumentError``, before anything is sent, for a path value that would call a
-different path, a value that can't become text or JSON, or a header name or
-value that isn't ASCII.
+``Endpoint.request_arguments`` validates the call's arguments with the
+endpoint's request model, then calls ``build_request`` with the model, the
+path and the routes ``_request_routes`` made when the class was defined. The
+builder only follows the routes: it never reads annotations or ``Send``, and
+the only error it raises is ``ArgumentError``, before anything is sent, for a
+path value that would call a different path, a value that can't become text or
+JSON, or a header name or value that isn't ASCII.
+
+Values are the model's, so serializers and the model's conversions apply, and
+a model is sent as its annotated type. Each field is dumped on its own, so an
+error names its parameter. A value pydantic's ``exclude_if`` leaves out of the
+dump isn't sent at all.
 
 - Path: each placeholder is filled with percent-encoded text, one segment, or
-  several for ``{name:path}``. ``.`` and ``..`` are encoded too. A ``None`` or
-  empty value, or a ``{name:path}`` value with an empty segment, raises.
+  several for ``{name:path}``. ``.`` and ``..`` are encoded too. An empty
+  value, or a ``{name:path}`` value with an empty segment, raises.
 - Text: a value becomes text by one rule, for the path, query, headers and
-  form: pydantic's JSON form, so an ``Enum`` is its value, a ``datetime`` ISO
-  8601 text, a number or ``bool`` JSON text (``true``), and a list or dict
-  compact JSON text. ``str`` is used only for an object pydantic doesn't know.
+  form: its JSON form, so an ``Enum`` is its value, a ``datetime`` ISO 8601
+  text, a number or ``bool`` JSON text (``true``), and a list or dict compact
+  JSON text. An object pydantic doesn't know, passed through ``Any``, is its
+  ``str``.
 - Query, headers, form: ``None`` is left out, and so is an empty collection
-  and a ``None`` item in one. Where the plan says ``many``, a collection
-  repeats the key, decided by the value: a ``str`` is one value. A spread
-  model or dataclass is dumped with its ``DumpOptions``, then each field is
-  sent under its planned key; what a spread mapping, or a model with its own
-  model serializer, dumps is sent under its own keys. A header's name and
-  value must be ASCII, as httpx2 sends them, or they raise.
-- Not passed: a parameter planned ``only_if_passed`` is left out when the
-  caller didn't pass it, so the server's default applies.
-- Files: each file is passed as it is, and a list of them repeats the field.
-  A ``None`` in the list is left out. A form field planned ``json_part`` is
-  sent among them, as its own part: its JSON, with ``application/json``.
-- JSON fields: each is dumped with its ``DumpOptions``, by alias, into one JSON
-  object. ``None`` is left out, unless it was passed explicitly and the plan
-  says ``sends_null``: then it's ``null``. With no fields left, there's no
-  JSON body.
-- Body: ``Body()`` is passed as it is; a lone JSON body is dumped with its
-  ``DumpOptions``. ``None`` means no body, never ``null``.
+  and a ``None`` item in one. A list repeats the key, but in a header, which
+  takes one value. A spread model or dataclass sends each field under its
+  routed key; what a spread mapping, or a model with its own model serializer,
+  dumps is sent under its own keys. A key known only at the call that equals
+  another replaces it. A header's name and value must be ASCII, as httpx2
+  sends them.
+- Files: each file is passed as it is, read from the model, never dumped; a
+  list of them repeats the field. A ``None`` in the list is left out. A form
+  field with ``Send(json_part=True)`` is sent among them, as its own part: its
+  JSON, with ``application/json``.
+- JSON fields: each is dumped by alias into one JSON object. A ``None`` the
+  caller passed is ``null``; any other ``None`` is left out. With no fields
+  left, there's no JSON body.
+- Body: ``Body()`` is passed as it is, read from the model; the lone JSON body
+  is dumped by alias. ``None`` means no body, never ``null``.
 - NaN and infinity: JSON can't hold them, so one in a JSON field, body or part
-  raises. Values are dumped keeping them, where pydantic would send ``null``.
+  raises. In text, they're sent as ``NaN`` and ``Infinity``.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any, cast
+from typing import cast
 from urllib.parse import quote
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import BaseModel
 from pydantic_core import PydanticSerializationError, to_jsonable_python
 
-from clientx._planner import DumpOptions, PathPlaceholder, PlannedParameter, RequestPlan, SpreadParameter
+from clientx._planner import PathPlaceholder
+from clientx._request_routes import FieldRoute
 from clientx._types import BuildRequestKwargs, HttpxArgument
 from clientx.exceptions import ArgumentError
+
+# The arguments whose values are sent as text under a key.
+_TEXT_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
 
 
 # --- Entry point --------------------------------------------------------------
 def build_request(
-    plan: RequestPlan, arguments: Mapping[str, object], passed: Collection[str]
+    path: tuple[str | PathPlaceholder, ...], routes: Sequence[FieldRoute], validated: BaseModel
 ) -> tuple[str, BuildRequestKwargs]:
     """Return the URL path and the ``build_request`` arguments for one call.
 
     Args:
-        plan: The endpoint's plan, from ``plan_request``.
-        arguments: The call's arguments by parameter name, defaults filled in.
-        passed: The names of the arguments the caller passed, so an explicit
-            ``None`` can be told from a default one.
+        path: The endpoint's parsed path template.
+        routes: Where each of the request model's fields goes.
+        validated: The request model, validated from the arguments the caller
+            passed, so its ``model_fields_set`` is what was passed.
 
     Raises:
         ArgumentError: If a path value would change which path is called, a
             value can't become text or JSON, or a header name or value isn't
             ASCII.
     """
-    path = _build_path(plan.path, arguments)
+    in_path = {route.name: _dump_text(validated, route) for route in routes if route.argument is HttpxArgument.URL}
+    url = _build_path(path, in_path)
     # Each argument's keyed values: params, headers, data and json. Files are a
     # list of pairs instead, so one field can repeat.
     keyed: dict[HttpxArgument, dict[str, object]] = {}
     files: list[tuple[str, object]] = []
-    for item in plan.parameters:
-        if item.only_if_passed and item.name not in passed:
-            continue
-        value = arguments[item.name]
-        with _converting(item.name):
-            if isinstance(item, SpreadParameter):
-                if value is not None:
-                    # A key known only at the call that equals another replaces
-                    # it, as in dict.update; httpx2 sends both header names
-                    # that differ only in case. The planner caught every clash
-                    # it could see.
-                    keyed.setdefault(item.httpx_argument, {}).update(_spread(item, value))
-            elif item.httpx_argument is HttpxArgument.FILES or item.json_part:
-                files.extend(_multipart_entries(item, value))
-            elif (sent := _keyed_value(item, value, passed)) is not _LEFT_OUT:
-                keyed.setdefault(item.httpx_argument, {})[item.key] = sent
+    request_arguments: dict[str, object] = {}
+    for route in routes:
+        if route.argument in _TEXT_ARGUMENTS and not route.send.json_part:
+            keyed.setdefault(route.argument, {}).update(_text_values(route, _dump_text(validated, route)))
+        elif route.argument is HttpxArgument.JSON:
+            _add_json(validated, route, keyed, request_arguments)
+        elif route.argument is HttpxArgument.DATA:  # A form's JSON part.
+            if (value := _dump_json(validated, route)) is not None and value is not _LEFT_OUT:
+                files.append((route.key, (None, _encode_json(route, value), "application/json")))
+        elif route.argument is HttpxArgument.FILES:
+            files.extend((route.key, file) for file in _files(getattr(validated, route.name)))
+        elif route.argument is HttpxArgument.CONTENT and (content := getattr(validated, route.name)) is not None:
+            request_arguments["content"] = content
 
     # Each argument's name is build_request's: "params", "headers", "data"...
-    request_arguments: dict[str, object] = {argument.value: values for argument, values in keyed.items() if values}
+    request_arguments.update({argument.value: values for argument, values in keyed.items() if values})
     if files:
         request_arguments["files"] = files
-    body = plan.body
-    if body is not None and not (body.only_if_passed and body.name not in passed):
-        request_arguments.update(_body(body, arguments[body.name]))
-    return path, cast("BuildRequestKwargs", request_arguments)
+    return url, cast("BuildRequestKwargs", request_arguments)
 
 
-# What _keyed_value returns for a value that isn't sent at all.
+def _add_json(
+    validated: BaseModel,
+    route: FieldRoute,
+    keyed: dict[HttpxArgument, dict[str, object]],
+    request_arguments: dict[str, object],
+) -> None:
+    """Add a ``Json()`` route's value: the whole body, or a field of it.
+
+    A ``None`` the caller passed is ``null`` in the JSON object; a default
+    ``None``, or a whole body of ``None``, sends nothing. It changes ``keyed``
+    or ``request_arguments`` in place.
+    """
+    value = _dump_json(validated, route)
+    if value is _LEFT_OUT or (value is None and (route.whole_body or route.name not in validated.model_fields_set)):
+        return
+    if route.whole_body:
+        request_arguments["json"] = value
+    else:
+        keyed.setdefault(HttpxArgument.JSON, {})[route.key] = value
+
+
+# --- Dumping values -----------------------------------------------------------
+def _dump_text(validated: BaseModel, route: FieldRoute) -> object:
+    """Return a text field's value in JSON form, by attribute name.
+
+    Nested models are dumped by attribute name, which the routes map to keys.
+    An object pydantic doesn't know is its ``str``: the ``Any`` escape hatch.
+
+    Raises:
+        ArgumentError: If the value can't become text, such as ``bytes`` that
+            aren't UTF-8.
+    """
+    with _converting(route.name):
+        # A value exclude_if leaves out of the dump is None here: left out.
+        return validated.model_dump(mode="json", include={route.name}, fallback=str).get(route.name)
+
+
+# What _dump_json returns for a value exclude_if leaves out of the dump.
 _LEFT_OUT = object()
 
 
-def _keyed_value(item: PlannedParameter, value: object, passed: Collection[str]) -> object:
-    """Return what's sent under a parameter's key, or ``_LEFT_OUT``.
+def _dump_json(validated: BaseModel, route: FieldRoute) -> object:
+    """Return a JSON field's, body's or part's value as JSON-ready data.
 
-    A JSON field is dumped, or is ``null`` for a ``None`` passed explicitly
-    where the plan says ``sends_null``. Any other value becomes text. ``None``
-    and an empty collection are left out.
+    It's ``_LEFT_OUT`` if ``exclude_if`` leaves it out. Its models are dumped by
+    alias. httpx2 encodes it when it builds the request; it's encoded once here
+    first, so a value JSON can't hold raises here, naming the parameter.
+    There's no ``str`` fallback: JSON has no one text form for an object
+    pydantic doesn't know.
+
+    Raises:
+        ArgumentError: If pydantic can't serialize the value, or it holds NaN
+            or infinity.
     """
-    if item.httpx_argument is HttpxArgument.JSON:
-        if value is not None:
-            return _dump_json(item, value)
-        return None if item.sends_null and item.name in passed else _LEFT_OUT
-    text = _text_value(value, many=item.many)
-    if text is None:
+    try:
+        dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True)
+    except PydanticSerializationError as error:
+        raise ArgumentError(
+            f"Can't send {route.name!r} as JSON: {error}. Pass a value pydantic can serialize, such as a model, "
+            "dataclass, dict or list, or convert it at the call. No request was sent.",
+            parameter=route.name,
+        ) from error
+    if not dumped:
         return _LEFT_OUT
-    if item.httpx_argument is HttpxArgument.HEADERS:
-        # Headers take one plain value, never a list.
-        _check_header(item, item.key, cast("str", text))
-    return text
+    # The one field dumped, under its alias.
+    value = next(iter(dumped.values()))
+    _encode_json(route, value)
+    return value
 
 
-def _check_header(item: PlannedParameter | SpreadParameter, key: str, text: str) -> None:
-    """Raise ``ArgumentError`` if a header's name or value isn't ASCII.
+def _encode_json(route: FieldRoute, data: object) -> str:
+    """Return JSON-ready data as JSON text, as httpx2 encodes a JSON body.
 
-    httpx2 sends both as ASCII, and would raise ``UnicodeEncodeError`` without
-    naming the parameter. The planner checked every name it could see; a
-    spread mapping's keys exist only at the call.
+    Raises:
+        ArgumentError: If the data holds NaN or infinity, which JSON can't.
     """
-    if not key.isascii():
+    try:
+        return _compact_json(data, allow_nan=False)
+    except ValueError as error:
         raise ArgumentError(
-            f"Can't send {item.name!r}: the header name {key!r} isn't ASCII, and header names must be. No request "
-            "was sent.",
-            parameter=item.name,
-        )
-    if not text.isascii():
-        raise ArgumentError(
-            f"Can't send {item.name!r} as header {key!r}: {text!r} isn't ASCII, and header values must be. Encode "
-            "it as the API expects, such as with urllib.parse.quote(). No request was sent.",
-            parameter=item.name,
-        )
+            f"Can't send {route.name!r} as JSON: {error}. No request was sent.", parameter=route.name
+        ) from error
+
+
+def _compact_json(data: object, *, allow_nan: bool) -> str:
+    """Return JSON text as httpx2 encodes it: compact, with text as it is."""
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False, allow_nan=allow_nan)
 
 
 @contextmanager
 def _converting(name: str) -> Generator[None]:
     """Raise ``ArgumentError`` if a parameter's value can't become text.
 
-    Such as ``bytes`` that aren't UTF-8, or an object pydantic can't
-    serialize, so the error names the parameter, and nothing is sent.
+    Such as ``bytes`` that aren't UTF-8, so the error names the parameter, and
+    nothing is sent.
     """
     try:
         yield
@@ -165,19 +212,15 @@ def _converting(name: str) -> Generator[None]:
 _DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
 
 
-def _build_path(path: tuple[str | PathPlaceholder, ...], arguments: Mapping[str, object]) -> str:
+def _build_path(path: tuple[str | PathPlaceholder, ...], values: Mapping[str, object]) -> str:
     """Return the path with each placeholder filled with its encoded value.
 
-    The planner checked that every placeholder names a parameter, so
-    ``arguments`` has a value for each.
+    The rules checked that every placeholder names a parameter, so ``values``
+    has one for each.
     """
     parts: list[str] = []
     for part in path:
-        if isinstance(part, str):
-            parts.append(part)
-            continue
-        with _converting(part.name):
-            parts.append(_encode_path_value(part, arguments[part.name]))
+        parts.append(part if isinstance(part, str) else _encode_path_value(part, values[part.name]))
     return "".join(parts)
 
 
@@ -214,90 +257,97 @@ def _path_value_error(placeholder: PathPlaceholder, value: object, problem: str)
     )
 
 
-# --- Parameters sent under a key ----------------------------------------------
-def _text_value(value: object, *, many: bool) -> str | list[str] | None:
-    """Return a query, header or form value as text, or ``None`` to omit it.
+# --- Parameters sent as text under a key --------------------------------------
+def _text_values(route: FieldRoute, value: object) -> dict[str, str | list[str]]:
+    """Return a query, header or form route's values as text, by key.
 
-    ``None`` is left out, and so is an empty collection: "no values" behaves
-    like "no value". A ``None`` item in a collection is left out too. Where
-    ``many`` allows a collection, the value decides: a ``str`` passed for a
-    ``Sequence[str]`` is one value, not one per character.
-    """
-    if value is None:
-        return None
-    if not (many and _is_several(value)):
-        return _to_text(value)
-    texts = [_to_text(item) for item in cast("Iterable[object]", value) if item is not None]
-    return texts or None
-
-
-def _is_several(value: object, *, tuples_too: bool = True) -> bool:
-    """Return whether the value is a collection of values, rather than one.
-
-    ``str`` and ``bytes`` are collections, but each is one value. A file's
-    tuple is one file, so files pass ``tuples_too=False``.
-    """
-    if not isinstance(value, Collection) or isinstance(value, str | bytes | bytearray | Mapping):
-        return False
-    return tuples_too or not isinstance(value, tuple)
-
-
-def _spread(item: SpreadParameter, value: object) -> dict[str, object]:
-    """Return a spread parameter's fields as text, by the key each goes under.
-
-    A model or dataclass is dumped with the plan's ``DumpOptions`` first, so a
-    field ``exclude_unset`` leaves out isn't sent; then each field the plan
-    lists is sent under its planned key. What a mapping, or a model with its
-    own model serializer, dumps is sent under its own keys. A field that's
-    ``None`` or an empty collection is left out.
+    A plain route sends its value under its key; a spread one, each field of
+    its dumped value under the key routed for it, or, for a mapping or a model
+    with its own model serializer, the dumped keys as they are.
 
     Raises:
         ArgumentError: If a model's own serializer dumps it to something other
             than a mapping, which can't be spread, or a header's name or value
             isn't ASCII.
     """
-    if item.keys is None:
-        source = dict(cast("Mapping[object, object]", value)) if isinstance(value, Mapping) else value
-        dumped = _dump(source, item.dump, by_alias=True)
-        if not isinstance(dumped, dict):
-            raise ArgumentError(
-                f"Can't spread {item.name!r}: it dumps to {type(dumped).__name__}, not a mapping of keys to "
-                "values. No request was sent.",
-                parameter=item.name,
-            )
-        pairs = [(str(key), field) for key, field in cast("dict[object, object]", dumped).items()]
+    if route.spread_keys is None:
+        pairs = [(route.key, value)]
+    elif value is None:
+        pairs = []
+    elif not isinstance(value, dict):
+        raise ArgumentError(
+            f"Can't spread {route.name!r}: it dumps to {type(value).__name__}, not a mapping of keys to values. "
+            "No request was sent.",
+            parameter=route.name,
+        )
+    elif route.spread_keys:
+        fields = cast("dict[str, object]", value)
+        pairs = [(key, fields[attribute]) for attribute, key in route.spread_keys if attribute in fields]
     else:
-        dumped = cast("dict[str, object]", _dump(value, item.dump, by_alias=False))
-        pairs = [(key, dumped[attribute]) for attribute, key in item.keys if attribute in dumped]
-    fields: dict[str, object] = {}
+        pairs = [(str(key), field) for key, field in cast("dict[object, object]", value).items()]
+    is_header = route.argument is HttpxArgument.HEADERS
+    texts: dict[str, str | list[str]] = {}
     for key, field in pairs:
         # Dumped to JSON-ready data, so any collection is a list by now. It
-        # repeats the key where the argument takes lists; in a header, it's one
-        # value, JSON text.
-        text = _text_value(field, many=item.many and isinstance(field, list))
-        if text is not None:
-            fields[key] = text
-    if item.httpx_argument is HttpxArgument.HEADERS:
-        for key, text in fields.items():
-            _check_header(item, key, cast("str", text))
-    return fields
+        # repeats the key, but in a header, where it's one value, JSON text.
+        text = _text_value(field, many=not is_header and isinstance(field, list))
+        if text is None:
+            continue
+        if is_header:
+            _check_header(route, key, cast("str", text))
+        texts[key] = text
+    return texts
 
 
-def _multipart_entries(item: PlannedParameter, value: object) -> list[tuple[str, object]]:
-    """Return what a parameter adds to httpx2's ``files=``, as key-value pairs.
+def _text_value(value: object, *, many: bool) -> str | list[str] | None:
+    """Return a query, header or form value as text, or ``None`` to omit it.
 
-    A file parameter's files, or a form field's JSON part: a part with no
-    filename, holding its JSON, with ``application/json``.
+    ``None`` is left out, and so is an empty collection: "no values" behaves
+    like "no value". A ``None`` item in a collection is left out too.
     """
-    if not item.json_part:
-        return [(item.key, file) for file in _files(item, value)]
     if value is None:
-        return []
-    return [(item.key, (None, _json_text(item, value), "application/json"))]
+        return None
+    if not many:
+        return _to_text(value)
+    texts = [_to_text(item) for item in cast("list[object]", value) if item is not None]
+    return texts or None
 
 
-def _files(item: PlannedParameter, value: object) -> list[object]:
-    """Return the files to send under the parameter's key, as they are.
+def _check_header(route: FieldRoute, key: str, text: str) -> None:
+    """Raise ``ArgumentError`` if a header's name or value isn't ASCII.
+
+    httpx2 sends both as ASCII, and would raise ``UnicodeEncodeError`` without
+    naming the parameter. The rules checked every name they could see; a
+    spread mapping's keys exist only at the call.
+    """
+    if not key.isascii():
+        raise ArgumentError(
+            f"Can't send {route.name!r}: the header name {key!r} isn't ASCII, and header names must be. No request "
+            "was sent.",
+            parameter=route.name,
+        )
+    if not text.isascii():
+        raise ArgumentError(
+            f"Can't send {route.name!r} as header {key!r}: {text!r} isn't ASCII, and header values must be. Encode "
+            "it as the API expects, such as with urllib.parse.quote(). No request was sent.",
+            parameter=route.name,
+        )
+
+
+def _to_text(value: object) -> str:
+    """Return a JSON-ready value as the text that's sent for it.
+
+    Text is sent as it is; a number or ``bool`` as JSON text (``2``, ``true``),
+    NaN and infinity as ``NaN`` and ``Infinity``, and a list or dict as compact
+    JSON text, as in a JSON body.
+    """
+    jsonable = to_jsonable_python(value, fallback=str)
+    return jsonable if isinstance(jsonable, str) else _compact_json(jsonable, allow_nan=True)
+
+
+# --- Files --------------------------------------------------------------------
+def _files(value: object) -> list[object]:
+    """Return the files a ``File()`` value sends, as they are.
 
     One file, or each file of a collection, which repeats the field. ``None``,
     an empty collection and a ``None`` in one send none. A tuple is one file,
@@ -305,125 +355,6 @@ def _files(item: PlannedParameter, value: object) -> list[object]:
     """
     if value is None:
         return []
-    several = item.many and _is_several(value, tuples_too=False)
-    files = list(cast("Iterable[object]", value)) if several else [value]
+    several = isinstance(value, Collection) and not isinstance(value, str | bytes | bytearray | Mapping | tuple)
+    files: list[object] = list(cast("Collection[object]", value)) if several else [value]
     return [file for file in files if file is not None]
-
-
-# --- The body -----------------------------------------------------------------
-def _body(body: PlannedParameter, value: object) -> dict[str, object]:
-    """Return the ``build_request`` argument for the whole body, if any.
-
-    ``Body()`` is passed as it is, as ``content``; a lone JSON body is dumped as
-    ``json``. ``None`` means no body, never ``null``.
-    """
-    if value is None:
-        return {}
-    if body.httpx_argument is HttpxArgument.CONTENT:
-        return {"content": value}
-    return {"json": _dump_json(body, value)}
-
-
-# --- Text ---------------------------------------------------------------------
-def _to_text(value: object) -> str:
-    """Return ``value`` as the text that's sent for it.
-
-    It's pydantic's JSON form: an ``Enum`` becomes its value, a ``datetime``
-    ISO 8601 text, a ``UUID`` or ``Decimal`` its string, a number or ``bool``
-    JSON text (``2``, ``true``), and a list or dict compact JSON text, with
-    text as it is, as in a JSON body. Only an object pydantic doesn't know uses
-    ``str``: the ``Any`` escape hatch.
-    """
-    jsonable = to_jsonable_python(value, fallback=str)
-    return jsonable if isinstance(jsonable, str) else _compact_json(jsonable, allow_nan=True)
-
-
-# --- Dumping values -----------------------------------------------------------
-# Dumps a value by its own type, at the call: models nested anywhere in it get
-# the dump options too, as in list[User]. NaN and infinity are kept, where
-# pydantic would make them None everywhere but in a model's float field, so a
-# JSON value holding one raises, and a text value is sent as NaN or Infinity,
-# as a float is.
-_BY_VALUE = TypeAdapter[Any](Any, config=ConfigDict(ser_json_inf_nan="constants"))
-
-
-def _dump(value: object, dump: DumpOptions, *, by_alias: bool) -> object:
-    """Return a spread value's fields as JSON-ready data, with dump options.
-
-    A model is dumped by attribute name, which the plan maps to keys; a
-    mapping, or a model with its own model serializer, by alias. A field
-    pydantic doesn't know uses ``str``: the ``Any`` escape hatch, as for any
-    text value.
-    """
-    return _BY_VALUE.dump_python(
-        value,
-        mode="json",
-        by_alias=by_alias,
-        exclude_unset=dump.exclude_unset,
-        exclude_none=dump.exclude_none,
-        exclude_defaults=dump.exclude_defaults,
-        fallback=str,
-    )
-
-
-def _json_text(item: PlannedParameter, value: object) -> str:
-    """Return a value as JSON text, for a JSON part of a form."""
-    return _encode_json(item, _jsonable(item, value))
-
-
-def _dump_json(item: PlannedParameter, value: object) -> object:
-    """Return a JSON field's or body's value as JSON-ready data.
-
-    httpx2 encodes it when it builds the request. It's encoded once here first,
-    so a value JSON can't hold raises here, naming the parameter.
-    """
-    dumped = _jsonable(item, value)
-    _encode_json(item, dumped)
-    return dumped
-
-
-def _jsonable(item: PlannedParameter, value: object) -> object:
-    """Return a JSON value dumped as JSON-ready data, by alias.
-
-    There's no ``str`` fallback here: JSON has no one text form for an object
-    pydantic doesn't know.
-
-    Raises:
-        ArgumentError: If pydantic can't serialize the value, as for a class it
-            doesn't know passed through ``Any``. No request is sent.
-    """
-    try:
-        return _BY_VALUE.dump_python(
-            value,
-            mode="json",
-            by_alias=True,
-            exclude_unset=item.dump.exclude_unset,
-            exclude_none=item.dump.exclude_none,
-            exclude_defaults=item.dump.exclude_defaults,
-        )
-    except PydanticSerializationError as error:
-        raise ArgumentError(
-            f"Can't send {item.name!r} as JSON: {error}. Pass a value pydantic can serialize, such as a model, "
-            "dataclass, dict or list, or convert it at the call. No request was sent.",
-            parameter=item.name,
-        ) from error
-
-
-def _encode_json(item: PlannedParameter, data: object) -> str:
-    """Return JSON-ready data as JSON text, as httpx2 encodes a JSON body.
-
-    Raises:
-        ArgumentError: If the data holds NaN or infinity, which JSON can't. No
-            request is sent.
-    """
-    try:
-        return _compact_json(data, allow_nan=False)
-    except ValueError as error:
-        raise ArgumentError(
-            f"Can't send {item.name!r} as JSON: {error}. No request was sent.", parameter=item.name
-        ) from error
-
-
-def _compact_json(data: object, *, allow_nan: bool) -> str:
-    """Return JSON text as httpx2 encodes it: compact, with text as it is."""
-    return json.dumps(data, separators=(",", ":"), ensure_ascii=False, allow_nan=allow_nan)

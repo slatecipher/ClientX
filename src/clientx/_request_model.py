@@ -51,6 +51,9 @@ from clientx.exceptions import ArgumentError, DefinitionError
 _CONFIG = ConfigDict(
     arbitrary_types_allowed=True,
     use_enum_values=True,
+    # NaN and infinity stay floats when dumped, so JSON raises for them and
+    # text sends NaN and Infinity, rather than pydantic's null.
+    ser_json_inf_nan="constants",
     # A call's arguments are keyed by parameter name; an alias is only the key
     # a value is sent under.
     validate_by_name=True,

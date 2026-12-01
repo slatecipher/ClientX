@@ -56,14 +56,15 @@ def test_defaults_arent_checked(mock_transport: MockTransport) -> None:
     assert "page" not in sent[0].url.params
 
 
-def test_the_callers_values_are_sent_unchanged(mock_transport: MockTransport) -> None:
+def test_the_validated_values_are_sent(mock_transport: MockTransport) -> None:
+    # Lax validation converts 3 to the float 3.0, and that's what's sent.
     class Users(ClientX):
         @method.post("/users")
         def create(self, user: Annotated[User, Json()], ratio: Annotated[float, Query()]) -> None: ...
 
     sent: list[httpx2.Request] = []
     Users(BASE_URL, transport=mock_transport(sent)).create(User(name="Ada"), 3)
-    assert (sent[0].url.params["ratio"], sent[0].content) == ("3", b'{"name":"Ada"}')
+    assert (sent[0].url.params["ratio"], sent[0].content) == ("3.0", b'{"name":"Ada"}')
 
 
 def test_a_parameter_with_skip_validation_isnt_checked(mock_transport: MockTransport) -> None:
