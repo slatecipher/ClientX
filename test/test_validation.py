@@ -1,6 +1,7 @@
 """Argument validation: a client created with ``validate_arguments=True``."""
 
 import io
+import re
 from collections.abc import Callable
 from typing import Annotated, Any, BinaryIO
 
@@ -24,10 +25,11 @@ class API(ClientX):
     def users(self, page: Annotated[int, Query(ge=1)], size: Annotated[int, Query(le=100)] = 10) -> None: ...
 
 
-def test_arguments_arent_checked_by_default(mock_transport: MockTransport) -> None:
+def test_arguments_are_checked_by_default(mock_transport: MockTransport) -> None:
     sent: list[httpx2.Request] = []
-    API(BASE_URL, transport=mock_transport(sent)).users(0)
-    assert sent[0].url.params["page"] == "0"
+    with pytest.raises(ArgumentError, match=re.escape("page: Input should be greater than or equal to 1 (got 0)")):
+        API(BASE_URL, transport=mock_transport(sent)).users(0)
+    assert sent == []
 
 
 def test_arguments_that_dont_fit_raise_before_sending(mock_transport: MockTransport) -> None:

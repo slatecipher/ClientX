@@ -23,7 +23,7 @@ from clientx._builder import build_request
 from clientx._decoding import default_decoder, is_stream
 from clientx._planner import RequestPlan, plan_request
 from clientx._registry import tool_method_for
-from clientx._request_model import build_request_model
+from clientx._request_model import build_request_model, validate_call
 from clientx._request_rules import check_request_model
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._types import BuildRequestKwargs, Decoder, MethodType, ToolOptions, UseClientDefault
@@ -337,7 +337,8 @@ class Endpoint:
     def request_arguments(self, bound: BoundCall) -> tuple[str, BuildRequestKwargs]:
         """Return a call's URL path and its other ``build_request`` arguments.
 
-        The plan supplies the parts that carry the call's arguments; the
+        The arguments the caller passed are validated with the request model
+        first. The plan supplies the parts that carry the call's arguments; the
         endpoint adds its ``timeout``.
 
         Args:
@@ -346,13 +347,16 @@ class Endpoint:
         Raises:
             DefinitionError: If the endpoint isn't declared in the body of a
                 client or resource class, so it has no ``request_plan``.
-            ArgumentError: If an argument's value can't be sent.
+            ArgumentError: If an argument doesn't fit its annotation, or its
+                value can't be sent.
         """
-        if self.request_plan is None:
+        if self.request_plan is None or self.request_model is None:
             raise DefinitionError(
                 f"Endpoint '{self.signature.qualname}' can't be called: it isn't declared in the body of a "
                 "ClientX, AsyncClientX, Resource or AsyncResource subclass."
             )
+        passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
+        validate_call(self.request_model, passed, self.signature.qualname)
         url, request_arguments = build_request(self.request_plan, bound.arguments, bound.passed)
         request_arguments["timeout"] = self.timeout
         return url, request_arguments

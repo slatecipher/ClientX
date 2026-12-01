@@ -8,9 +8,10 @@ default after ``=``. A ``type`` alias is expanded first: pydantic doesn't read
 a helper inside one. A parameter without an annotation is ``Any``.
 
 The model reads arguments by parameter name, never by alias, which is only the
-key a value is sent under. It validates strictly, as a type checker would:
-``"7"`` doesn't fit an ``int``. An ``Enum`` field holds its value. Defaults are
-the endpoint author's, so they aren't validated.
+key a value is sent under. It validates in pydantic's lax mode, converting
+what it can, such as ``"7"`` for an ``int`` or a ``dict`` for a model; an
+endpoint's ``model_config`` can make it strict. An ``Enum`` field holds its
+value. Defaults are the endpoint author's, so they aren't validated.
 
 Pydantic reads a helper only where ClientX does, building the model merges a
 helper's default with the signature's, and it drops some names, so these are
@@ -27,21 +28,27 @@ checked first, on the parameters:
   with ``_`` or ``model_config``, nor the name of a ``BaseModel`` attribute,
   such as ``json``. Another name with ``alias=`` on the helper sends the same
   key.
+
+Each call's arguments are validated with the model by ``validate_call``: only
+the ones the caller passed, so the model fills in the defaults and runs the
+default factories itself. A failure raises ``ArgumentError`` for the first
+parameter that doesn't fit, with every problem in its message and pydantic's
+``ValidationError`` as its cause.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, get_args
 
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from pydantic_core import PydanticUndefined
 
 from clientx._planner import contains_metadata, is_helper, is_send
 from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
-from clientx.exceptions import DefinitionError
+from clientx._validation import describe_errors
+from clientx.exceptions import ArgumentError, DefinitionError
 
 # The endpoint model's configuration.
 _CONFIG = ConfigDict(
-    strict=True,
     arbitrary_types_allowed=True,
     use_enum_values=True,
     # A call's arguments are keyed by parameter name; an alias is only the key
@@ -97,6 +104,26 @@ def _field_definition(parameter: ParameterInfo) -> Any:
     if parameter.default is NO_VALUE or (field_info is not None and field_info.default_factory is not None):
         return annotation
     return (annotation, parameter.default)
+
+
+def validate_call(model: type[BaseModel], arguments: Mapping[str, Any], endpoint: str) -> BaseModel:
+    """Return the request model validated from a call's arguments.
+
+    ``arguments`` are the ones the caller passed, by parameter name.
+    ``endpoint`` is the endpoint's qualified name, for the message.
+
+    Raises:
+        ArgumentError: If an argument doesn't fit its annotation.
+    """
+    try:
+        return model.model_validate(arguments)
+    except ValidationError as error:
+        parameter = str(error.errors()[0]["loc"][0])
+        raise ArgumentError(
+            f"The arguments to '{endpoint}' don't fit their annotations: {describe_errors(error, values=True)}. "
+            "No request was sent.",
+            parameter=parameter,
+        ) from error
 
 
 # --- Helpers and Send nested in a type ----------------------------------------

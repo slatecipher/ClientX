@@ -397,7 +397,7 @@ def test_one_key_in_two_parts_isnt_a_clash(mock_transport: MockTransport) -> Non
     [
         pytest.param(str | list[str], "a", "tag=a", id="one value"),
         pytest.param(str | list[str], ["a", "b"], "tag=a&tag=b", id="a list of them"),
-        pytest.param(Sequence[str], "python", "tag=python", id="a str for a Sequence[str] is one value"),
+        pytest.param(str | Sequence[str], "python", "tag=python", id="a str for str | Sequence[str] is one value"),
     ],
 )
 def test_a_value_or_a_list_of_them_is_decided_at_the_call(
