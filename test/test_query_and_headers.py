@@ -50,6 +50,7 @@ def header_names(request: httpx2.Request) -> list[str]:
     [
         pytest.param("page: int = 1", "page: Annotated[int, Query()]", id="plain value"),
         pytest.param("filters: Filters", "filters: Annotated[Filters, Json()]", id="model"),
+        pytest.param("page=1", "page: Annotated[str, Query()]", id="no annotation"),
     ],
 )
 def test_a_parameter_without_a_helper_fails(parameter: str, example: str) -> None:

@@ -181,12 +181,21 @@ def test_a_malformed_template_fails_when_the_class_is_defined(template: str, mes
     assert "Endpoint 'test_a_malformed_template_fails_when_the_class_is_defined.<locals>" in str(caught.value)
 
 
-def test_a_placeholder_needs_a_parameter() -> None:
-    with pytest.raises(DefinitionError, match=re.escape("has the placeholder {user_id}, but no parameter is named")):
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        pytest.param("/users/{user_id}", "has the placeholder {user_id}, but no parameter is named", id="one"),
+        pytest.param(
+            "/{owner}/{path:path}", "has the placeholders {owner}, {path:path}, but no parameters", id="several"
+        ),
+    ],
+)
+def test_a_placeholder_needs_a_parameter(path: str, message: str) -> None:
+    with pytest.raises(DefinitionError, match=re.escape(message)):
 
         class API(ClientX):
-            @method.get("/users/{user_id}")
-            def fetch(self, item: int) -> None: ...
+            @method.get(path)
+            def fetch(self, item: Annotated[int, Query()]) -> None: ...
 
 
 def test_the_first_parameter_isnt_a_placeholders_parameter() -> None:
