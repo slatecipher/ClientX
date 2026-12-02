@@ -8,7 +8,8 @@ default after ``=``. A ``type`` alias is expanded first: pydantic doesn't read
 a helper inside one. A parameter without an annotation is ``Any``.
 
 The model reads arguments by parameter name, never by alias, which is only the
-key a value is sent under. It validates in pydantic's lax mode, converting
+key a value is sent under, and rejects an argument the endpoint doesn't have,
+which a tool's caller can send. It validates in pydantic's lax mode, converting
 what it can, such as ``"7"`` for an ``int`` or a ``dict`` for a model; an
 endpoint's ``model_config`` can make it strict. An ``Enum`` field holds its
 value. Defaults are the endpoint author's, so they aren't validated.
@@ -58,6 +59,9 @@ _CONFIG = ConfigDict(
     # a value is sent under.
     validate_by_name=True,
     validate_by_alias=False,
+    # A call can't pass an argument the endpoint doesn't have, and neither can
+    # a tool's caller.
+    extra="forbid",
 )
 
 

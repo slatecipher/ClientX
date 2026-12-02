@@ -478,7 +478,7 @@ def test_arguments_that_dont_fit_raise_before_sending(mock_transport: MockTransp
     assert str(caught.value) == (
         "The arguments don't fit search: name: is required; "
         "limit: Input should be less than or equal to 100 (got 500); "
-        "userId: Unexpected keyword argument (got 1). Nothing was sent."
+        "userId: Extra inputs are not permitted (got 1). Nothing was sent."
     )
     assert caught.value.tool == "search"
     assert sent == []

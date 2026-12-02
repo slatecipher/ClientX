@@ -47,11 +47,12 @@ framework can build on it.
   Pydantic's ``title`` on each property is left out, and a model or ``type``
   alias is written in place rather than behind a ``$ref``, unless it refers to
   itself.
-- Calls: a model's arguments are validated as Pydantic validates a call,
-  leniently, so ``"7"`` fits an ``int``. Only the arguments the model gave are
-  passed, so a default stays a default, as ``Send(exclude_unset=True)`` and a
-  JSON field's ``None`` need. A model's fields are taken, and returned, by
-  name, as the schemas list them. The result is JSON-ready data.
+- Calls: an endpoint's arguments are validated with its request model, and a
+  ``@tool`` method's as Pydantic validates a call, both leniently, so ``"7"``
+  fits an ``int``. Only the arguments the model gave are passed, so a default
+  stays a default, as ``exclude_if`` and a JSON field's ``None`` need. A
+  model's fields are taken, and returned, by name, as the schemas list them.
+  The result is JSON-ready data.
 - Hints: each is worked out on its own, as the endpoint's ``tool_options=``
   setting, or else what its HTTP method implies (``ToolOptions`` lists them),
   so setting one never changes another. An endpoint can't be read-only and
@@ -71,10 +72,10 @@ from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import NoneType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx2
-from pydantic import PydanticSchemaGenerationError, TypeAdapter, ValidationError
+from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
@@ -231,7 +232,7 @@ class _Call:
     """What a tool needs to call its endpoint or method and report on it."""
 
     function: Callable[..., Any]
-    adapter: TypeAdapter[dict[str, Any]]
+    validate: Callable[[dict[str, Any]], dict[str, Any]]  # The arguments given, validated, by parameter name.
     output: TypeAdapter[Any] | None
     positional: tuple[ParameterInfo, ...]
     request: str | None  # An endpoint's method and path template, for messages: "POST /users".
@@ -247,7 +248,7 @@ class _Call:
         """
         given = dict(arguments or {})
         try:
-            validated = self.adapter.validate_python(given, by_alias=False, by_name=True)
+            validated = self.validate(given)
         except ValidationError as error:
             raise ToolError(
                 f"The arguments don't fit {name}: {describe_errors(error, values=True)}. Nothing was sent.", tool=name
@@ -343,8 +344,15 @@ def _tool(
     signature = definition.signature
     parameters = signature.parameters[1:]
     returns = signature.returns
-    adapter = arguments_adapter(parameters)
-    input_schema = _compact(adapter.json_schema(by_alias=False))
+    if isinstance(definition, ToolMethod):
+        adapter = arguments_adapter(parameters)
+        validate: Callable[[dict[str, Any]], dict[str, Any]] = adapter.validate_python
+        input_schema = _compact(adapter.json_schema(by_alias=False))
+    else:
+        # Each endpoint on a client class has its request model.
+        model = cast("type[BaseModel]", definition.request_model)
+        validate = _model_validator(model)
+        input_schema = _compact(model.model_json_schema(by_alias=False))
     returns_nothing = returns.base_type is None or returns.base_type is NoneType
     output = None if returns_nothing else TypeAdapter[Any](returns.annotation)
     output_schema = None if output is None else _compact(output.json_schema(mode="serialization", by_alias=False))
@@ -368,8 +376,21 @@ def _tool(
         tags=tuple(definition.tags),
         deprecated=deprecated,
         is_async=signature.is_async,
-        _call=_Call(function, adapter, output, positional, request),
+        _call=_Call(function, validate, output, positional, request),
     )
+
+
+def _model_validator(model: type[BaseModel]) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Return a validator of a model's arguments with the request model.
+
+    A model's fields are read by name too, as the schema lists them.
+    """
+
+    def validate(given: dict[str, Any]) -> dict[str, Any]:
+        validated = model.model_validate(given, by_alias=False, by_name=True)
+        return {name: getattr(validated, name) for name in type(validated).model_fields}
+
+    return validate
 
 
 # --- Tool methods -------------------------------------------------------------
