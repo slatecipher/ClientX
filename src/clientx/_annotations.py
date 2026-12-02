@@ -12,7 +12,8 @@ takes one type, ``Annotated`` and ``type`` aliases unwrapped where it matters:
   ``Any``, or no annotation, is the escape hatch.
 - A file is ``bytes``, a binary file, or a ``(filename, content[,
   content_type[, headers]])`` tuple; a raw body is ``str``, ``bytes``, or a
-  stream of bytes.
+  stream of bytes. ``holds_only_text_and_bytes`` tells one pydantic can
+  validate from a binary file or stream, which it can't.
 - A model, dataclass or mapping has fields (``has_fields``, ``fields_of``).
 - ``contains_metadata`` searches a type, and every type inside it, for
   ``Annotated`` metadata, such as a helper (``is_helper``) or ``Send``.
@@ -200,6 +201,27 @@ def has_model_serializer(cls: type[Any]) -> bool:
     """Return whether a model or pydantic dataclass has a model serializer."""
     decorators = getattr(cls, "__pydantic_decorators__", None)
     return decorators is not None and bool(decorators.model_serializers)
+
+
+# The classes pydantic validates and dumps back as they were, so a file or raw
+# body made only of them needs no SkipValidation.
+_TEXT_AND_BYTES_CLASSES = (str, bytes, NoneType, tuple, list, dict)
+
+
+def holds_only_text_and_bytes(annotation: Any) -> bool:
+    """Return whether the type is made of text and bytes alone.
+
+    It is if it, and every type inside it, is ``str``, ``bytes``, ``None``, a
+    union, or a ``tuple``, ``list`` or ``dict``: a file tuple such as ``(str,
+    bytes, str)``, or a list of them. A binary file, a stream or ``Any`` isn't.
+    """
+    for base, _ in _walk(annotation):
+        if get_origin(base) in {Union, UnionType}:
+            continue
+        cls = class_of(base)
+        if cls is None or not issubclass(cls, _TEXT_AND_BYTES_CLASSES):
+            return False
+    return True
 
 
 def is_file(annotation: Any) -> bool:

@@ -489,7 +489,7 @@ def test_a_json_value_holding_nan_raises_before_sending(
     ],
 )
 def test_a_file_or_stream_without_skip_validation_fails(annotation: Any, helper: str) -> None:
-    message = f"is marked {helper} with a type other than str or bytes, so it needs SkipValidation"
+    message = f"is marked {helper} with a type that holds a binary file, a stream or Any, so it needs SkipValidation"
     with pytest.raises(DefinitionError, match=re.escape(message)):
 
         class API(ClientX):
@@ -513,7 +513,7 @@ def test_a_file_that_isnt_bytes_a_binary_file_or_a_file_tuple_fails(annotation: 
 
         class API(ClientX):
             @method.post("/upload")
-            def upload(self, doc: Annotated[annotation, File(), SkipValidation]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+            def upload(self, doc: Annotated[annotation, File()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
 
 @pytest.mark.parametrize(
@@ -542,12 +542,14 @@ def test_file_values_that_fit_are_sent(
 
 def test_a_list_of_files_repeats_the_field(mock_transport: MockTransport) -> None:
     # A None in the list is left out, and another File() can share the field.
+    # File tuples of text and bytes are validated, so they need no
+    # SkipValidation.
     class API(ClientX):
         @method.post("/upload")
         def upload(
             self,
-            docs: Annotated[list[tuple[str, bytes] | None], File(), SkipValidation],
-            extra: Annotated[tuple[str, bytes], File(alias="docs"), SkipValidation],
+            docs: Annotated[list[tuple[str, bytes] | None], File()],
+            extra: Annotated[tuple[str, bytes], File(alias="docs")],
         ) -> None: ...
 
     sent: list[httpx2.Request] = []

@@ -30,11 +30,14 @@ builds its error next to it.
   content[, content_type[, headers]])`` tuple, or a list of them, never
   ``str``. The raw body (``Body()``) is ``str``, ``bytes``, or a stream of
   bytes that matches the endpoint: sync for ``def``, async for ``async def``.
-- A ``File()`` or ``Body()`` typed as anything but ``str`` or ``bytes`` needs
-  ``SkipValidation`` in its annotation, as in ``Annotated[BinaryIO, File(),
-  SkipValidation]``. Pydantic can't validate ``typing``'s IO types, and its
-  dump would wrap a file or stream in an iterator, so such a value is passed
-  on as it is; ``SkipValidation`` says so in the signature.
+- A ``File()`` or ``Body()`` whose type holds anything but ``str``,
+  ``bytes``, ``None``, tuples, lists and dicts, such as a binary file, a
+  stream or ``Any``, needs ``SkipValidation`` in its annotation, as in
+  ``Annotated[BinaryIO, File(), SkipValidation]``. Pydantic can't validate
+  ``typing``'s IO types, and its dump would wrap a file or stream in an
+  iterator, so such a value is passed on as it is; ``SkipValidation`` says so
+  in the signature. A file tuple such as ``tuple[str, bytes, str]``, or a
+  list of them, validates and dumps as it is, so it needs none.
 - A request has one kind of body: JSON, the raw content of one ``Body()``
   parameter, or a form of ``Form()`` and ``File()`` parameters.
 - Two values sent to one argument under one key clash, as httpx2 would keep
@@ -66,6 +69,7 @@ from clientx._annotations import (
     fields_of,
     has_fields,
     has_model_serializer,
+    holds_only_text_and_bytes,
     is_content,
     is_file,
     is_helper,
@@ -568,36 +572,30 @@ def _find_file_or_body_error(
     """Return the error for a file or raw body that can't be sent, if any.
 
     The schema can't describe files or streams, so this reads the type itself.
+    A type that isn't a file or raw body at all, such as ``Path``, is reported
+    before a missing ``SkipValidation``, as that error says more.
     """
     if argument not in {HttpxArgument.FILES, HttpxArgument.CONTENT}:
         return None
-    if not _is_str_or_bytes(field_info) and not _skips_validation(field_info):
-        return _missing_skip_validation_error(name, argument)
     arms = union_arms(field_info.annotation)
     if argument is HttpxArgument.FILES:
-        if all(is_file(arm) or _is_list_of_files(arm) for arm in arms):
-            return None
-        return DefinitionError(
-            f"Parameter {name!r} is marked File(), so it goes to the form's files, which take a file or a "
-            'collection of them. A file is bytes, a binary file such as open(path, "rb"), or a (filename, '
-            "content[, content_type[, headers]]) tuple, or Any. Pass text as bytes, with text.encode(), and open "
-            "a path yourself."
-        )
-    if not all(is_content(arm) for arm in arms):
+        if not all(is_file(arm) or _is_list_of_files(arm) for arm in arms):
+            return DefinitionError(
+                f"Parameter {name!r} is marked File(), so it goes to the form's files, which take a file or a "
+                'collection of them. A file is bytes, a binary file such as open(path, "rb"), or a (filename, '
+                "content[, content_type[, headers]]) tuple, or Any. Pass text as bytes, with text.encode(), and "
+                "open a path yourself."
+            )
+    elif not all(is_content(arm) for arm in arms):
         return DefinitionError(
             f"Parameter {name!r} is marked Body(), so it goes to the raw body. The raw body is str, bytes, or an "
             "iterable or async iterable of bytes, or Any."
         )
-    return _find_wrong_stream_error(name, arms, is_async=is_async)
-
-
-def _is_str_or_bytes(field_info: FieldInfo) -> bool:
-    """Return whether the field's type is ``str``, ``bytes``, or both.
-
-    ``None`` is left out, as ``union_arms`` drops it.
-    """
-    classes = [class_of(arm) for arm in union_arms(field_info.annotation)]
-    return bool(classes) and all(cls is not None and issubclass(cls, str | bytes) for cls in classes)
+    elif error := _find_wrong_stream_error(name, arms, is_async=is_async):
+        return error
+    if not holds_only_text_and_bytes(field_info.annotation) and not _skips_validation(field_info):
+        return _missing_skip_validation_error(name, argument)
+    return None
 
 
 def _skips_validation(field_info: FieldInfo) -> bool:
@@ -615,8 +613,8 @@ def _skips_validation(field_info: FieldInfo) -> bool:
 def _missing_skip_validation_error(name: str, argument: HttpxArgument) -> DefinitionError:
     helper = _HELPER_NAMES[argument]
     return DefinitionError(
-        f"Parameter {name!r} is marked {helper} with a type other than str or bytes, so it needs "
-        "SkipValidation: ClientX sends a file or stream as it is, without validating it. Add it, as in "
+        f"Parameter {name!r} is marked {helper} with a type that holds a binary file, a stream or Any, so it "
+        "needs SkipValidation: ClientX sends a file or stream as it is, without validating it. Add it, as in "
         f"Annotated[BinaryIO, {helper}, SkipValidation]."
     )
 
