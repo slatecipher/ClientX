@@ -44,7 +44,7 @@ A parameter's name has no meaning of its own: one named `json` or `headers` foll
 
 | Helper | Sends the value as | It takes |
 |---|---|---|
-| `Url()` | a path placeholder's value | a plain value |
+| `Url()` | a path placeholder's value | a [plain value](#plain-values) |
 | `Query()` | a query parameter | a plain value or a list of them, or a model, dataclass or mapping to [spread](#spreading-a-model-dataclass-or-mapping) |
 | `Header()` | a header | a plain value, or a model, dataclass or mapping to spread |
 | `Json()` | the JSON body, or one of its fields | anything Pydantic can turn into JSON |
@@ -52,11 +52,32 @@ A parameter's name has no meaning of its own: one named `json` or `headers` foll
 | `Form()` | a form field | a plain value or a list of them, or a model, dataclass or mapping to spread; with [`Send(json_part=True)`](#send), any value, as a JSON part |
 | `File()` | a file in a multipart form | `bytes`, a binary file, or a `(filename, content[, content_type[, headers]])` tuple, or a list of them; not `str` |
 
-A plain value is one that Pydantic dumps to a single string, number or boolean: a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, or a `NewType` of one. A type of your own is one too if a Pydantic serializer dumps it to one, as in `Annotated[Point, PlainSerializer(str, return_type=str), Query()]`: ClientX reads what a type dumps to from Pydantic's serialization schema. Any other type, or one whose dumped form Pydantic can't tell, such as a class of your own without a serializer, raises `DefinitionError` when the class is defined. So does a Pydantic secret, `SecretStr`, `SecretBytes` or `Secret[...]`, in any part: Pydantic dumps it as `**********`, so the API would get the stars. Pass credentials with the client's `auth=` (see [Authentication](configuration.md#authentication)). `Any`, or no annotation, is the escape hatch: its value is sent in Pydantic's JSON form, so a list or dict becomes one compact JSON text value, and as `str(value)` only if Pydantic doesn't know its type. To repeat a key, annotate the parameter as a list.
+### Plain values
 
-The helpers are built on `pydantic.Field` and take its arguments. ClientX reads `alias=`, the name the value is sent under: `Annotated[int, Query(alias="userId")]`. A constraint such as `ge=1` is checked on every call (see [Validating arguments](#validating-arguments)), and a `description=` describes the parameter, for example in a tool's schema.
+A path, query, header or form value must be a plain value: one Pydantic dumps to a single string, number or boolean.
 
-A parameter's default goes after `=`, as for any parameter: `page: Annotated[int, Query()] = 1`. A default inside the helper, such as `Query(default=1)` or `Query(1)`, raises `DefinitionError`, since type checkers don't see it there. A `default_factory` works, with `= None` after it, so type checkers see the argument as optional: `tags: Annotated[list[str] | None, Json(default_factory=list)] = None` sends `[]` when the caller leaves it out.
+- **Built in:** `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` and `bytes`, a `Literal` of those, or a `NewType` of one.
+- **A type of your own, with a serializer:** `Annotated[Point, PlainSerializer(str, return_type=str), Query()]` sends `str(point)`. ClientX reads what a type dumps to from Pydantic's serialization schema.
+- **`Any`, or no annotation:** the escape hatch. The value is sent in Pydantic's JSON form, so a list or dict becomes one compact JSON text value, and an object Pydantic doesn't know is sent as `str(value)`.
+- **To repeat a key**, annotate the parameter as a list: `tags: Annotated[list[str], Query()]`.
+
+Any other type raises `DefinitionError` when the class is defined, and so does one whose dumped form Pydantic can't tell, such as a class of your own without a serializer.
+
+A Pydantic secret, `SecretStr`, `SecretBytes` or `Secret[...]`, raises `DefinitionError` in any part, JSON included: Pydantic dumps it as `**********`, so the API would get the stars. Pass credentials with the client's `auth=` (see [Authentication](configuration.md#authentication)).
+
+### Helper arguments
+
+The helpers are built on `pydantic.Field` and take its arguments. These matter most:
+
+- **`alias=`** is the name the value is sent under: `Annotated[int, Query(alias="userId")]`.
+- **A constraint**, such as `ge=1`, is checked on every call (see [Validating arguments](#validating-arguments)).
+- **`description=`** describes the parameter, for example in a tool's schema.
+
+### Defaults
+
+- **A default goes after `=`**, as for any parameter: `page: Annotated[int, Query()] = 1`.
+- **Not inside the helper:** `Query(default=1)` or `Query(1)` raises `DefinitionError`, since type checkers don't see it there.
+- **A `default_factory` goes inside the helper**, with `= None` after it, so type checkers see the argument as optional: `tags: Annotated[list[str] | None, Json(default_factory=list)] = None` sends `[]` when the caller leaves it out.
 
 ## Path parameters
 
