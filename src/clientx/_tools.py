@@ -68,19 +68,19 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import NoneType
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx2
-from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
+from clientx._request_model import describe_errors
 from clientx._signature import NO_VALUE, ParameterKind, inspect_definition
-from clientx._validation import arguments_adapter, describe_errors
 from clientx.exceptions import ArgumentError, DefinitionError, ToolError
 
 if TYPE_CHECKING:
@@ -345,7 +345,7 @@ def _tool(
     parameters = signature.parameters[1:]
     returns = signature.returns
     if isinstance(definition, ToolMethod):
-        adapter = arguments_adapter(parameters)
+        adapter = _arguments_adapter(parameters)
         validate: Callable[[dict[str, Any]], dict[str, Any]] = adapter.validate_python
         input_schema = _compact(adapter.json_schema(by_alias=False))
     else:
@@ -378,6 +378,37 @@ def _tool(
         is_async=signature.is_async,
         _call=_Call(function, validate, output, positional, request),
     )
+
+
+# A tool method's arguments are keyed by parameter name, never by alias.
+_BY_NAME = ConfigDict(validate_by_name=True, validate_by_alias=False)
+
+
+def _arguments_adapter(parameters: Sequence[ParameterInfo]) -> TypeAdapter[dict[str, Any]]:
+    """Return a validator of a ``@tool`` method's arguments, by name.
+
+    It validates a call to a stand-in with the method's parameters, rather
+    than a model of them, since a parameter can have a name a model can't,
+    such as ``json``. They're all keyword-only, so a mapping fills them. It
+    returns the arguments, defaults included, without calling the method.
+
+    Raises:
+        PydanticSchemaGenerationError: If Pydantic can't build a schema for a
+            parameter's annotation.
+    """
+
+    def arguments(**values: Any) -> dict[str, Any]:
+        return values
+
+    arguments.__signature__ = inspect.Signature(  # pyright: ignore[reportFunctionMemberAccess]
+        [
+            inspect.Parameter(p.name, inspect.Parameter.KEYWORD_ONLY, default=p.default, annotation=p.annotation)
+            for p in parameters
+        ]
+    )
+    arguments.__annotations__ = {p.name: p.annotation for p in parameters}
+    # Pydantic validates a call to a function, which its types don't allow.
+    return TypeAdapter[dict[str, Any]](cast("Any", arguments), config=_BY_NAME)
 
 
 def _model_validator(model: type[BaseModel]) -> Callable[[dict[str, Any]], dict[str, Any]]:

@@ -34,7 +34,8 @@ Each call's arguments are validated with the model by ``validate_call``: only
 the ones the caller passed, so the model fills in the defaults and runs the
 default factories itself. A failure raises ``ArgumentError`` for the first
 parameter that doesn't fit, with every problem in its message and pydantic's
-``ValidationError`` as its cause.
+``ValidationError`` as its cause. ``describe_errors`` writes those problems,
+and ``clientx.tools`` uses it for its own messages too.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -45,7 +46,6 @@ from pydantic_core import PydanticUndefined
 
 from clientx._annotations import contains_metadata, is_helper, is_send
 from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
-from clientx._validation import describe_errors
 from clientx.exceptions import ArgumentError, DefinitionError
 
 # The endpoint model's configuration.
@@ -131,6 +131,27 @@ def validate_call(model: type[BaseModel], arguments: Mapping[str, Any], endpoint
             "No request was sent.",
             parameter=parameter,
         ) from error
+
+
+# --- Error messages -----------------------------------------------------------
+def describe_errors(error: ValidationError, *, values: bool) -> str:
+    """Return each of Pydantic's errors as ``where: what``, without its URL.
+
+    With ``values``, a value that's there but doesn't fit is shown too, short:
+    it's the caller's own argument. A response's values aren't.
+    """
+    problems: list[str] = []
+    for problem in error.errors(include_url=False, include_context=False):
+        where = ".".join(str(part) for part in problem["loc"]) or "the arguments"
+        # A tool method's stand-in reports "missing_keyword_only_argument".
+        if problem["type"].startswith("missing"):
+            problems.append(f"{where}: is required")
+            continue
+        text = f"{where}: {problem['msg']}"
+        if values:
+            text += f" (got {problem['input']!r:.80})"
+        problems.append(text)
+    return "; ".join(problems)
 
 
 # --- Helpers and Send nested in a type ----------------------------------------
