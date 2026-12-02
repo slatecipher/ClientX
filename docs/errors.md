@@ -52,7 +52,13 @@ At call time:
 
 ## `ArgumentError`
 
-An `ArgumentError` is raised before the request is sent, when an argument doesn't fit its annotation, or its value can't be sent as it is. Its `parameter` attribute names the parameter. A path value raises it when it would call a different path: `None`, an empty value, or a `{name:path}` value with a leading, trailing or doubled slash (see [Path parameters](requests.md#path-parameters)). A JSON value raises it when Pydantic can't serialize it, such as an object of an unknown class passed through `Any`, or when it holds NaN or infinity, which JSON can't. A text value raises it when it can't become text, such as `bytes` that aren't UTF-8, and a header's name or value when it isn't ASCII. An argument that doesn't fit its annotation raises it too, with Pydantic's `ValidationError` as its `__cause__` (see [Validating arguments](requests.md#validating-arguments)).
+An `ArgumentError` is raised before the request is sent. Its `parameter` attribute names the parameter. It's raised when:
+
+- **An argument doesn't fit its annotation**, with Pydantic's `ValidationError` as its `__cause__` (see [Validating arguments](requests.md#validating-arguments)).
+- **A path value would call a different path:** `None`, an empty value, or a `{name:path}` value with a leading, trailing or doubled slash (see [Path parameters](requests.md#path-parameters)).
+- **A JSON value can't be serialized**, such as an object of an unknown class passed through `Any`, or it holds NaN or infinity, which JSON can't.
+- **A text value can't become text**, such as `bytes` that aren't UTF-8.
+- **A header's name or value isn't ASCII.**
 
 <!-- docs_src/errors/argument_error.py -->
 ```python
