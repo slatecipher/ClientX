@@ -29,7 +29,6 @@ ExampleAPI(
     *,
     user_agent: str | None = None,
     raise_for_status: bool | None = None,
-    validate_arguments: bool = False,
     **options,  # any httpx2.Client option
 )
 ```
@@ -52,7 +51,6 @@ Arguments when creating a client:
 | `base_url` | `str` or `httpx2.URL` | the class's | The URL every endpoint's path is relative to. With none here or on the class, creating the client raises `TypeError`, and one that isn't absolute raises `ValueError`. |
 | `user_agent` | `str` | a `User-Agent` in `headers=` | The app's product, such as `my-app/1.0`, sent first in the `User-Agent`, before the class's and `ClientX/<version>`. For one exact value, set `client.headers["User-Agent"]` after creating the client. |
 | `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `httpx2.HTTPStatusError`. An endpoint's own `raise_for_status=` wins. |
-| `validate_arguments` | `bool` | `False` | Whether each call's arguments are checked against their annotations, strictly and with a helper's constraints, before anything is sent; one that doesn't fit raises `ArgumentError`. See [Validating arguments](configuration.md#validating-arguments). |
 | `**options` | | | Any [`httpx2.Client` option](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), such as `auth`, `headers`, `params`, `cookies`, `timeout`, `verify`, `proxy`, `transport`, `mounts`, `event_hooks` or `follow_redirects`. |
 
 An endpoint or mounted resource on a client can't use a name the client already has, which includes every name of `httpx2.Client`, such as `get` or `send` (see [Endpoint names](endpoints.md#endpoint-names)). The client's own httpx2 methods still send one-off requests. See [Client configuration](configuration.md).
@@ -69,7 +67,6 @@ ExampleAPI(
     *,
     user_agent: str | None = None,
     raise_for_status: bool | None = None,
-    validate_arguments: bool = False,
     **options,  # any httpx2.AsyncClient option
 )
 ```
@@ -148,7 +145,7 @@ Form(**field_arguments)
 File(**field_arguments)
 ```
 
-Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field), and marks where a parameter's value goes. Put it in the parameter's outermost `Annotated`: `user_id: Annotated[int, Query(alias="userId")]`. ClientX reads `alias=`, the name the value is sent under. A default goes after `=`, not inside the helper. Every parameter needs a helper, except one named like a path placeholder, which fills it.
+Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field), and marks where a parameter's value goes. Put it in the parameter's outermost `Annotated`: `user_id: Annotated[int, Query(alias="userId")]`. ClientX reads `alias=`, the name the value is sent under. A default goes after `=`, not inside the helper; a `default_factory` goes inside it, with `= None` after. Each call's arguments are validated against their annotations, a helper's constraints included, before anything is sent (see [Validating arguments](requests.md#validating-arguments)). Every parameter needs a helper, except one named like a path placeholder, which fills it.
 
 | Helper | Sends the value as | It takes |
 |---|---|---|
@@ -160,7 +157,7 @@ Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydan
 | `Form()` | a form field | a plain value, a list of them, or a model, dataclass or mapping to spread |
 | `File()` | a file in a multipart form | `bytes`, a binary file, a `(filename, content[, content_type[, headers]])` tuple, or a list of them |
 
-A plain value is a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, or a `NewType` of one. See [Building requests](requests.md).
+A plain value is one Pydantic dumps to a single string, number or boolean: a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, a `NewType` of one, or a type whose serializer dumps it to one. A `File()` or `Body()` typed anything but `str` or `bytes` needs Pydantic's `SkipValidation` in its annotation. See [Building requests](requests.md).
 
 ## `Send`
 
@@ -168,9 +165,6 @@ A plain value is a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `t
 Send(
     *,
     embed: bool | None = None,
-    exclude_unset: bool | None = None,
-    exclude_none: bool | None = None,
-    exclude_defaults: bool | None = None,
     json_part: bool | None = None,
 )
 ```
@@ -180,12 +174,9 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 | Option | Effect |
 |---|---|
 | `embed` | Sends a lone JSON parameter under its name, as a field of a JSON object, instead of as the whole body. |
-| `exclude_unset` | Leaves out the parameter when the caller doesn't pass it, and a model's fields that weren't set. |
-| `exclude_none` | Leaves out a model's fields that are `None`. |
-| `exclude_defaults` | Leaves out a model's fields that equal their defaults. |
 | `json_part` | Sends a `Form()` parameter's value as a JSON part of a multipart form. |
 
-Each option works with some helpers only, and one where it can't apply raises `DefinitionError` when the class is defined. See [Send](requests.md#send) for where each one works.
+`embed` works with `Json()`, and `json_part` with `Form()`; on another helper, an option does nothing. A `Send` on a path parameter raises `DefinitionError` when the class is defined. To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
 
 ## Errors
 
@@ -193,7 +184,7 @@ Each option works with some helpers only, and one where it can't apply raises `D
 |---|---|---|
 | `ClientXError` | `Exception` | The base of the others, so `except ClientXError` catches any of them. |
 | `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint written in a way ClientX can't use. Almost always raised when the class is defined, so the mistake fails when its module is imported. |
-| `ArgumentError` | `ClientXError`, `ValueError` | An argument value that can't be sent, or that doesn't fit its annotation on a client with `validate_arguments=True`, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
+| `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit its annotation, or whose value can't be sent, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
 | `ToolError` | `ClientXError` | A tool call that failed, from [`clientx.tools`](#clientxtools). Its message is written for a model, and its `tool` attribute names the tool. |
 
 ```py

@@ -178,8 +178,8 @@ def list_orders(
 
 - Arguments are named as in the method, not by a helper's `alias=`, which is the name sent to the API.
 - A model's fields are named as in Python too, in the arguments and in the result, and both schemas list them that way. ClientX still sends and reads the API's names: with `pet_id: int = Field(alias="petId")`, the model sees `pet_id` and the API `petId`.
-- They're validated as Pydantic validates a call, leniently: `"7"` fits an `int`.
-- Only the arguments the model gave are passed, so the rest keep their defaults, as in a Python call: a `Send(exclude_unset=True)` parameter the model left out isn't sent, and a JSON field left at `None` isn't sent as `null`.
+- They're validated leniently, as every call is: `"7"` fits an `int` (see [Validating arguments](requests.md#validating-arguments)). An endpoint's tool validates them with the endpoint's own request model, so a helper's `strict=True` applies, and an argument the endpoint doesn't have is rejected.
+- Only the arguments the model gave are passed, so the rest keep their defaults, as in a Python call: a JSON field left at `None` isn't sent as `null`.
 
 On an `AsyncClientX`, call tools with `await tool.acall(arguments)`. `call()` on an async tool, or `acall()` on a sync one, raises `TypeError`.
 
