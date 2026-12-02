@@ -351,6 +351,7 @@ with ExampleAPI() as api:
 - A helper's constraints apply, such as `Query(ge=1)`, and so does Pydantic's metadata anywhere in the type.
 - Only the arguments a call passes are validated, not the defaults.
 - A model is sent as its annotated type, so a subclass's extra fields are left out. Annotate the parameter `SerializeAsAny[User]` to send them.
+- A `dict` passed for a model is read as the model reads one: by alias, so `{"userId": 2}` fits `user_id: int = Field(alias="userId")`, and without keys the model doesn't have, which are dropped. The model's own `model_config` decides: `validate_by_name=True` takes `user_id` too, and `extra="allow"` keeps other keys. A tool takes a model's fields by name, as its schema lists them.
 - Pydantic can't validate a binary file or a stream, so a `File()` or `Body()` parameter typed anything but `str` or `bytes` needs `SkipValidation` in its annotation, which passes the value on as it is (see [Forms and files](#forms-and-files)).
 - An argument that doesn't fit raises [`ArgumentError`](errors.md#argumenterror). Its `parameter` names the first one that doesn't fit, its message lists every problem, and Pydantic's `ValidationError` is its `__cause__`.
 
