@@ -184,7 +184,7 @@ Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydan
 
 A [plain value](requests.md#plain-values) is one Pydantic dumps to a single string, number or boolean: a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, a `NewType` of one, or a type whose serializer dumps it to one.
 
-A `File()` or `Body()` typed anything but `str` or `bytes` needs Pydantic's `SkipValidation` in its annotation. See [Building requests](requests.md).
+A `File()` or `Body()` whose type holds a binary file, a stream or `Any` needs Pydantic's `SkipValidation` in its annotation; `str`, `bytes`, and file tuples and lists of them need none. See [Building requests](requests.md).
 
 ## `Send`
 

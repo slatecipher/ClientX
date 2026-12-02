@@ -44,7 +44,7 @@ When the client or resource class is defined:
   - A field of a spread model that isn't a plain value.
   - A `File()` that isn't `bytes`, a binary file or a file tuple (`str` included).
   - A `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client.
-  - A `File()` or `Body()` typed anything but `str` or `bytes`, without `SkipValidation`.
+  - A `File()` or `Body()` whose type holds a binary file, a stream or `Any`, without `SkipValidation`.
 - The parameters don't fit together:
   - They make more than one kind of body, or more than one is marked `Body()`.
   - Two values would be sent under one key.

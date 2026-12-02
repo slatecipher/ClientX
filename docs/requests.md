@@ -233,14 +233,13 @@ class NotesAPI(ClientX):
 from typing import Annotated
 
 from clientx import ClientX, File, Form, Response, method
-from pydantic import SkipValidation
 
 
 class ProfilesAPI(ClientX):
     @method.post("/profile/avatar")
     def upload_avatar(
         self,
-        image: Annotated[tuple[str, bytes, str], File(), SkipValidation],
+        image: Annotated[tuple[str, bytes, str], File()],
         caption: Annotated[str, Form()] = "",
     ) -> Response: ...
 ```
@@ -257,7 +256,7 @@ A few rules:
 
 - **A list of files** sends each under the same field, and leaves out a `None` in it. A tuple is one file, so a list of files is a `list`, not a tuple. Several `File()` parameters can share a field with an alias, too.
 - **A `str` isn't a file:** httpx2 would send the text itself as the file's content. Open the file yourself, or pass text as `bytes`. Any other type raises `DefinitionError` when the class is defined.
-- **A file typed anything but `bytes` needs Pydantic's `SkipValidation`**, as above: Pydantic can't validate a binary file, so it's passed on as it is.
+- **A binary file needs Pydantic's `SkipValidation`**, as in `Annotated[BinaryIO, File(), SkipValidation]`, and so does a tuple holding one: Pydantic can't validate a binary file, so it's passed on as it is. `bytes`, and tuples and lists of `str` and `bytes`, as above, are validated and need none.
 
 Without a file or a JSON part, the form is sent URL-encoded, so with an optional `File()` parameter, or an optional JSON part, the encoding depends on whether one is sent.
 
@@ -268,7 +267,7 @@ Some APIs take a JSON document as one part of a multipart form, next to the file
 from typing import Annotated
 
 from clientx import ClientX, File, Form, Response, Send, method
-from pydantic import BaseModel, SkipValidation
+from pydantic import BaseModel
 
 
 class Message(BaseModel):
@@ -281,7 +280,7 @@ class MessagesAPI(ClientX):
         self,
         channel_id: int,
         message: Annotated[Message, Form(alias="payload_json"), Send(json_part=True)],
-        attachments: Annotated[list[tuple[str, bytes]] | None, File(), SkipValidation] = None,
+        attachments: Annotated[list[tuple[str, bytes]] | None, File()] = None,
     ) -> Response: ...
 ```
 
@@ -408,7 +407,7 @@ with ExampleAPI() as api:
 - Only the arguments a call passes are validated, not the defaults.
 - A model is sent as its annotated type, so a subclass's extra fields are left out. Annotate the parameter `SerializeAsAny[User]` to send them.
 - A `dict` passed for a model is read as the model reads one, by alias, so `{"userId": 2}` fits `user_id: int = Field(alias="userId")`. Keys the model doesn't have are dropped. The model's own `model_config` can change both: `validate_by_name=True` takes `user_id` too, and `extra="allow"` keeps other keys. A tool, though, takes a model's fields by name, as its schema lists them.
-- Pydantic can't validate a binary file or a stream, so a `File()` or `Body()` parameter typed anything but `str` or `bytes` needs `SkipValidation` in its annotation, which passes the value on as it is (see [Forms and files](#forms-and-files)).
+- Pydantic can't validate a binary file or a stream, so a `File()` or `Body()` parameter whose type holds one, or `Any`, needs `SkipValidation` in its annotation, which passes the value on as it is. `str`, `bytes`, and file tuples and lists of them are validated and need none (see [Forms and files](#forms-and-files)).
 - An argument that doesn't fit raises [`ArgumentError`](errors.md#argumenterror). Its `parameter` names the first one that doesn't fit, its message lists every problem, and Pydantic's `ValidationError` is its `__cause__`.
 
 ## In a FastAPI app
