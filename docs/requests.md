@@ -81,7 +81,12 @@ The helpers are built on `pydantic.Field` and take its arguments. These matter m
 
 ## Path parameters
 
-Each `{placeholder}` in the path, including one in a [resource's prefix](resources.md#prefixes), is filled from the parameter with the same name. A placeholder that names no parameter raises `DefinitionError`, and so does a placeholder's parameter that isn't a plain value, can be `None` (`str | None`), or has a helper other than `Url()`. `Url()` is optional: it only marks the parameter, for example to describe it, and raises `DefinitionError` if the path has no placeholder for it. A path parameter is matched to its placeholder by name, so `Url(alias=...)` raises `DefinitionError` too.
+Each `{placeholder}` in the path, including one in a [resource's prefix](resources.md#prefixes), is filled from the parameter with the same name, which must be a [plain value](#plain-values). `DefinitionError` is raised when the class is defined if:
+
+- A placeholder names no parameter.
+- Its parameter can be `None` (`str | None`), or has a helper other than `Url()`.
+- A `Url()` parameter has no placeholder. `Url()` is optional: it only marks the parameter, for example to describe it.
+- A `Url()` has an `alias=`: a path parameter is matched to its placeholder by name.
 
 A value becomes text, as a query value does (see [Values as text](#values-as-text)), and is then percent-encoded, so a value such as `"a/b"` or `"../admin"` stays one path segment and can't add a query string. Don't encode values yourself: a `%` would be encoded again. For a value that spans segments, such as a file path, use `{name:path}`, which keeps the slashes and still encodes each segment:
 
@@ -99,7 +104,11 @@ class ReposAPI(ClientX):
 
 There are no literal braces: a brace that isn't part of a placeholder, `{{` and `}}` included, raises `DefinitionError` when the class is defined, and so does a placeholder such as `{user-id}` or one with a converter other than `path` (`{user_id:int}`).
 
-A value that would call a different path raises `ArgumentError` before anything is sent: `None`, which would be sent as `null` (it can only come through `Any`, or a parameter without an annotation); an empty value, since `/users/{user_id}` with `""` would call `/users/`; and in a `{name:path}` value, a leading, trailing or doubled slash. The error's `parameter` attribute names the parameter.
+A value that would call a different path raises `ArgumentError` before anything is sent, with the parameter's name in its `parameter` attribute:
+
+- `None`, which would be sent as `null`. It can only come through `Any`, or a parameter without an annotation.
+- An empty value: `/users/{user_id}` with `""` would call `/users/`.
+- In a `{name:path}` value, a leading, trailing or doubled slash.
 
 ## Query parameters and headers
 
@@ -175,14 +184,28 @@ A request has one kind of body: JSON, raw content, or a form. Parameters that wo
 
 A parameter marked `Json()` goes to the JSON body:
 
-- **One parameter that isn't a plain value, or is typed `Any`, is the whole body.** A `post: Annotated[NewPost, Json()]` parameter sends the model's JSON, and an `items: Annotated[list[Item], Json()]` parameter sends the list. To send it under its name instead, add [`Send(embed=True)`](#send): `ids: Annotated[list[str], Json(), Send(embed=True)]` sends `{"ids": [...]}`. Adding a second `Json()` parameter moves the first under its name, as in FastAPI, so `Send(embed=True)` also keeps the body's shape fixed if you might add one later.
+- **One parameter that isn't a plain value, or is typed `Any`, is the whole body.** `post: Annotated[NewPost, Json()]` sends the model's JSON, and `items: Annotated[list[Item], Json()]` sends the list.
+  - To send it under its name instead, add [`Send(embed=True)`](#send): `ids: Annotated[list[str], Json(), Send(embed=True)]` sends `{"ids": [...]}`.
+  - A second `Json()` parameter moves the first under its name, as in FastAPI, so `Send(embed=True)` also keeps the body's shape fixed if you might add one later.
 - **Otherwise, each JSON parameter is a field of a JSON object**, under its alias or name: `title: Annotated[str, Json()]` and `tags: Annotated[list[str], Json()]` send `{"title":"Hello","tags":["a","b"]}`.
-- **Values are sent as Pydantic sends them in JSON mode.** A model uses its own serializers and is sent by alias, so `user_id: int = Field(alias="userId")` is sent as `"userId"`. Dates, UUIDs and enums become JSON values. A model's field that's `None` is sent as `null`; to leave it out, give the field `Field(exclude_if=lambda v: v is None)`. A value Pydantic can't serialize raises `ArgumentError` before anything is sent, and so does a value holding NaN or infinity, which JSON can't hold.
-- **`None` and defaults.** A JSON field left at its `None` default is left out, and one passed explicitly as `None` is sent as `null`, as a PATCH that clears a field needs. With a `nickname: Annotated[str | None, Json()] = None` parameter, `update(1)` sends no body, and `update(1, nickname=None)` sends `{"nickname":null}`. A default other than `None` is sent, as in the query string. A body parameter that's `None` sends no body.
+- **Values are sent as Pydantic sends them in JSON mode.**
+  - A model uses its own serializers and is sent by alias: `user_id: int = Field(alias="userId")` is sent as `"userId"`.
+  - Dates, UUIDs and enums become JSON values.
+  - A model's field that's `None` is sent as `null`. To leave it out, give the field `Field(exclude_if=lambda v: v is None)`.
+  - A value Pydantic can't serialize, or one holding NaN or infinity, which JSON can't hold, raises `ArgumentError` before anything is sent.
+- **`None` and defaults.**
+  - A JSON field left at its `None` default is left out, and one passed explicitly as `None` is sent as `null`, as a PATCH that clears a field needs. With `nickname: Annotated[str | None, Json()] = None`, `update(1)` sends no body, and `update(1, nickname=None)` sends `{"nickname":null}`.
+  - A default other than `None` is sent, as in the query string.
+  - A body parameter that's `None` sends no body.
 
 ### Raw content
 
-`Body()` sends a `str`, `bytes`, or a stream of `bytes` as the body, as it is: an iterable of `bytes` on a sync client, and an async iterable on an async one. Anything else, or a stream of the other kind, raises `DefinitionError` when the class is defined. A stream needs Pydantic's `SkipValidation` in its annotation, as in `Annotated[Iterator[bytes], Body(), SkipValidation]`: Pydantic can't validate one, so it's passed on as it is (see [Validating arguments](#validating-arguments)). An endpoint takes at most one `Body()` parameter. Set the content type with a header:
+`Body()` sends the body as it is. It takes:
+
+- A `str` or `bytes`.
+- A stream of `bytes`: an iterable on a sync client, and an async iterable on an async one. A stream needs Pydantic's `SkipValidation`, as in `Annotated[Iterator[bytes], Body(), SkipValidation]`: Pydantic can't validate one, so it's passed on as it is (see [Validating arguments](#validating-arguments)).
+
+Anything else, or a stream of the other kind, raises `DefinitionError` when the class is defined. An endpoint takes at most one `Body()` parameter. Set the content type with a header:
 
 <!-- docs_src/requests/raw_content.py -->
 ```python
@@ -224,7 +247,17 @@ class ProfilesAPI(ClientX):
 
 `upload_avatar(("me.png", data, "image/png"))` sends a multipart form with the file `image` and the field `caption`.
 
-A file is `bytes`, a binary file (`open(path, "rb")`, `io.BytesIO`, `IO[bytes]`), or a `(filename, content[, content_type[, headers]])` tuple, where `headers` is a mapping of the file part's own headers. A list of files sends each under the same field, and leaves out a `None` in it; a tuple is one file, so a list of files is a `list`, not a tuple. Several `File()` parameters can share a field with an alias, too. A `str` isn't a file: httpx2 would send the text itself as the file's content, so open the file yourself, or pass text as `bytes`. Any other type raises `DefinitionError` when the class is defined. A file typed anything but `bytes` needs Pydantic's `SkipValidation` in its annotation, as above: Pydantic can't validate a binary file, so it's passed on as it is.
+A file is one of:
+
+- `bytes`.
+- A binary file: `open(path, "rb")`, `io.BytesIO`, `IO[bytes]`.
+- A `(filename, content[, content_type[, headers]])` tuple, where `headers` is a mapping of the file part's own headers.
+
+A few rules:
+
+- **A list of files** sends each under the same field, and leaves out a `None` in it. A tuple is one file, so a list of files is a `list`, not a tuple. Several `File()` parameters can share a field with an alias, too.
+- **A `str` isn't a file:** httpx2 would send the text itself as the file's content. Open the file yourself, or pass text as `bytes`. Any other type raises `DefinitionError` when the class is defined.
+- **A file typed anything but `bytes` needs Pydantic's `SkipValidation`**, as above: Pydantic can't validate a binary file, so it's passed on as it is.
 
 Without a file or a JSON part, the form is sent URL-encoded, so with an optional `File()` parameter, or an optional JSON part, the encoding depends on whether one is sent.
 
@@ -324,7 +357,9 @@ An option on a part that doesn't take it, such as `embed` outside `Json()`, does
 
 ## Where a helper goes
 
-Put the helper in the parameter's outermost `Annotated`, around the full type with `None` included: `Annotated[int | None, Query()]`. A helper nested inside another type, such as `Annotated[int, Query()] | None` or `list[Annotated[str, Query()]]`, raises `DefinitionError`. Use one helper per parameter; if there are several, the last one wins.
+- **Put the helper in the parameter's outermost `Annotated`**, around the full type with `None` included: `Annotated[int | None, Query()]`.
+- **A helper nested inside another type** raises `DefinitionError`, such as `Annotated[int, Query()] | None` or `list[Annotated[str, Query()]]`.
+- **Use one helper per parameter.** If there are several, the last one wins.
 
 Pydantic's own metadata, such as `Field(ge=1)` or `PlainSerializer`, isn't a helper and can go anywhere in the type, where it applies as it does in a model.
 
@@ -372,7 +407,7 @@ with ExampleAPI() as api:
 - A helper's constraints apply, such as `Query(ge=1)`, and so does Pydantic's metadata anywhere in the type.
 - Only the arguments a call passes are validated, not the defaults.
 - A model is sent as its annotated type, so a subclass's extra fields are left out. Annotate the parameter `SerializeAsAny[User]` to send them.
-- A `dict` passed for a model is read as the model reads one: by alias, so `{"userId": 2}` fits `user_id: int = Field(alias="userId")`, and without keys the model doesn't have, which are dropped. The model's own `model_config` decides: `validate_by_name=True` takes `user_id` too, and `extra="allow"` keeps other keys. A tool takes a model's fields by name, as its schema lists them.
+- A `dict` passed for a model is read as the model reads one, by alias, so `{"userId": 2}` fits `user_id: int = Field(alias="userId")`. Keys the model doesn't have are dropped. The model's own `model_config` can change both: `validate_by_name=True` takes `user_id` too, and `extra="allow"` keeps other keys. A tool, though, takes a model's fields by name, as its schema lists them.
 - Pydantic can't validate a binary file or a stream, so a `File()` or `Body()` parameter typed anything but `str` or `bytes` needs `SkipValidation` in its annotation, which passes the value on as it is (see [Forms and files](#forms-and-files)).
 - An argument that doesn't fit raises [`ArgumentError`](errors.md#argumenterror). Its `parameter` names the first one that doesn't fit, its message lists every problem, and Pydantic's `ValidationError` is its `__cause__`.
 
