@@ -519,7 +519,7 @@ def test_a_file_that_isnt_bytes_a_binary_file_or_a_file_tuple_fails(annotation: 
 @pytest.mark.parametrize(
     ("annotation", "value", "filename"),
     [
-        pytest.param(io.BytesIO, io.BytesIO(b"%PDF"), "upload", id="BytesIO"),
+        pytest.param(Annotated[io.BytesIO, SkipValidation], io.BytesIO(b"%PDF"), "upload", id="BytesIO"),
         pytest.param(
             tuple[str, bytes, str, dict[str, str]],
             ("a.pdf", b"%PDF", "application/pdf", {"X-Checksum": "abc"}),
@@ -531,9 +531,11 @@ def test_a_file_that_isnt_bytes_a_binary_file_or_a_file_tuple_fails(annotation: 
 def test_file_values_that_fit_are_sent(
     annotation: Any, value: object, filename: str, mock_transport: MockTransport
 ) -> None:
+    # A file tuple of text and bytes, its headers dict included, needs no
+    # SkipValidation.
     class API(ClientX):
         @method.post("/upload")
-        def upload(self, doc: Annotated[annotation, File(), SkipValidation]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+        def upload(self, doc: Annotated[annotation, File()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).upload(value)
