@@ -1,5 +1,8 @@
 """Build an endpoint's request model: a pydantic model of its parameters.
 
+``arguments_model`` builds the model itself, and a ``@tool`` method's too,
+with only the shared settings in ``ARGUMENTS_CONFIG``.
+
 ``Endpoint.set_up_request_plan`` calls ``build_request_model`` when the owner
 class is defined. Each parameter but the first becomes a field, with its full
 annotation, so the helper's alias and constraints apply and the rest of the
@@ -28,7 +31,7 @@ checked first, on the parameters:
 - A parameter can't have a name pydantic leaves out of a model, one starting
   with ``_`` or ``model_config``, nor the name of a ``BaseModel`` attribute,
   such as ``json``. Another name with ``alias=`` on the helper sends the same
-  key.
+  key. ``arguments_model`` checks this one, for a ``@tool`` method too.
 
 Each call's arguments are validated with the model by ``validate_call``: only
 the ones the caller passed, so the model fills in the defaults and runs the
@@ -48,20 +51,23 @@ from clientx._annotations import contains_metadata, is_helper, is_send
 from clientx._signature import NO_VALUE, ParameterInfo, unwrap_annotated
 from clientx.exceptions import ArgumentError, DefinitionError
 
-# The endpoint model's configuration.
-_CONFIG = ConfigDict(
+# The settings of every model of a method's arguments.
+ARGUMENTS_CONFIG = ConfigDict(
     arbitrary_types_allowed=True,
-    use_enum_values=True,
-    # NaN and infinity stay floats when dumped, so JSON raises for them and
-    # text sends NaN and Infinity, rather than pydantic's null.
-    ser_json_inf_nan="constants",
     # A call's arguments are keyed by parameter name; an alias is only the key
     # a value is sent under.
     validate_by_name=True,
     validate_by_alias=False,
-    # A call can't pass an argument the endpoint doesn't have, and neither can
+    # A call can't pass an argument the method doesn't have, and neither can
     # a tool's caller.
     extra="forbid",
+)
+# An endpoint's request model's, which the builder dumps.
+_CONFIG = ARGUMENTS_CONFIG | ConfigDict(
+    use_enum_values=True,
+    # NaN and infinity stay floats when dumped, so JSON raises for them and
+    # text sends NaN and Infinity, rather than pydantic's null.
+    ser_json_inf_nan="constants",
 )
 
 
@@ -85,12 +91,28 @@ def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> t
             raise _helper_default_error(parameter.name)
         if _has_factory_without_none_default(parameter):
             raise _factory_without_none_default_error(parameter.name)
+    return arguments_model(qualname, parameters, _CONFIG)
+
+
+def arguments_model(
+    qualname: str, parameters: Sequence[ParameterInfo], config: ConfigDict = ARGUMENTS_CONFIG
+) -> type[BaseModel]:
+    """Return a model with a field for each parameter, named ``qualname``.
+
+    ``build_request_model`` checks an endpoint's parameters first, and gives
+    its own ``config``; a ``@tool`` method's model has ``ARGUMENTS_CONFIG``.
+
+    Raises:
+        DefinitionError: If a parameter has a name a model can't hold, by the
+            rules in the module docstring.
+    """
+    for parameter in parameters:
         if _is_dropped_by_pydantic(parameter.name):
             raise _dropped_name_error(parameter.name)
         if hasattr(BaseModel, parameter.name):
             raise _base_model_name_error(parameter.name)
     fields = {parameter.name: _field_definition(parameter) for parameter in parameters}
-    return create_model(qualname, __config__=_CONFIG, **fields)
+    return create_model(qualname, __config__=config, **fields)
 
 
 def _field_definition(parameter: ParameterInfo) -> Any:
@@ -219,14 +241,14 @@ def _is_dropped_by_pydantic(name: str) -> bool:
 
 def _dropped_name_error(name: str) -> DefinitionError:
     return DefinitionError(
-        f"Parameter {name!r} can't be an endpoint parameter: pydantic leaves names starting with _, and "
-        "model_config, out of a model, so its value would never be sent. Rename it, and give the helper "
-        "alias=... if the API needs that name."
+        f"Parameter {name!r} can't be a parameter here: pydantic leaves names starting with _, and "
+        "model_config, out of a model, so its value would never arrive. Rename it; on an endpoint, give its "
+        "helper alias=... if the API needs that name."
     )
 
 
 def _base_model_name_error(name: str) -> DefinitionError:
     return DefinitionError(
-        f"Parameter {name!r} has the name of a pydantic BaseModel attribute, which the endpoint's model needs. "
-        "Rename it, and give the helper alias=... if the API needs that name."
+        f"Parameter {name!r} has the name of a pydantic BaseModel attribute, which the model of the arguments "
+        "needs. Rename it; on an endpoint, give its helper alias=... if the API needs that name."
     )
