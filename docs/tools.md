@@ -65,6 +65,7 @@ Every endpoint on the client, and on the resources mounted on it, is a tool, exc
 | Returns `bytes`, such as a file download | A model can't read binary data, and it often isn't text, so it wouldn't become JSON. | Annotate text as `str`. Keep a file download for your code. |
 | Has `include_in_tools=False` | You keep it from models, such as an export that holds credentials (see [Keeping an endpoint from a model](#keeping-an-endpoint-from-a-model)). | Remove `include_in_tools=False`. |
 | Takes an argument with no JSON form, such as a binary file (`BinaryIO`) | A model sends its arguments as JSON. | Keep it for your code: a model can't send a file. |
+| Takes an argument of your own type with a serializer but no validator, such as `Annotated[Point, PlainSerializer(str, return_type=str)]` | Pydantic can say what it sends, but not what a model should send in. | Add a validator that says what it takes: `PlainValidator(parse_point, json_schema_input_type=str)`. |
 | Has a private name, which starts with `_`, such as `_delete`, or is on a resource mounted under one | It's private in Python, so it's private from a model too: a method of yours can check something before calling it, and a model can't go around the check (see [Guarding an endpoint](#guarding-an-endpoint)). | Name it without the leading `_`. |
 
 An endpoint's second name in its class is the same endpoint, so it's listed once. A second name that isn't private is listed even when the first one is.
