@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A pydantic serializer in a parameter's type runs, as in `Annotated[Point, PlainSerializer(str, return_type=str), Query()]`. ClientX checks what a type dumps to, from pydantic's serialization schema, so a type of your own that dumps to text or a number can go in the query string, a header or a form. It used to raise `DefinitionError`. A type whose dumped form pydantic can't tell, such as a class of your own without a serializer, still raises.
+- A helper's `default_factory` works, with `= None` after it so type checkers see the argument as optional: `tags: Annotated[list[str] | None, Json(default_factory=list)] = None` sends `[]` when the caller leaves it out. A `default` inside a helper still raises: put it after `=`.
+- Pydantic's `exclude_if` on a helper leaves a value out of the request, as in `Json(exclude_if=lambda value: value is None)`.
+
+### Changed
+
+- Every call's arguments are validated against their annotations, in pydantic's lax mode, before the request is built, and the request is built from the validated values. A helper's constraints, such as `Query(ge=1)`, apply to every call, and an argument that doesn't fit raises `ArgumentError`, with pydantic's `ValidationError` as its cause, before anything is sent. A helper's `strict=True`, as in `Query(strict=True)`, makes one parameter strict. Defaults aren't validated. **Breaking:**
+  - A call that used to send an argument that doesn't fit its annotation now raises `ArgumentError`. For example, a `str` for a `Sequence[str]` parameter fails, as pydantic doesn't take a string as a sequence: annotate it `str | Sequence[str]` to take both.
+  - Converted values are sent: `3` for a `float` parameter is sent as `3.0`.
+  - A model is sent as its annotated type, so a subclass's extra fields are left out. Annotate the parameter `SerializeAsAny[Model]` to send them.
+- A `File()` or `Body()` parameter typed as anything but `str` or `bytes`, such as `BinaryIO` or `Iterator[bytes]`, needs pydantic's `SkipValidation` in its annotation, as in `Annotated[BinaryIO, File(), SkipValidation]`: pydantic can't validate a file or stream, so its value is passed on as it is, and the annotation says so. **Breaking:** one without it raises `DefinitionError` when the class is defined. Add `SkipValidation`.
+- A parameter can't be named `model_config`, a name starting with `_`, or the name of a pydantic `BaseModel` attribute, such as `json`, as each call's arguments are validated with a pydantic model of them. **Breaking:** one of those names raises `DefinitionError` when the class is defined. Rename the parameter, and give its helper `alias=` to send the old name.
+- A `Send` option on a helper it doesn't apply to, such as `embed` on a `Query()`, is ignored, as pydantic ignores metadata it doesn't use. It used to raise `DefinitionError`.
+- An endpoint's tool validates a model's arguments with the same model as a call. An argument the endpoint doesn't have is reported as `Extra inputs are not permitted`, rather than `Unexpected keyword argument`.
+
+### Removed
+
+- `validate_arguments=True` on `ClientX` and `AsyncClientX`: every call is validated now. **Breaking:** passing it raises a `TypeError`. Leave it out.
+- `Send`'s `exclude_unset`, `exclude_none` and `exclude_defaults`. `Send` keeps `embed` and `json_part`. **Breaking:** an endpoint that sets one raises a `TypeError` when its module is imported. A model's own fields are dumped as the model defines them, and pydantic's `exclude_if` on the helper leaves out a value, as in `Json(exclude_if=lambda value: value is None)`. A parameter with a default of `None` is still left out when the caller doesn't pass it.
+
 ## [0.6.1] - 2026-11-29
 
 ### Fixed
