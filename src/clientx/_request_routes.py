@@ -28,7 +28,7 @@ from pydantic.json_schema import JsonSchemaValue
 from clientx._annotations import union_arms
 from clientx._arguments import get_httpx_argument
 from clientx._paths import PathPlaceholder, parse_path
-from clientx._request_rules import has_unknown_schema, is_plain_schema, is_spread, resolve_refs, sent_key, spread_keys
+from clientx._request_schema import has_unknown_schema, is_plain_schema, is_spread, resolve_refs, sent_key, spread_keys
 from clientx._types import HttpxArgument, Send
 
 

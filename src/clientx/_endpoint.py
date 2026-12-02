@@ -25,7 +25,8 @@ from clientx._paths import PathPlaceholder, parse_path
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
 from clientx._request_routes import FieldRoute, plan_routes
-from clientx._request_rules import check_request_model, request_schema
+from clientx._request_rules import check_request_model
+from clientx._request_schema import request_schema
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._types import BuildRequestKwargs, Decoder, MethodType, ToolOptions, UseClientDefault
 from clientx.exceptions import DefinitionError
