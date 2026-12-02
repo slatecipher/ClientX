@@ -10,9 +10,9 @@ a helper inside one. A parameter without an annotation is ``Any``.
 The model reads arguments by parameter name, never by alias, which is only the
 key a value is sent under, and rejects an argument the endpoint doesn't have,
 which a tool's caller can send. It validates in pydantic's lax mode, converting
-what it can, such as ``"7"`` for an ``int`` or a ``dict`` for a model; an
-endpoint's ``model_config`` can make it strict. An ``Enum`` field holds its
-value. Defaults are the endpoint author's, so they aren't validated.
+what it can, such as ``"7"`` for an ``int`` or a ``dict`` for a model; a
+helper's ``strict=True`` makes one parameter strict. An ``Enum`` field holds
+its value. Defaults are the endpoint author's, so they aren't validated.
 
 Pydantic reads a helper only where ClientX does, building the model merges a
 helper's default with the signature's, and it drops some names, so these are
