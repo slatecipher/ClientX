@@ -8,8 +8,9 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
+from pydantic import Secret, SecretStr
 
-from clientx import AsyncClientX, ClientX, DefinitionError, Query, Timeout, method
+from clientx import AsyncClientX, ClientX, DefinitionError, Header, Json, Query, Timeout, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -143,6 +144,21 @@ def test_an_annotation_that_names_an_undefined_type_names_the_endpoint() -> None
         class API(ClientX):
             @method.get("/items")
             def items(self, filters: Annotated["Filters", Query()]) -> None: ...  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        pytest.param(Annotated[SecretStr | None, Header()], id="SecretStr in a header"),
+        pytest.param(Annotated[list[Secret[int]], Json()], id="Secret inside JSON"),
+    ],
+)
+def test_a_pydantic_secret_parameter_fails(annotation: Any) -> None:
+    def call(self: ClientX, key: Any = None) -> None: ...
+
+    call.__annotations__["key"] = annotation
+    with pytest.raises(DefinitionError, match=r"Parameter 'key' is a pydantic secret.*auth="):
+        type("API", (ClientX,), {"call": method.post("/items")(call)})
 
 
 @pytest.mark.parametrize(

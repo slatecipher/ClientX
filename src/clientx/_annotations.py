@@ -41,12 +41,15 @@ from typing import (
 )
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Secret, SecretBytes, SecretStr
 from pydantic.dataclasses import is_pydantic_dataclass
 
 from clientx._arguments import get_httpx_argument
 from clientx._signature import NO_VALUE, unwrap_annotated
 from clientx._types import Send
+
+# Pydantic's secret types. SecretStr and SecretBytes don't subclass Secret.
+_SECRET_TYPES = (SecretStr, SecretBytes, Secret)
 
 
 # --- Metadata in a type -------------------------------------------------------
@@ -63,6 +66,15 @@ def is_helper(meta: object) -> bool:
 def is_send(meta: object) -> bool:
     """Return whether ``meta`` is a ``Send``."""
     return isinstance(meta, Send)
+
+
+def contains_secret(annotation: Any) -> bool:
+    """Return whether ``annotation``, or a type inside it, is a pydantic secret.
+
+    That's ``SecretStr``, ``SecretBytes`` or ``Secret[...]``, which pydantic
+    dumps as ``"**********"``.
+    """
+    return any((cls := class_of(base)) is not None and issubclass(cls, _SECRET_TYPES) for base, _ in _walk(annotation))
 
 
 def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iterator[tuple[Any, tuple[Any, ...]]]:

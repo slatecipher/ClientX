@@ -7,6 +7,10 @@ Each rule is one ``if`` in ``check_request_model``, with the function that
 builds its error next to it.
 
 - Every placeholder in the path needs a parameter of its name.
+- A parameter's type can't be, or hold, a pydantic secret (``SecretStr``,
+  ``SecretBytes``, ``Secret[...]``): pydantic dumps one as ``"**********"``,
+  so the API would get the stars. Credentials go in the client's ``auth=``.
+  A model's own secret fields are its author's to serialize.
 - A model's field can't have a helper or ``Send``: the parameter's helper
   decides where all of its fields go.
 - A parameter that fills a placeholder takes no helper but ``Url()``, no
@@ -58,6 +62,7 @@ from clientx._annotations import (
     allows_none,
     class_of,
     contains_metadata,
+    contains_secret,
     fields_of,
     has_fields,
     has_model_serializer,
@@ -147,7 +152,7 @@ def check_request_model(path_template: str, model: type[BaseModel], schema: Json
     together = _Parameters()
     for name, field_info in model.model_fields.items():
         field_schema = resolve_refs(schema["properties"][name], defs)
-        if error := _find_marked_model_field_error(name, field_info):
+        if error := _find_secret_error(name, field_info) or _find_marked_model_field_error(name, field_info):
             raise error
         if placeholder := by_name.get(name):
             if error := _find_path_parameter_error(path_template, placeholder, name, field_info, field_schema):
@@ -225,6 +230,16 @@ def _find_marked_model_field_error(name: str, field_info: FieldInfo) -> Definiti
 
 
 # --- The path -----------------------------------------------------------------
+def _find_secret_error(name: str, field_info: FieldInfo) -> DefinitionError | None:
+    if not contains_secret(field_info.annotation):
+        return None
+    return DefinitionError(
+        f"Parameter {name!r} is a pydantic secret, such as SecretStr, which pydantic sends as '**********'. Pass "
+        "credentials with the client's auth=, httpx2's authentication option, rather than as a parameter. To send "
+        "the value anyway, annotate it str."
+    )
+
+
 def _unfilled_placeholder_error(path_template: str, missing: list[PathPlaceholder]) -> DefinitionError:
     """Return the error for placeholders no parameter is named after.
 
