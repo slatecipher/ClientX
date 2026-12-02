@@ -31,9 +31,19 @@ When the client or resource class is defined:
 - A helper or `Send` is nested inside a parameter's type, or is on a model's field. A helper has a `default` inside it, or a `default_factory` without `= None` after it. A path parameter has a `Send`.
 - A parameter's type is, or holds, a Pydantic secret (`SecretStr`, `SecretBytes` or `Secret[...]`), which Pydantic would send as `**********`. Pass credentials with the client's `auth=`.
 - A parameter has a name a Pydantic model can't hold: `model_config`, one starting with `_`, or the name of a `BaseModel` attribute, such as `json`. Rename it, and give its helper `alias=` to send the old name.
-- A parameter's value can't go to its part: a type that doesn't dump to a plain value, or whose dumped form Pydantic can't tell, such as a class of your own without a serializer, for a path, query, header or form value; a list for a header; a field of a spread model that isn't a plain value; a `File()` that isn't `bytes`, a binary file or a file tuple (`str` included); or a `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client; a `File()` or `Body()` typed anything but `str` or `bytes` without `SkipValidation`. The parameters make more than one kind of body, or more than one is marked `Body()`. Two values would be sent under one key, or a header name isn't ASCII.
+- A parameter's value can't go to its part:
+  - A path, query, header or form value whose type doesn't dump to a plain value, or whose dumped form Pydantic can't tell, such as a class of your own without a serializer.
+  - A list for a header.
+  - A field of a spread model that isn't a plain value.
+  - A `File()` that isn't `bytes`, a binary file or a file tuple (`str` included).
+  - A `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client.
+  - A `File()` or `Body()` typed anything but `str` or `bytes`, without `SkipValidation`.
+- The parameters don't fit together:
+  - They make more than one kind of body, or more than one is marked `Body()`.
+  - Two values would be sent under one key.
+  - A header name isn't ASCII.
 
-See [Building requests](requests.md) for the rules behind the last three.
+See [Building requests](requests.md) for the rules behind the parameter checks above.
 
 At call time:
 
