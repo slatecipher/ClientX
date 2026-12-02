@@ -47,12 +47,13 @@ framework can build on it.
   Pydantic's ``title`` on each property is left out, and a model or ``type``
   alias is written in place rather than behind a ``$ref``, unless it refers to
   itself.
-- Calls: an endpoint's arguments are validated with its request model, and a
-  ``@tool`` method's as Pydantic validates a call, both leniently, so ``"7"``
-  fits an ``int``. Only the arguments the model gave are passed, so a default
-  stays a default, as ``exclude_if`` and a JSON field's ``None`` need. A
-  model's fields are taken, and returned, by name, as the schemas list them.
-  The result is JSON-ready data.
+- Calls: a model's arguments are validated leniently, so ``"7"`` fits an
+  ``int``, with a pydantic model of the parameters: an endpoint's request
+  model, or a ``@tool`` method's own, built by the same ``arguments_model``.
+  An argument the method doesn't have is rejected. Only the arguments the
+  model gave are passed, so a default stays a default, as ``exclude_if`` and a
+  JSON field's ``None`` need. A model's fields are taken, and returned, by
+  name, as the schemas list them. The result is JSON-ready data.
 - Hints: each is worked out on its own, as the endpoint's ``tool_options=``
   setting, or else what its HTTP method implies (``ToolOptions`` lists them),
   so setting one never changes another. An endpoint can't be read-only and
@@ -68,18 +69,18 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import NoneType
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx2
-from pydantic import BaseModel, ConfigDict, PydanticSchemaGenerationError, TypeAdapter, ValidationError
+from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
-from clientx._request_model import describe_errors
+from clientx._request_model import arguments_model, describe_errors
 from clientx._signature import NO_VALUE, ParameterKind, inspect_definition
 from clientx.exceptions import ArgumentError, DefinitionError, ToolError
 
@@ -345,14 +346,12 @@ def _tool(
     parameters = signature.parameters[1:]
     returns = signature.returns
     if isinstance(definition, ToolMethod):
-        adapter = _arguments_adapter(parameters)
-        validate: Callable[[dict[str, Any]], dict[str, Any]] = adapter.validate_python
-        input_schema = _compact(adapter.json_schema(by_alias=False))
+        model = definition.arguments_model
     else:
         # Each endpoint on a client class has its request model.
         model = cast("type[BaseModel]", definition.request_model)
-        validate = _model_validator(model)
-        input_schema = _compact(model.model_json_schema(by_alias=False))
+    validate = _model_validator(model)
+    input_schema = _compact(model.model_json_schema(by_alias=False))
     returns_nothing = returns.base_type is None or returns.base_type is NoneType
     output = None if returns_nothing else TypeAdapter[Any](returns.annotation)
     output_schema = None if output is None else _compact(output.json_schema(mode="serialization", by_alias=False))
@@ -380,39 +379,8 @@ def _tool(
     )
 
 
-# A tool method's arguments are keyed by parameter name, never by alias.
-_BY_NAME = ConfigDict(validate_by_name=True, validate_by_alias=False)
-
-
-def _arguments_adapter(parameters: Sequence[ParameterInfo]) -> TypeAdapter[dict[str, Any]]:
-    """Return a validator of a ``@tool`` method's arguments, by name.
-
-    It validates a call to a stand-in with the method's parameters, rather
-    than a model of them, since a parameter can have a name a model can't,
-    such as ``json``. They're all keyword-only, so a mapping fills them. It
-    returns the arguments, defaults included, without calling the method.
-
-    Raises:
-        PydanticSchemaGenerationError: If Pydantic can't build a schema for a
-            parameter's annotation.
-    """
-
-    def arguments(**values: Any) -> dict[str, Any]:
-        return values
-
-    arguments.__signature__ = inspect.Signature(  # pyright: ignore[reportFunctionMemberAccess]
-        [
-            inspect.Parameter(p.name, inspect.Parameter.KEYWORD_ONLY, default=p.default, annotation=p.annotation)
-            for p in parameters
-        ]
-    )
-    arguments.__annotations__ = {p.name: p.annotation for p in parameters}
-    # Pydantic validates a call to a function, which its types don't allow.
-    return TypeAdapter[dict[str, Any]](cast("Any", arguments), config=_BY_NAME)
-
-
 def _model_validator(model: type[BaseModel]) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Return a validator of a model's arguments with the request model.
+    """Return a validator of a model's arguments with the arguments model.
 
     A model's fields are read by name too, as the schema lists them.
     """
@@ -437,6 +405,8 @@ class ToolMethod:
         idempotent: ``@tool``'s ``idempotent`` hint.
         tags: ``@tool``'s tags, each once. A resource puts its own in front
             when its class is defined.
+        arguments_model: The pydantic model of the parameters, which validates
+            a model's arguments, set once ``@tool``'s checks pass.
     """
 
     signature: SignatureInfo
@@ -444,6 +414,7 @@ class ToolMethod:
     destructive: bool
     idempotent: bool
     tags: list[str]
+    arguments_model: type[BaseModel] = field(init=False)
 
 
 def tool[F: Callable[..., Any]](
@@ -472,8 +443,9 @@ def tool[F: Callable[..., Any]](
     Raises:
         DefinitionError: If the method is an endpoint, has a private name, has
             no docstring or no return annotation, returns ``bytes``, has no
-            positional first parameter, takes ``*args`` or ``**kwargs``, or is
-            read-only and destructive.
+            positional first parameter, takes ``*args`` or ``**kwargs``, is
+            read-only and destructive, or has a parameter name a pydantic model
+            can't hold, such as ``json``.
     """
 
     def decorator(func: F) -> F:
@@ -490,6 +462,11 @@ def tool[F: Callable[..., Any]](
             tags=list(dict.fromkeys(tags or ())),
         )
         _check_tool_method(tool_method)
+        signature = tool_method.signature
+        try:
+            tool_method.arguments_model = arguments_model(signature.qualname, signature.parameters[1:])
+        except DefinitionError as error:
+            raise DefinitionError(f"Tool '{signature.qualname}': {error}") from error
         register_tool_method(func, tool_method)
         return func
 

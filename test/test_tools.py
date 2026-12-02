@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Callable, Iterator
+from enum import Enum
 from typing import Annotated, Any, BinaryIO
 
 import httpx2
@@ -15,6 +16,10 @@ from clientx.tools import Tool, ToolError, ToolOptions, list_tools, tool
 type MockTransport = Callable[..., httpx2.MockTransport]
 
 BASE_URL = "https://api.example.com"
+
+
+class Color(Enum):
+    RED = "red"
 
 
 class NewUser(BaseModel):
@@ -390,6 +395,10 @@ def no_self() -> None:
     """Do something."""
 
 
+def json_named(self: ClientX, json: str) -> None:
+    """Do something."""
+
+
 def variadic(self: ClientX, *user_ids: int) -> None:
     """Do something."""
 
@@ -412,6 +421,9 @@ def _private(self: ClientX) -> None:
         pytest.param(tool(), no_self, "Tool 'no_self' needs a positional first parameter", id="no self"),
         pytest.param(tool(), variadic, "Tool 'variadic' can't take `*user_ids`", id="*args"),
         pytest.param(
+            tool(), json_named, "Parameter 'json' has the name of a pydantic BaseModel attribute", id="BaseModel name"
+        ),
+        pytest.param(
             tool(read_only=True, destructive=True),
             documented,
             "Tool 'documented' can't be both read-only and destructive",
@@ -433,6 +445,22 @@ def test_a_tool_method_is_its_classs_kind() -> None:
             @tool()
             async def fetch(self) -> None:
                 """Fetch something."""
+
+
+def test_a_tool_method_gets_its_arguments_as_annotated() -> None:
+    received: list[Any] = []
+
+    class API(ClientX):
+        @tool()
+        def paint(self, color: Color) -> None:
+            """Paint something."""
+            received.append(color)
+
+    tool_ = {t.name: t for t in list_tools(API(BASE_URL))}["paint"]
+    tool_.call({"color": "red"})
+    assert received == [Color.RED]
+    with pytest.raises(ToolError, match=re.escape("shade: Extra inputs are not permitted")):
+        tool_.call({"color": "red", "shade": 1})
 
 
 def test_a_tool_method_with_no_json_form_raises_when_listed() -> None:
