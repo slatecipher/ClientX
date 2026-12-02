@@ -27,8 +27,15 @@ When the client or resource class is defined:
 - An endpoint is the wrong kind for its class: `async def` on a `ClientX` or `Resource`, or `def` on an `AsyncClientX` or `AsyncResource`.
 - An endpoint or mounted resource has a name the client already uses (see [Endpoint names](endpoints.md#endpoint-names)), or the endpoint is already in another class's body.
 - A resource is mounted on the other kind of client or resource, or on a class that isn't one, or a resource class is assigned where an instance should be (`users = Users` rather than `users = Users()`).
-- The path has a brace that isn't part of a placeholder (`{{` and `}}` included), a placeholder other than `{name}` or `{name:path}`, or a placeholder, a resource prefix's included, that names no parameter. A placeholder's parameter isn't a plain value, can be `None`, has a helper other than `Url()` or an alias, or a `Url()` parameter has no placeholder.
-- A helper or `Send` is nested inside a parameter's type, or is on a model's field. A helper has a `default` inside it, or a `default_factory` without `= None` after it. A path parameter has a `Send`.
+- The path is written wrong:
+  - It has a brace that isn't part of a placeholder, `{{` and `}}` included.
+  - It has a placeholder other than `{name}` or `{name:path}`.
+  - A placeholder, a resource prefix's included, names no parameter.
+- A path parameter can't fill its placeholder: it isn't a plain value, can be `None`, or has a helper other than `Url()` or an alias. Or a `Url()` parameter has no placeholder.
+- A helper, `Send` or default is in the wrong place:
+  - A helper or `Send` is nested inside a parameter's type, or is on a model's field.
+  - A helper has a `default` inside it, or a `default_factory` without `= None` after it.
+  - A path parameter has a `Send`.
 - A parameter's type is, or holds, a Pydantic secret (`SecretStr`, `SecretBytes` or `Secret[...]`), which Pydantic would send as `**********`. Pass credentials with the client's `auth=`.
 - A parameter has a name a Pydantic model can't hold: `model_config`, one starting with `_`, or the name of a `BaseModel` attribute, such as `json`. Rename it, and give its helper `alias=` to send the old name.
 - A parameter's value can't go to its part:
@@ -79,7 +86,13 @@ with UsersAPI("https://api.example.com") as api:
 
 ## `ToolError`
 
-A `ToolError` is raised by a tool's `call()` or `acall()`, from [`clientx.tools`](tools.md), when the arguments a model gave don't fit, the request can't be sent or fails, or the response doesn't fit the endpoint's return annotation. Its message is written for the model, and never holds the host or the query string. Its `tool` attribute names the tool, and the original error is its `__cause__` (see [Errors](tools.md#errors) on the AI tools page).
+A `ToolError` is raised by a tool's `call()` or `acall()`, from [`clientx.tools`](tools.md), when:
+
+- The arguments a model gave don't fit.
+- The request can't be sent, or fails.
+- The response doesn't fit the endpoint's return annotation.
+
+Its message is written for the model, and never holds the host or the query string. Its `tool` attribute names the tool, and the original error is its `__cause__` (see [Errors](tools.md#errors) on the AI tools page).
 
 ## Other errors
 

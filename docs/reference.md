@@ -1,6 +1,12 @@
 # API Reference
 
-Everything public in ClientX is on this page. Import it from `clientx`, use the verb decorators through `clientx.method` (`from clientx import method`, then `@method.get(...)`), and import the AI tools from `clientx.tools`. The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
+Everything public in ClientX is on this page:
+
+- Import it from `clientx`.
+- Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
+- Import the AI tools from `clientx.tools`.
+
+The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
 
 Anything else is internal and can change in any release: modules whose names start with an underscore, such as `clientx._planner`, and any name not listed here. ClientX is pre-1.0, so the public API can change between minor versions too. The [changelog](../CHANGELOG.md) lists each change.
 
@@ -71,7 +77,13 @@ ExampleAPI(
 )
 ```
 
-The base class for an async client, with `async def` endpoints. It takes the same class arguments and arguments as [`ClientX`](#clientx), but it's an [`httpx2.AsyncClient`](https://pydantic.dev/docs/httpx2/api/#httpx2.AsyncClient): close it with `async with` or `await client.aclose()`, give it async transports, and make its event hooks `async` functions. See [Async clients](async.md).
+The base class for an async client, with `async def` endpoints. It takes the same class arguments and arguments as [`ClientX`](#clientx), but it's an [`httpx2.AsyncClient`](https://pydantic.dev/docs/httpx2/api/#httpx2.AsyncClient):
+
+- Close it with `async with` or `await client.aclose()`.
+- Give it async transports.
+- Make its event hooks `async` functions.
+
+See [Async clients](async.md).
 
 ## `Resource`
 
@@ -131,7 +143,15 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `httpx2.HTTPStatusError`. |
 
-The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns: `-> None` nothing, `-> Response` the response, `-> str` or `-> bytes` the body, `-> Iterator[str]` or `-> Iterator[bytes]` the body streamed (`AsyncIterator` for `async def`), and any other type the JSON body, validated by Pydantic. See [Defining endpoints](endpoints.md) and [Responses](responses.md).
+The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns:
+
+- `-> None`: nothing.
+- `-> Response`: the response.
+- `-> str` or `-> bytes`: the body.
+- `-> Iterator[str]` or `-> Iterator[bytes]`: the body streamed (`AsyncIterator` for `async def`).
+- Any other type: the JSON body, validated by Pydantic.
+
+See [Defining endpoints](endpoints.md) and [Responses](responses.md).
 
 ## Request helpers
 
@@ -145,7 +165,12 @@ Form(**field_arguments)
 File(**field_arguments)
 ```
 
-Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field), and marks where a parameter's value goes. Put it in the parameter's outermost `Annotated`: `user_id: Annotated[int, Query(alias="userId")]`. ClientX reads `alias=`, the name the value is sent under. A default goes after `=`, not inside the helper; a `default_factory` goes inside it, with `= None` after. Each call's arguments are validated against their annotations, a helper's constraints included, before anything is sent (see [Validating arguments](requests.md#validating-arguments)). Every parameter needs a helper, except one named like a path placeholder, which fills it.
+Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field), and marks where a parameter's value goes. Every parameter needs a helper, except one named like a path placeholder, which fills it.
+
+- Put it in the parameter's outermost `Annotated`: `user_id: Annotated[int, Query(alias="userId")]`.
+- ClientX reads `alias=`, the name the value is sent under.
+- A default goes after `=`, not inside the helper. A `default_factory` goes inside it, with `= None` after.
+- Each call's arguments are validated against their annotations, a helper's constraints included, before anything is sent (see [Validating arguments](requests.md#validating-arguments)).
 
 | Helper | Sends the value as | It takes |
 |---|---|---|
@@ -157,7 +182,9 @@ Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydan
 | `Form()` | a form field | a plain value, a list of them, or a model, dataclass or mapping to spread |
 | `File()` | a file in a multipart form | `bytes`, a binary file, a `(filename, content[, content_type[, headers]])` tuple, or a list of them |
 
-A plain value is one Pydantic dumps to a single string, number or boolean: a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, a `NewType` of one, or a type whose serializer dumps it to one. A `File()` or `Body()` typed anything but `str` or `bytes` needs Pydantic's `SkipValidation` in its annotation. See [Building requests](requests.md).
+A [plain value](requests.md#plain-values) is one Pydantic dumps to a single string, number or boolean: a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, a `NewType` of one, or a type whose serializer dumps it to one.
+
+A `File()` or `Body()` typed anything but `str` or `bytes` needs Pydantic's `SkipValidation` in its annotation. See [Building requests](requests.md).
 
 ## `Send`
 
@@ -207,7 +234,12 @@ tool.call(arguments: Mapping[str, Any] | None = None) -> Any  # on a ClientX
 await tool.acall(arguments: Mapping[str, Any] | None = None) -> Any  # on an AsyncClientX
 ```
 
-`list_tools` returns a `Tool` for each endpoint on the client and its mounted resources that a model can use, and for each `@tool` method there: endpoints that stream, return the raw `Response` or `bytes`, take an argument with no JSON form, or have `include_in_tools=False` are left out, and so are private names, which start with `_`, with everything on a resource mounted under one. Nothing in it depends on an AI library.
+`list_tools` returns a `Tool` for each endpoint on the client and its mounted resources that a model can use, and for each `@tool` method there. Nothing in it depends on an AI library. These are left out:
+
+- Endpoints that stream, or return the raw `Response` or `bytes`.
+- Endpoints that take an argument with no JSON form.
+- Endpoints with `include_in_tools=False`.
+- Private names, which start with `_`, and everything on a resource mounted under one.
 
 | `Tool` attribute | Type | What it is |
 |---|---|---|
@@ -222,9 +254,22 @@ await tool.acall(arguments: Mapping[str, Any] | None = None) -> Any  # on an Asy
 
 `call()` validates a model's arguments leniently, passes only those it gave, and returns JSON-ready data. A failed call raises `ToolError`, with a message for the model that never holds the host or query string, and the original error as its `__cause__`. See [AI tools](tools.md).
 
-`ToolOptions` sets an endpoint's hints, through its verb's `tool_options=`. Each hint is worked out on its own: one you set is used as it is, and one left as `None` comes from the HTTP method (`GET`, `HEAD` and `OPTIONS` are read-only and idempotent; `PUT` and `DELETE` destructive and idempotent; `PATCH` destructive; `POST` none of them). Setting one hint never changes another. An endpoint whose hints end up read-only and destructive, set or from its method, raises `DefinitionError`. See [Where each hint comes from](tools.md#where-each-hint-comes-from).
+`ToolOptions` sets an endpoint's hints, through its verb's `tool_options=`. Each hint is worked out on its own, and setting one never changes another:
 
-`@tool` makes a method of a client or resource a tool, listed and called as an endpoint is. It needs a docstring, its description, and a return annotation. Its hints are `False` unless set, as there's no HTTP method to take them from, and a resource's tags go in front of its own. `@tool` on an endpoint, on a private name, or on a method that returns `bytes`, raises `DefinitionError`. See [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints).
+- A hint you set is used as it is.
+- A hint left as `None` comes from the HTTP method: `GET`, `HEAD` and `OPTIONS` are read-only and idempotent; `PUT` and `DELETE` destructive and idempotent; `PATCH` destructive; `POST` none of them.
+- An endpoint whose hints end up read-only and destructive, set or from its method, raises `DefinitionError`.
+
+See [Where each hint comes from](tools.md#where-each-hint-comes-from).
+
+`@tool` makes a method of a client or resource a tool, listed and called as an endpoint is.
+
+- It needs a docstring, its description, and a return annotation.
+- Its hints are `False` unless set, as there's no HTTP method to take them from.
+- A resource's tags go in front of its own.
+- `@tool` on an endpoint, on a private name, or on a method that returns `bytes`, raises `DefinitionError`, and so does a parameter named like `json`, `model_config` or `_private`.
+
+See [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints).
 
 ## `clientx.fastmcp`
 
@@ -234,7 +279,15 @@ from clientx.fastmcp import fastmcp_tool
 fastmcp_tool(tool: Tool) -> fastmcp.tools.Tool
 ```
 
-Returns a FastMCP tool that calls a ClientX tool, for a `FastMCP` server's `tools=`, or `add_tool()`. Its parameters are the tool's `input_schema`, as it is, and the tool validates the model's arguments. A result that isn't an object is wrapped as `{"result": ...}`, as FastMCP wraps its own. The hints become MCP's annotations, and the tags FastMCP's. A `ToolError`'s message reaches the model, and any other exception's only its type. A sync client's tool runs in a worker thread. It needs FastMCP: `pip install "clientx[fastmcp]"`. See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp).
+Returns a FastMCP tool that calls a ClientX tool, for a `FastMCP` server's `tools=`, or `add_tool()`. It needs FastMCP: `pip install "clientx[fastmcp]"`.
+
+- Its parameters are the tool's `input_schema`, as it is, and the tool validates the model's arguments.
+- A result that isn't an object is wrapped as `{"result": ...}`, as FastMCP wraps its own.
+- The hints become MCP's annotations, and the tags FastMCP's.
+- A `ToolError`'s message reaches the model, and any other exception's only its type.
+- A sync client's tool runs in a worker thread.
+
+See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp).
 
 ## From httpx2
 

@@ -77,7 +77,11 @@ Give a client its credentials with `auth=` when you create it. `auth=` is httpx2
 
 Keep credentials out of endpoint parameters: every caller would have to pass them.
 
-Don't add credentials in a request [event hook](#logging-and-event-hooks). httpx2 documents hooks for logging, monitoring and tracing. A request hook also runs again for every redirect, so it would put back an `Authorization` header that httpx2 dropped for another host. And it can't send a token request through the client's flow or send a request again after a 401.
+Don't add credentials in a request [event hook](#logging-and-event-hooks). httpx2 documents hooks for logging, monitoring and tracing, and a hook can't do what `auth=` does:
+
+- A request hook runs again for every redirect, so it would put back an `Authorization` header that httpx2 dropped for another host.
+- It can't send a token request through the client's flow.
+- It can't send a request again after a 401.
 
 For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/httpx2/community/third_party_packages/) page lists libraries that support it. Use a library's `Auth` class as `auth=`, not its client class.
 
