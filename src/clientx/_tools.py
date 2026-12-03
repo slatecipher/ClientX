@@ -276,12 +276,12 @@ class _Call:
             raise ToolError(f"{name} couldn't send its request: {error}", tool=name) from error
         except httpx2.HTTPStatusError as error:
             response = error.response
-            target = self._endpoint_label(error) or f"a {error.request.method} request"
+            target = _endpoint_label(error) or f"a {error.request.method} request"
             message = f"{name}: the API answered {response.status_code} {response.reason_phrase} to {target}"
             body = response.text.strip()
             raise ToolError(f"{message}: {_truncated(body)}" if body else f"{message}.", tool=name) from error
         except httpx2.RequestError as error:
-            label = self._endpoint_label(error)
+            label = _endpoint_label(error)
             target = f"the request to {label}" if label else "a request"
             raise ToolError(
                 f"{name}: {target} failed before the API answered ({type(error).__name__}).", tool=name
@@ -293,15 +293,6 @@ class _Call:
                 else "an answer from the API doesn't fit the type it was read into"
             )
             raise ToolError(f"{name}: {what}: {describe_errors(error, values=False)}.", tool=name) from error
-
-    def _endpoint_label(self, error: httpx2.HTTPError) -> str | None:
-        """Return the endpoint's label: the tool's own, or its request's."""
-        if self.request is not None:
-            return self.request
-        try:
-            return error.request.extensions.get(ENDPOINT_EXTENSION)
-        except RuntimeError:  # A RequestError raised without its request.
-            return None
 
     def dump(self, result: Any) -> Any:
         """Return the result as JSON-ready data."""
@@ -544,6 +535,14 @@ def _truncated(text: str) -> str:
     if len(text) <= _BODY_LIMIT:
         return text
     return f"{text[:_BODY_LIMIT]}... ({len(text) - _BODY_LIMIT} more characters)"
+
+
+def _endpoint_label(error: httpx2.HTTPError) -> str | None:
+    """Return the label of the endpoint that sent the failing request."""
+    try:
+        return error.request.extensions.get(ENDPOINT_EXTENSION)
+    except RuntimeError:  # A RequestError raised without its request.
+        return None
 
 
 # --- Descriptions -------------------------------------------------------------
