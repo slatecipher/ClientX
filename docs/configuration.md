@@ -26,7 +26,7 @@ For `async def` endpoints, `AsyncClientX` takes the same arguments and class arg
 
 ## Class defaults
 
-A client class can set the base URL its clients use, and its own product in their `User-Agent`, as class arguments:
+A client class can set the base URL its clients use, its own product in their `User-Agent`, and headers they send on every request, as class arguments:
 
 <!-- docs_src/configuration/class_defaults.py -->
 ```python
@@ -45,7 +45,26 @@ A subclass keeps its parent's class arguments unless it sets its own. A `base_ur
 - A client needs a base URL from one or the other. Without either, creating it raises `TypeError`, as a missing argument does. Type checkers can't see whether a class sets one, so they don't catch this.
 - A base URL must be absolute, with a scheme and a host, such as `https://api.example.com`, since httpx2 would take `api.example.com` alone as a relative path and fail only on the first request. A class's raises `DefinitionError` when the class is defined, and one passed when creating a client raises `ValueError`.
 
-`base_url` and `user_agent` are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.
+`headers=` sets headers a client sends on every request, such as the API version an API asks for:
+
+<!-- docs_src/configuration/class_headers.py -->
+```python
+from clientx import ClientX
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", headers={"X-API-Version": "2026-01-01"}): ...
+
+
+api = ExampleAPI()  # sends X-API-Version: 2026-01-01 on every request
+pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's wins
+```
+
+- A subclass's headers are merged over its parent's, name by name, whatever the case of each name.
+- Headers in `headers=` when creating a client win over the class's, name by name.
+- A [`Header()`](requests.md#headers) argument passed on a call wins over both for that request. One that isn't passed, or is `None`, is left out, so the client's header is sent.
+- A class can't set the `User-Agent`, which its `user_agent=` goes in (see [User-Agent](#user-agent)), or credentials: `Authorization` and `Proxy-Authorization` go in each client's `auth=` (see [Authentication](#authentication)). It can't set `Cookie` either, which would replace the cookies httpx2 sends from the client's cookie jar: pass cookies with `cookies=` when creating the client. Those, and a name or value that isn't ASCII, raise `DefinitionError` when the class is defined.
+
+`base_url`, `user_agent` and `headers` are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.
 
 ## User-Agent
 

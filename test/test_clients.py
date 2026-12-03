@@ -127,6 +127,42 @@ def test_the_user_agent_is_sent_and_can_be_set_exactly(mock_transport: MockTrans
     ]
 
 
+@pytest.mark.parametrize("base", [ClientX, AsyncClientX])
+def test_class_headers_merge_under_a_subclasss_then_the_callers(base: type) -> None:
+    api_class = type("API", (base,), {}, headers={"X-API-Version": "1", "Accept": "application/json"})
+    child_class = type("Child", (api_class,), {}, headers={"accept": "application/xml", "X-Child": "yes"})
+
+    request = api_class(BASE_URL).build_request("GET", "/")
+    assert {(b"X-API-Version", b"1"), (b"Accept", b"application/json")} <= set(request.headers.raw)
+    child = child_class(BASE_URL, headers={"x-api-version": "2"})
+    assert (child.headers["X-API-Version"], child.headers["Accept"], child.headers["X-Child"]) == (
+        "2",
+        "application/xml",
+        "yes",
+    )
+
+
+@pytest.mark.parametrize(
+    ("headers", "problem"),
+    [
+        pytest.param({"user-agent": "x/1"}, "'user-agent': use the user_agent= class argument", id="user agent"),
+        pytest.param({"Authorization": "secret"}, "'Authorization': pass credentials with auth=", id="authorization"),
+        pytest.param(
+            {"Cookie": "lang=en"},
+            "'Cookie': it would replace the client's cookies, so pass them with cookies=",
+            id="cookie",
+        ),
+        pytest.param({"Proxy-Authorization": "x"}, "'Proxy-Authorization': pass credentials with auth=", id="proxy"),
+        pytest.param({"X-Café": "1"}, "'X-Café': a header's name and value must be ASCII", id="name"),
+        pytest.param({"X-Name": "café"}, "'X-Name': a header's name and value must be ASCII", id="value"),
+    ],
+)
+def test_class_headers_cant_set_the_user_agent_credentials_or_non_ascii(headers: dict[str, str], problem: str) -> None:
+    message = f"'API' can't have this class argument: headers= can't set {problem}."
+    with pytest.raises(DefinitionError, match=re.escape(message)):
+        type("API", (ClientX,), {}, headers=headers)
+
+
 def test_a_clients_repr_shows_its_base_url_and_user_agent(mock_transport: MockTransport) -> None:
     class ExampleAPI(ClientX, user_agent="ExampleAPI/1.0"): ...
 
