@@ -108,6 +108,13 @@ The maintainer applies the labels. Two more labels mark special cases:
 - `breaking change`: the change can break code that uses ClientX. Say so in the pull request description and in the changelog entry.
 - `release`: preparing or publishing a release.
 
+Issues also get one priority label, from most to least urgent:
+
+- `critical priority`: broken or unsafe for users. Fix it and release right away.
+- `high priority`: do next.
+- `medium priority`: planned, after the high-priority work.
+- `low priority`: worth doing, but not soon.
+
 Dependabot's update pull requests get the `dependencies` label automatically.
 
 ## Releasing (maintainer)
