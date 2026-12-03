@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The verb decorators' and `@tool`'s `tags=` take any sequence of strings, such as a tuple, as a resource's `tags=` does. Type checkers used to reject anything but a list.
+
 ## [0.8.0] - 2026-12-03
 
 ### Added

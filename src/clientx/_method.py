@@ -1,5 +1,5 @@
 import warnings
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Concatenate, Protocol, cast, overload
@@ -85,7 +85,7 @@ class Method:
         decoder: None = None,
         stream: bool = False,
         deprecated: str | None = None,
-        tags: list[str] | None = None,
+        tags: Sequence[str] | None = None,
         tool_options: ToolOptions | None = None,
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -99,7 +99,7 @@ class Method:
         decoder: Callable[[Response], D],
         stream: bool = False,
         deprecated: str | None = None,
-        tags: list[str] | None = None,
+        tags: Sequence[str] | None = None,
         tool_options: ToolOptions | None = None,
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -112,7 +112,7 @@ class Method:
         decoder: Decoder | None = None,
         stream: bool = False,
         deprecated: str | None = None,
-        tags: list[str] | None = None,
+        tags: Sequence[str] | None = None,
         tool_options: ToolOptions | None = None,
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,

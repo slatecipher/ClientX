@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import NoneType
@@ -424,7 +424,7 @@ def tool[F: Callable[..., Any]](
     read_only: bool = False,
     destructive: bool = False,
     idempotent: bool = False,
-    tags: list[str] | None = None,
+    tags: Sequence[str] | None = None,
 ) -> Callable[[F], F]:
     """Make a method of a client or resource a tool, beside its endpoints.
 

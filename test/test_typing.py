@@ -61,10 +61,10 @@ class API(ClientX):
     @method.get("/logs")
     def logs(self) -> Iterator[str]: ...
 
-    @method.delete("/users/{user_id}")
+    @method.delete("/users/{user_id}", tags=("users", "write"))
     def delete_user(self, user_id: int, /) -> None: ...
 
-    @tool(read_only=True)
+    @tool(read_only=True, tags=("users",))
     def user_names(self, page: int = 1) -> list[str]:
         """List the users' names."""
         return [user.name for user in self.list_users(page)]
