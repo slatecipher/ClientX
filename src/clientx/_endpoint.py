@@ -40,6 +40,12 @@ _IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 _DESTRUCTIVE = frozenset({"PUT", "PATCH", "DELETE"})
 
 
+# The key of the endpoint's label in each request's extensions, for messages
+# about a request that don't know which endpoint sent it, such as a tool
+# method's errors.
+ENDPOINT_EXTENSION = "clientx.endpoint"
+
+
 @dataclass(slots=True)
 class Endpoint:
     """An endpoint's HTTP method and path, its function, and its options.
@@ -89,6 +95,9 @@ class Endpoint:
             ``None`` until ``set_up_request_plan`` works it out.
         request_path: ``raw_path`` parsed into text and placeholders, set by
             ``set_up_request_plan``.
+        label: The method and path template, such as ``"GET /users/{id}"``,
+            for messages, set by ``set_up_request_plan``. Each request carries
+            it in its extensions, under ``ENDPOINT_EXTENSION``.
         stream: Whether requests are sent in streaming mode: with
             ``stream_response``, or because the return annotation is an
             ``Iterator`` (``AsyncIterator`` for ``async def``).
@@ -113,6 +122,7 @@ class Endpoint:
     request_model: type[BaseModel] | None = field(default=None, init=False, repr=False)
     request_routes: tuple[FieldRoute, ...] | None = field(default=None, init=False, repr=False)
     request_path: tuple[str | PathPlaceholder, ...] = field(default=(), init=False, repr=False)
+    label: str = field(default="", init=False, repr=False)
     stream: bool = field(init=False)
 
     def __post_init__(self, tool_options: ToolOptions | None) -> None:
@@ -322,6 +332,7 @@ class Endpoint:
             check_request_model(self.raw_path, self.request_model, schema, is_async=self.signature.is_async)
             self.request_routes = plan_routes(self.request_model, self.raw_path, schema)
             self.request_path = parse_path(self.raw_path)
+            self.label = f"{self.method} {self.raw_path or '/'}"
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
 
@@ -330,7 +341,7 @@ class Endpoint:
 
         The arguments the caller passed are validated with the request model,
         and the request is built from the validated model by the routes; the
-        endpoint adds its ``timeout``.
+        endpoint adds its ``timeout``, and its ``label`` in the extensions.
 
         Args:
             bound: The call's arguments, as ``bind`` returns them.
@@ -350,6 +361,7 @@ class Endpoint:
         validated = validate_call(self.request_model, passed, self.signature.qualname)
         url, request_arguments = build_request(self.request_path, self.request_routes, validated)
         request_arguments["timeout"] = self.timeout
+        request_arguments["extensions"] = {ENDPOINT_EXTENSION: self.label}
         return url, request_arguments
 
 

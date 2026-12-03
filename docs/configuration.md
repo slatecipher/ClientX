@@ -134,7 +134,7 @@ api = ExampleAPI(
 )
 ```
 
-- Request hooks receive the `httpx2.Request` just before it's sent. Response hooks receive the `httpx2.Response` once its headers arrive, before the body is read.
+- Request hooks receive the `httpx2.Request` just before it's sent. A request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Response hooks receive the `httpx2.Response` once its headers arrive, before the body is read.
 - Hooks run for every request, including streamed ones. Don't read the body in a response hook: for a streaming endpoint, that would load the whole stream.
 - Hooks see everything, including header values and query strings, so redact anything sensitive yourself.
 - An `AsyncClientX`'s hooks must be `async` functions. See httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) documentation for more.

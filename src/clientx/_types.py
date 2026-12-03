@@ -269,9 +269,9 @@ class BuildRequestKwargs(TypedDict, total=False):
     """Keyword arguments of ``build_request``, after ``method`` and ``url``.
 
     ``_builder.build_request`` fills the parts that carry an endpoint's
-    arguments, and ``Endpoint.request_arguments`` adds ``timeout``. ClientX
-    never sets ``cookies`` or ``extensions``: they're listed so the keys match
-    ``build_request``'s parameters.
+    arguments, and ``Endpoint.request_arguments`` adds ``timeout`` and
+    ``extensions``, which holds the endpoint's label. ClientX never sets
+    ``cookies``: it's listed so the keys match ``build_request``'s parameters.
     """
 
     content: RequestContent | None
@@ -325,5 +325,5 @@ class BuildRequestKwargs(TypedDict, total=False):
     extensions: RequestExtensions | None
     """Options for the transport, such as a ``trace`` callback.
 
-    ClientX never sets it.
+    ClientX sets ``clientx.endpoint``, the endpoint's label, for messages.
     """

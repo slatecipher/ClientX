@@ -344,7 +344,7 @@ def test_a_tool_method_is_a_tool_beside_the_endpoints(mock_transport: MockTransp
     assert members.call({"team_id": "7"}) == [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Ada"}]
 
 
-def test_a_tool_methods_http_error_names_only_the_http_method(mock_transport: MockTransport) -> None:
+def test_a_tool_methods_http_error_names_the_endpoint_that_failed(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.get("/users/{user_id}")
         def user(self, user_id: int) -> User: ...
@@ -354,10 +354,19 @@ def test_a_tool_methods_http_error_names_only_the_http_method(mock_transport: Mo
             """Fetch several users."""
             return [self.user(user_id) for user_id in user_ids]
 
-    users = tools_of(API(BASE_URL, transport=mock_transport(status=404, json={"detail": "No such user."})))["users"]
+        @tool()
+        def ping(self) -> None:
+            """Check the API, with a request no endpoint sends."""
+            self.get("/ping").raise_for_status()
+
+    tools = tools_of(API(BASE_URL, transport=mock_transport(status=404, json={"detail": "No such user."})))
     with pytest.raises(ToolError) as caught:
-        users.call({"user_ids": [1]})
-    assert str(caught.value) == 'users: the API answered 404 Not Found to a GET request: {"detail":"No such user."}'
+        tools["users"].call({"user_ids": [1]})
+    assert str(caught.value) == (
+        'users: the API answered 404 Not Found to GET /users/{user_id}: {"detail":"No such user."}'
+    )
+    with pytest.raises(ToolError, match="to a GET request:"):
+        tools["ping"].call({})
 
 
 def test_an_endpoint_cant_also_be_a_tool_method() -> None:
