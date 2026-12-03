@@ -341,7 +341,7 @@ class Endpoint:
 
         The arguments the caller passed are validated with the request model,
         and the request is built from the validated model by the routes; the
-        endpoint adds its ``timeout``.
+        endpoint adds its ``timeout``, and its ``label`` in the extensions.
 
         Args:
             bound: The call's arguments, as ``bind`` returns them.
@@ -361,6 +361,7 @@ class Endpoint:
         validated = validate_call(self.request_model, passed, self.signature.qualname)
         url, request_arguments = build_request(self.request_path, self.request_routes, validated)
         request_arguments["timeout"] = self.timeout
+        request_arguments["extensions"] = {ENDPOINT_EXTENSION: self.label}
         return url, request_arguments
 
 
