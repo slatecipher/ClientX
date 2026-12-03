@@ -8,7 +8,7 @@ from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
 
 from clientx._client import AsyncClientX, AsyncResource, ClientX, EndpointOwner, Resource, client_of
 from clientx._decoding import adecode, araise_status_error, decode, raise_status_error
-from clientx._endpoint import Endpoint
+from clientx._endpoint import Endpoint, checked_tags
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
 from clientx._types import Decoder, MethodType, ToolOptions, UseClientDefault
@@ -151,11 +151,12 @@ class Method:
         path = _checked_path(self.method, path)
 
         def decorator[T: EndpointOwner, **P, R](func: Callable[Concatenate[T, P], R]) -> Callable[Concatenate[T, P], R]:
+            signature = inspect_definition(func, "Endpoint")
             endpoint = Endpoint(
                 method=self.method,
                 raw_path=path,
-                signature=inspect_definition(func, "Endpoint"),
-                tags=list(tags or ()),
+                signature=signature,
+                tags=checked_tags(tags, f"Endpoint '{signature.qualname}'"),
                 timeout=timeout,
                 raise_for_status=raise_for_status,
                 decoder=decoder,
