@@ -8,7 +8,7 @@ from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
 
 from clientx._client import AsyncClientX, AsyncResource, ClientX, EndpointOwner, Resource, client_of
 from clientx._decoding import adecode, araise_status_error, decode, raise_status_error
-from clientx._endpoint import Endpoint
+from clientx._endpoint import ENDPOINT_EXTENSION, Endpoint
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
 from clientx._types import Decoder, MethodType, ToolOptions, UseClientDefault
@@ -175,6 +175,7 @@ class Method:
                 bound = endpoint.bind(_self, *args, **kwargs)
                 url, request_arguments = endpoint.request_arguments(bound)
                 request = client.build_request(endpoint.method, url, **request_arguments)
+                request.extensions[ENDPOINT_EXTENSION] = endpoint.label
                 response = client.send(request, stream=endpoint.stream)
                 if response.is_error and _raises_for_status(endpoint, client):
                     raise_status_error(response)
@@ -190,6 +191,7 @@ class Method:
                 bound = endpoint.bind(_self, *args, **kwargs)
                 url, request_arguments = endpoint.request_arguments(bound)
                 request = client.build_request(endpoint.method, url, **request_arguments)
+                request.extensions[ENDPOINT_EXTENSION] = endpoint.label
                 response = await client.send(request, stream=endpoint.stream)
                 if response.is_error and _raises_for_status(endpoint, client):
                     await araise_status_error(response)

@@ -462,7 +462,7 @@ print([each.name for each in list_tools(api)])  # ['order', 'product', 'order_pr
 - **Each argument and the result need a JSON form:** a tool method without one raises `DefinitionError` when you list the tools, rather than being left out, since you made it a tool on purpose.
 - **Its hints are `False` unless you set them,** as there's no HTTP method to take them from: `@tool(read_only=True)` is read-only, but neither destructive nor idempotent. They mean what they do for an endpoint (see [Hints](#hints)). Tag it with `@tool(tags=[...])`: a resource's tags go in front, as for an endpoint.
 - **It's the kind of its class,** as an endpoint is: `def` on a `ClientX` or `Resource`, and `async def` on an `AsyncClientX` or `AsyncResource`.
-- **A request it sends that fails raises `ToolError`,** as for an endpoint (see [Errors](#errors)). The message names only the HTTP method, as in `to a GET request`, since the tool's requests aren't one endpoint's. Other exceptions pass through.
+- **A request it sends that fails raises `ToolError`,** as for an endpoint (see [Errors](#errors)). The message names the endpoint that sent the failing request, as in `to GET /products/{product_id}`, or only the HTTP method, as in `to a GET request`, for a request sent without an endpoint, such as `self.get(...)`. Other exceptions pass through.
 - **An endpoint is a tool already:** `@tool` on one raises `DefinitionError`. Set its hints with `tool_options=` instead.
 - **Its name can't be private:** `@tool` on a method whose name starts with `_` raises `DefinitionError`, since `list_tools` would leave it out.
 

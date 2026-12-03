@@ -61,8 +61,9 @@ framework can build on it.
 - Errors: a failed call raises ``ToolError``, with a message written for a
   model and the original error as its cause. HTTP errors name the method and
   path template, never the host or query string, which can hold credentials.
-  A tool method's requests aren't one endpoint's, so its HTTP errors name only
-  the HTTP method.
+  A tool method's HTTP errors name the endpoint that sent the failing request,
+  from the label each endpoint puts in its request's extensions, or else only
+  the HTTP method, as for a request the method sends with ``self.get``.
 """
 
 from __future__ import annotations
@@ -79,6 +80,7 @@ import httpx2
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
+from clientx._endpoint import ENDPOINT_EXTENSION
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
 from clientx._request_model import arguments_model, describe_errors
 from clientx._signature import NO_VALUE, ParameterKind, inspect_definition
@@ -265,8 +267,8 @@ class _Call:
         """Raise ``ToolError`` for what can go wrong in a call, with its cause.
 
         An HTTP error shows the API's own answer, truncated, as it often says
-        what to fix. A tool method's request isn't one endpoint's, so its
-        messages name only the HTTP method.
+        what to fix. A tool method's HTTP errors name the endpoint whose
+        request failed, or else only the HTTP method.
         """
         try:
             yield
@@ -274,12 +276,13 @@ class _Call:
             raise ToolError(f"{name} couldn't send its request: {error}", tool=name) from error
         except httpx2.HTTPStatusError as error:
             response = error.response
-            target = self.request or f"a {error.request.method} request"
+            target = self._endpoint_label(error) or f"a {error.request.method} request"
             message = f"{name}: the API answered {response.status_code} {response.reason_phrase} to {target}"
             body = response.text.strip()
             raise ToolError(f"{message}: {_truncated(body)}" if body else f"{message}.", tool=name) from error
         except httpx2.RequestError as error:
-            target = f"the request to {self.request}" if self.request else "a request"
+            label = self._endpoint_label(error)
+            target = f"the request to {label}" if label else "a request"
             raise ToolError(
                 f"{name}: {target} failed before the API answered ({type(error).__name__}).", tool=name
             ) from error
@@ -290,6 +293,15 @@ class _Call:
                 else "an answer from the API doesn't fit the type it was read into"
             )
             raise ToolError(f"{name}: {what}: {describe_errors(error, values=False)}.", tool=name) from error
+
+    def _endpoint_label(self, error: httpx2.HTTPError) -> str | None:
+        """Return the endpoint's label: the tool's own, or its request's."""
+        if self.request is not None:
+            return self.request
+        try:
+            return error.request.extensions.get(ENDPOINT_EXTENSION)
+        except RuntimeError:  # A RequestError raised without its request.
+            return None
 
     def dump(self, result: Any) -> Any:
         """Return the result as JSON-ready data."""
@@ -304,8 +316,7 @@ def _endpoint_tool(name: str, endpoint: Endpoint, function: Callable[..., Any]) 
     if endpoint.signature.returns.base_type in (httpx2.Response, bytes):
         return None
     try:
-        request = f"{endpoint.method} {endpoint.raw_path or '/'}"
-        return _tool(name, endpoint, function, request=request, deprecated=endpoint.deprecated)
+        return _tool(name, endpoint, function, request=endpoint.label, deprecated=endpoint.deprecated)
     except (PydanticSchemaGenerationError, PydanticInvalidForJsonSchema):
         return None
 
