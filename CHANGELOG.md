@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
 ### Added
 
 - A `@tool` method's HTTP errors name the endpoint that sent the failing request, as in `to GET /users/{user_id}`, rather than only its HTTP method. Each request an endpoint sends carries that label in `request.extensions["clientx.endpoint"]`, for event hooks and transports. A request sent without an endpoint, such as `self.get(...)`, is still named by its method.
@@ -120,7 +122,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/slatecipher/ClientX/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/slatecipher/ClientX/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/slatecipher/ClientX/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/slatecipher/ClientX/compare/v0.5.0...v0.6.0
