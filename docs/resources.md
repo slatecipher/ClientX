@@ -39,7 +39,7 @@ Type checkers see `api.users` as `Users`, and its endpoints keep their signature
 
 ## Prefixes
 
-`prefix` is joined to the path of each endpoint in the class's body when the class is defined, with one slash between them, so `@method.post()` above is `POST /users`. It's absolute: a resource's paths don't depend on where it's mounted. Put a prefix shared by the whole API, such as `/v1`, in the client's base URL instead.
+`prefix` is joined to the path of each endpoint in the class's body when the class is defined, with one slash between them, so `@method.post()` above is `POST /users`. A path that starts with `:`, a custom method in the style of Google's [AIP-136](https://google.aip.dev/136), is joined without the slash: `@method.post(":batchDelete")` in that resource is `POST /users:batchDelete`. It's absolute: a resource's paths don't depend on where it's mounted. Put a prefix shared by the whole API, such as `/v1`, in the client's base URL instead.
 
 Placeholders in a prefix are filled from the endpoint's parameters like any other: with `prefix="/repos/{owner}/{repo}"`, each endpoint needs `owner` and `repo` parameters, or the class raises `DefinitionError` when it's defined.
 
