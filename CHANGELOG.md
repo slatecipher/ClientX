@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A resource joins its prefix and an endpoint path that starts with `:`, a custom method in the style of Google's [AIP-136](https://google.aip.dev/136), without a slash: `@method.post(":batchDelete")` in a `prefix="/domains"` resource is `POST /domains:batchDelete`. It used to send `POST /domains/:batchDelete`.
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

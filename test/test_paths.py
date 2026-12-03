@@ -120,6 +120,19 @@ def test_a_resource_prefix_can_have_placeholders(mock_transport: MockTransport) 
     ]
 
 
+def test_a_custom_method_path_joins_a_resource_prefix_without_a_slash(mock_transport: MockTransport) -> None:
+    class Operations(Resource, prefix="/operations/{name}"):
+        @method.post(":cancel")
+        def cancel(self, name: str) -> None: ...
+
+    class API(ClientX):
+        operations = Operations()
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).operations.cancel("op-1")
+    assert sent[0].url.raw_path.decode() == "/v1/operations/op-1:cancel"
+
+
 @pytest.mark.anyio
 async def test_async_endpoints_fill_their_path_too(mock_transport: MockTransport) -> None:
     class Repos(AsyncResource, prefix="/orgs/{org}"):

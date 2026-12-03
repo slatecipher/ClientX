@@ -256,8 +256,15 @@ def _claim_endpoints(cls: type) -> list[Endpoint]:
 
 
 def _join_path(prefix: str, path: str) -> str:
+    """Join a resource's prefix and an endpoint's path with one slash.
+
+    A path starting with ``:``, a custom method such as ``:batchDelete``
+    (Google's AIP-136), is joined without one: ``/domains:batchDelete``.
+    """
     if not prefix:
         return path
     if not path:
         return prefix
+    if path.startswith(":"):
+        return prefix.rstrip("/") + path
     return prefix.rstrip("/") + "/" + path.lstrip("/")
