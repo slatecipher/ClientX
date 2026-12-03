@@ -169,7 +169,8 @@ Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydan
 
 - Put it in the parameter's outermost `Annotated`: `user_id: Annotated[int, Query(alias="userId")]`.
 - ClientX reads `alias=`, the name the value is sent under.
-- A default goes after `=`, not inside the helper. A `default_factory` goes inside it, with `= None` after.
+- A default goes after `=`, not inside the helper: `page: Annotated[int, Query()] = 1`, not `Query(default=1)`.
+- A `default_factory` goes inside the helper, with `= None` after: `tags: Annotated[list[str] | None, Json(default_factory=list)] = None` sends `[]` when the call leaves `tags` out.
 - Each call's arguments are validated against their annotations, a helper's constraints included, before anything is sent (see [Validating arguments](requests.md#validating-arguments)).
 
 | Helper | Sends the value as | It takes |

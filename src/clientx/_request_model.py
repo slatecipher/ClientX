@@ -4,11 +4,11 @@
 with only the shared settings in ``ARGUMENTS_CONFIG``.
 
 ``Endpoint.set_up_request_plan`` calls ``build_request_model`` when the owner
-class is defined. Each parameter but the first becomes a field, with its full
-annotation, so the helper's alias and constraints apply and the rest of the
-``Annotated`` metadata, such as ``Send``, stays on the field, and with the
-default after ``=``. A ``type`` alias is expanded first: pydantic doesn't read
-a helper inside one. A parameter without an annotation is ``Any``.
+class is defined. Each parameter but the first, ``self``, becomes a field, with
+its full annotation, so the helper's alias and constraints apply and the rest
+of the ``Annotated`` metadata, such as ``Send``, stays on the field, and with
+the default after ``=``. A ``type`` alias is expanded first: pydantic doesn't
+read a helper inside one. A parameter without an annotation is ``Any``.
 
 The model reads arguments by parameter name, never by alias, which is only the
 key a value is sent under, and rejects an argument the endpoint doesn't have,
@@ -75,8 +75,9 @@ _CONFIG = ARGUMENTS_CONFIG | ConfigDict(
 def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> type[BaseModel]:
     """Return the model that validates a call's arguments to the endpoint.
 
-    ``parameters`` are the endpoint's, without the first, which receives the
-    client or resource. The model is named after the endpoint's ``qualname``.
+    ``parameters`` are the endpoint's, without the first, ``self``, which
+    receives the client or resource. The model is named after the endpoint's
+    ``qualname``.
 
     Raises:
         DefinitionError: If a parameter's default or name can't go in a model,
