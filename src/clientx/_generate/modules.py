@@ -1,0 +1,141 @@
+"""Arrange rendered code into modules, each importing what it uses."""
+
+import ast
+import re
+from dataclasses import dataclass
+
+from clientx._generate.names import docstring
+
+TOKEN = re.compile("⟦([A-Za-z0-9_]+)⟧")
+# The most shared definitions in one module: pyright stops analyzing a module
+# with a few thousand classes.
+COMMON_MODULE_SIZE = 400
+# Where each name the generated code can use comes from.
+NAME_SOURCES = {
+    "Generator": "collections.abc",
+    "StrEnum": "enum",
+    "Annotated": "typing",
+    "Any": "typing",
+    "Literal": "typing",
+    **dict.fromkeys(
+        ("Body", "ClientX", "File", "Form", "Header", "Json", "Query", "Resource", "Response", "Send", "method"),
+        "clientx",
+    ),
+    **dict.fromkeys(("BaseModel", "ConfigDict", "Field"), "pydantic"),
+}
+STDLIB_MODULES = ("collections.abc", "enum", "typing")
+THIRD_PARTY_MODULES = ("clientx", "pydantic")
+
+
+@dataclass
+class ResourceBlock:
+    """One tag's resource class, before it's placed in a module."""
+
+    tag: str
+    class_name: str
+    attribute: str
+    module: str
+    summary: str
+    text: str
+
+
+@dataclass
+class Rendered:
+    """Every block of the client, and the models module of each definition."""
+
+    auth: dict[str, str]
+    resources: list[ResourceBlock]
+    client_methods: list[str]
+    placement: dict[str, str]
+
+
+def strongly_connected(nodes: list[str], edges: dict[str, list[str]]) -> list[list[str]]:
+    """Return the strongly connected components, each after those it points to.
+
+    Tarjan's algorithm, iterative, since a spec's references can nest deeper
+    than Python's recursion limit.
+    """
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    components: list[list[str]] = []
+
+    def open_node(node: str) -> None:
+        index[node] = low[node] = len(index)
+        stack.append(node)
+        on_stack.add(node)
+
+    for root in nodes:
+        if root in index:
+            continue
+        open_node(root)
+        work = [(root, iter(edges[root]))]
+        while work:
+            node, children = work[-1]
+            for child in children:
+                if child not in index:
+                    open_node(child)
+                    work.append((child, iter(edges[child])))
+                    break
+                if child in on_stack:
+                    low[node] = min(low[node], index[child])
+            else:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    component: list[str] = []
+                    while True:
+                        member = stack.pop()
+                        on_stack.discard(member)
+                        component.append(member)
+                        if member == node:
+                            break
+                    components.append(component)
+    return components
+
+
+def import_order(name: str) -> tuple[int, str]:
+    """Sort key for imported names as ruff's isort does: constants first."""
+    if name.isupper() and len(name) > 1:
+        return 0, name
+    return (1 if name[0].isupper() else 2), name
+
+
+def with_imports(doc: list[str], body: str, local: dict[str, str]) -> str:
+    """Return a module: ``doc``, the imports ``body`` uses, then ``body``.
+
+    Args:
+        doc: The module docstring's lines.
+        body: The module's code, without imports.
+        local: The module to import each of the client's own names from.
+    """
+    tree = ast.parse(body)
+    defined: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            defined.add(node.name)
+        elif isinstance(node, ast.TypeAlias):
+            defined.add(node.name.id)
+        elif isinstance(node, ast.Assign):
+            defined.update(target.id for target in node.targets if isinstance(target, ast.Name))
+    used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+    used -= defined
+    plain = sorted(name for name in used if name in ("datetime", "uuid"))
+    sources: dict[str, set[str]] = {}
+    for name in used:
+        if source := NAME_SOURCES.get(name) or local.get(name):
+            sources.setdefault(source, set()).add(name)
+
+    def from_lines(modules: list[str]) -> list[str]:
+        return [f"from {m} import {', '.join(sorted(sources[m], key=import_order))}" for m in modules]
+
+    stdlib = [f"import {name}" for name in plain] + from_lines([m for m in STDLIB_MODULES if m in sources])
+    third = (["import httpx2"] if "httpx2" in used else []) + from_lines(
+        [m for m in THIRD_PARTY_MODULES if m in sources]
+    )
+    first = from_lines(sorted(m for m in sources if m not in STDLIB_MODULES and m not in THIRD_PARTY_MODULES))
+    imports = "\n\n".join("\n".join(group) for group in (stdlib, third, first) if group)
+    return f"{docstring(doc, 0)}\n\n{imports}\n\n\n{body}\n"

@@ -288,32 +288,42 @@ dependencies = [
 fastmcp = [
     { name = "fastmcp" },
 ]
+generate = [
+    { name = "click" },
+    { name = "pyyaml" },
+]
 
 [package.dev-dependencies]
 dev = [
+    { name = "click" },
     { name = "fastmcp" },
     { name = "mypy" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "pyyaml" },
     { name = "ruff" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "click", marker = "extra == 'generate'", specifier = ">=8.1.0" },
     { name = "fastmcp", marker = "extra == 'fastmcp'", specifier = ">=4.2.0,<5" },
     { name = "httpx2", specifier = ">=2.10.0" },
     { name = "pydantic", specifier = ">=2.12.5" },
+    { name = "pyyaml", marker = "extra == 'generate'", specifier = ">=6.0.1" },
 ]
-provides-extras = ["fastmcp"]
+provides-extras = ["fastmcp", "generate"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "click", specifier = ">=8.1.0" },
     { name = "fastmcp", specifier = ">=4.2.0" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pyright", specifier = ">=1.1.411" },
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-cov", specifier = ">=7.0.0" },
+    { name = "pyyaml", specifier = ">=6.0.1" },
     { name = "ruff", specifier = ">=0.14.10" },
 ]
 

@@ -1,0 +1,937 @@
+"""Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec.
+
+A ``.py`` output is one module, for a small spec. A directory is a package laid
+out like gravitywell: ``__init__.py`` exports the client and auth classes,
+``_client.py`` mounts one resource per tag from ``_resources/<tag>.py``, and
+``models/`` re-exports the models from ``_<tag>.py`` (a model only one tag's
+operations use), ``_common.py`` (shared ones) and ``_base.py``. A shared
+model's dependencies are shared too, so the models modules never import each
+other in a cycle. Each module imports what its code uses, read from its AST.
+
+How the spec maps to code:
+
+- ``components.schemas`` become pydantic models (objects, with ``allOf``
+  references as base classes), ``StrEnum`` classes (string enums) or ``type``
+  aliases (anything else). Inline objects become models named after where
+  they appear. Models are ordered so bases come first; a reference back to a
+  model not yet defined is quoted, and the model rebuilt after all are defined.
+- A property that isn't required defaults to ``None`` and, unless the schema
+  allows ``null``, carries ``OMIT_NONE``, which leaves it out of the JSON when
+  it's ``None``, so a field that was never set isn't sent as ``null``. Field
+  options go in ``Annotated`` metadata rather than ``= Field(...)``: pyright
+  gives up on a module with thousands of ``Field()`` calls.
+- Each operation goes on a resource named after its first tag, or on the client
+  when it has none. A resource's prefix is the path segments all its operations
+  share, up to the first placeholder. The method is named after the
+  ``operationId``, without the tag's word, unless that leaves a builtin, a
+  keyword, a name already taken, or nothing.
+- Parameters keep their spec order, required ones first. A parameter that isn't
+  required defaults to ``None`` and is left out, so the server applies its own
+  default, which the docstring mentions. Path placeholders are renamed to the
+  Python names. A parameter that repeats an API key security scheme is dropped:
+  credentials go through ``auth=``.
+- The request body is JSON when the operation accepts it, else multipart or
+  URL-encoded form fields, else raw ``bytes`` or ``str``. The response is the
+  lowest 2xx code's: its JSON schema, ``str`` for text, ``bytes`` for other
+  content, ``None`` without content.
+- API key and bearer schemes get an ``httpx2.Auth`` class each.
+
+An operation ClientX can't express (cookie parameters, objects in a query
+string, a JSON body that's a single plain value, an XML-only body) is skipped
+with a warning, and listed in the generated module's docstring.
+"""
+
+import builtins
+import json
+import re
+import textwrap
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any, cast
+
+import httpx2
+
+from clientx._client import ClientX, Resource
+from clientx._generate.modules import (
+    COMMON_MODULE_SIZE,
+    TOKEN,
+    Rendered,
+    ResourceBlock,
+    import_order,
+    strongly_connected,
+    with_imports,
+)
+from clientx._generate.names import (
+    docstring,
+    field_name,
+    pascal,
+    paragraphs,
+    snake,
+    summary_line,
+    unique,
+    words,
+)
+
+type Schema = dict[str, Any]
+
+HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch")
+BUILTIN_NAMES = frozenset(dir(builtins))
+CLIENT_NAMES = frozenset(dir(httpx2.Client)) | frozenset(dir(ClientX))
+RESOURCE_NAMES = frozenset(dir(Resource))
+# Names the generated module defines or imports, which a schema can't take.
+MODULE_NAMES = frozenset(
+    {"ApiModel", "Annotated", "Any", "Literal", "StrEnum", "BaseModel", "ConfigDict", "Field"}
+    | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
+    | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
+)
+STRING_FORMATS = {
+    "date": "datetime.date",
+    "date-time": "datetime.datetime",
+    "time": "datetime.time",
+    "duration": "datetime.timedelta",
+    "uuid": "uuid.UUID",
+    "binary": "bytes",
+    "byte": "bytes",
+}
+
+
+class UnsupportedError(Exception):
+    """An operation uses something ClientX can't express."""
+
+
+@dataclass
+class Definition:
+    """A top-level statement for a schema: a model, an enum or an alias."""
+
+    name: str
+    kind: str  # "model", "enum" or "alias"
+    lines: list[str]
+    bases: set[str] = field(default_factory=lambda: set[str]())
+    refs: set[str] = field(default_factory=lambda: set[str]())
+    # A model's field names, its bases' included.
+    fields: set[str] = field(default_factory=lambda: set[str]())
+
+
+class Generator:
+    """Render one spec as a ClientX client module."""
+
+    def __init__(self, spec: Schema, source: str, class_name: str | None) -> None:
+        self.spec = spec
+        self.source = source
+        self.definitions: dict[str, Definition] = {}
+        self.taken = set(MODULE_NAMES)
+        # Component schema name -> Python name, assigned up front so references
+        # can be written before their definitions are.
+        self.schema_names: dict[str, str] = {}
+        for name in self.components("schemas"):
+            self.schema_names[name] = unique(pascal(name), self.taken)
+        self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), self.taken)
+        self.skipped: list[str] = []
+        self.credential_params: set[tuple[str, str]] = set()
+
+    def components(self, kind: str) -> dict[str, Any]:
+        return cast(dict[str, Any], self.spec.get("components", {}).get(kind, {}))
+
+    def resolve(self, obj: Any) -> Any:
+        """Follow ``$ref`` within the spec until a value that isn't one."""
+        seen: set[str] = set()
+        while isinstance(obj, dict) and "$ref" in obj:
+            ref = cast(str, cast(Schema, obj)["$ref"])
+            if not ref.startswith("#/") or ref in seen:
+                raise UnsupportedError(f"reference {ref!r} (only references within the spec are supported)")
+            seen.add(ref)
+            target: Any = self.spec
+            for part in ref[2:].split("/"):
+                target = target[part.replace("~1", "/").replace("~0", "~")]
+            obj = target
+        return cast(Any, obj)
+
+    def schema_ref(self, schema: Schema) -> str | None:
+        """Return the Python name of a referenced component schema."""
+        ref = schema.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+            return self.schema_names[ref.rsplit("/", 1)[1]]
+        return None
+
+    def type_of(self, schema: Schema | bool, context: str, refs: set[str]) -> str:
+        """Return the annotation for ``schema``, defining inline models.
+
+        Args:
+            schema: The schema, or ``True``/``False`` as JSON Schema allows.
+            context: The name an inline object's model takes.
+            refs: Collects the definitions the annotation refers to.
+        """
+        if not isinstance(schema, dict) or not schema:
+            return "Any"
+        if name := self.schema_ref(schema):
+            refs.add(name)
+            # A model or enum drops its schema's nullable: references keep it.
+            target = self.resolve(schema)
+            nullable = target.get("nullable") is True or "null" in (target.get("type") or [])
+            return (
+                f"⟦{name}⟧ | None"
+                if nullable and self.definitions.get(name, Definition(name, "", [])).kind != "alias"
+                else f"⟦{name}⟧"
+            )
+        if "$ref" in schema:
+            return self.type_of(self.resolve(schema), context, refs)
+        nullable = schema.get("nullable") is True
+        types = schema.get("type")
+        if isinstance(types, list):
+            types = cast(list[str], types)
+            nullable = nullable or "null" in types
+            others = [t for t in types if t != "null"]
+            if len(others) > 1:
+                parts = [self.type_of({**schema, "type": t}, context, refs) for t in others]
+                return self.union(parts, nullable)
+            types = others[0] if others else None
+        if "const" in schema:
+            return self.union([f"Literal[{schema['const']!r}]"], nullable)
+        if "enum" in schema:
+            values = cast(list[Any], schema["enum"])
+            nullable = nullable or None in values
+            return self.union([f"Literal[{', '.join(repr(v) for v in values if v is not None)}]"], nullable)
+        for combinator in ("oneOf", "anyOf"):
+            if combinator in schema:
+                arms = cast(list[Schema], schema[combinator])
+                nullable = nullable or any(arm.get("type") == "null" for arm in arms)
+                parts = [
+                    self.type_of(arm, f"{context}{index}", refs)
+                    for index, arm in enumerate(arms, 1)
+                    if arm.get("type") != "null"
+                ]
+                return self.union(parts, nullable)
+        if "allOf" in schema:
+            arms = cast(list[Schema], schema["allOf"])
+            if len(arms) == 1:
+                return self.union([self.type_of(arms[0], context, refs)], nullable)
+            return self.union([self.inline_model(schema, context, refs)], nullable)
+        if types == "string" or (types is None and "format" in schema):
+            annotation = STRING_FORMATS.get(schema.get("format", ""), "str")
+            if schema.get("contentMediaType") == "application/octet-stream":
+                annotation = "bytes"
+            return self.union([annotation], nullable)
+        if types in ("integer", "number", "boolean"):
+            return self.union([{"integer": "int", "number": "float", "boolean": "bool"}[types]], nullable)
+        if types == "array" or "items" in schema:
+            return self.union([f"list[{self.type_of(schema.get('items', {}), f'{context}Item', refs)}]"], nullable)
+        if types == "object" or "properties" in schema or "additionalProperties" in schema:
+            if schema.get("properties"):
+                return self.union([self.inline_model(schema, context, refs)], nullable)
+            extra = schema.get("additionalProperties", True)
+            return self.union([f"dict[str, {self.type_of(extra, f'{context}Value', refs)}]"], nullable)
+        return "Any"
+
+    def union(self, parts: list[str], nullable: bool) -> str:
+        if nullable:
+            parts = [*parts, "None"]
+        flat: list[str] = []
+        for part in parts:
+            for arm in part.split(" | ") if "[" not in part else [part]:
+                if arm not in flat:
+                    flat.append(arm)
+        if "Any" in flat:
+            return "Any"
+        return " | ".join(flat)
+
+    def inline_model(self, schema: Schema, context: str, refs: set[str]) -> str:
+        name = unique(pascal(context), self.taken)
+        self.define_model(name, schema)
+        refs.add(name)
+        return f"⟦{name}⟧"
+
+    # --- Definitions ---
+
+    def define_component(self, spec_name: str, schema: Schema) -> None:
+        name = self.schema_names[spec_name]
+        if name in self.definitions:
+            return
+        schema = schema if isinstance(schema, dict) else {}  # pyright: ignore[reportUnnecessaryIsInstance]
+        enum = cast(list[Any], schema.get("enum", []))
+        is_object = schema.get("type") == "object" or "properties" in schema
+        if enum and all(isinstance(value, str) for value in enum):
+            self.define_enum(name, schema)
+        elif (is_object and not schema.get("additionalProperties")) or self.is_object_all_of(schema):
+            self.define_model(name, schema)
+        else:
+            refs: set[str] = set()
+            annotation = self.type_of(schema, name, refs)
+            lines = [f"type {name} = {annotation}"]
+            if description := schema.get("description"):
+                lines = [f"# {line}" for line in textwrap.wrap(summary_line(description), 78)] + lines
+            # A type alias is evaluated lazily, so it can refer forward.
+            self.definitions[name] = Definition(name, "alias", lines, refs=refs)
+
+    def is_object_all_of(self, schema: Schema) -> bool:
+        """Return whether every ``allOf`` arm is an object, so it's a model."""
+        arms = cast(list[Schema], schema.get("allOf", []))
+        if len(arms) < 2:
+            return False
+        for arm in arms:
+            target = self.resolve(arm)
+            if not (target.get("type") == "object" or "properties" in target or self.is_object_all_of(target)):
+                return False
+        return True
+
+    def define_enum(self, name: str, schema: Schema) -> None:
+        lines = [f"class {name}(StrEnum):"]
+        if description := schema.get("description"):
+            lines.append(docstring([summary_line(description)], 4))
+        taken: set[str] = set()
+        for value in cast(list[str], schema["enum"]):
+            member = snake(value).upper().rstrip("_") or "EMPTY"
+            if not member.isidentifier():
+                member = f"V_{member}"
+            lines.append(f"    {unique(member, taken)} = {value!r}")
+        self.definitions[name] = Definition(name, "enum", lines)
+
+    def define_model(self, name: str, schema: Schema) -> None:
+        definition = Definition(name, "model", [])
+        self.definitions[name] = definition  # Before the fields, for cycles.
+        properties: dict[str, Schema] = {}
+        required: set[str] = set()
+        bases: list[str] = []
+        for part in [schema, *cast(list[Schema], schema.get("allOf", []))]:
+            if base := self.schema_ref(part):
+                if self.is_object_all_of(self.resolve(part)) or self.resolve(part).get("properties"):
+                    bases.append(base)
+                    continue
+                part = self.resolve(part)
+            elif "$ref" in part:
+                part = self.resolve(part)
+            properties.update(cast(dict[str, Schema], part.get("properties", {})))
+            required.update(cast(list[str], part.get("required", [])))
+        definition.bases = set(bases)
+        spec_names = {python: spec for spec, python in self.schema_names.items()}
+        for base in bases:  # Defined first, for their field names.
+            self.define_component(spec_names[base], self.components("schemas")[spec_names[base]])
+        inherited = set[str]().union(*(self.definitions[base].fields for base in bases))
+        definition.fields = set(inherited)
+        lines = [f"class {name}({', '.join(f'⟦{base}⟧' for base in bases) or 'ApiModel'}):"]
+        body: list[str] = []
+        if description := schema.get("description"):
+            body.append(docstring([summary_line(description)], 4))
+        taken: set[str] = set()
+        for wire_name, prop in properties.items():
+            python_name = unique(field_name(wire_name), taken)
+            prop = prop if isinstance(prop, dict) else {}  # pyright: ignore[reportUnnecessaryIsInstance]
+            annotation = self.type_of(prop, f"{name}{pascal(wire_name)}", definition.refs)
+            # Options go in Annotated metadata, not `= Field(...)`: pyright
+            # gives up on a module with thousands of Field() calls.
+            metadata: list[str] = []
+            default = ""
+            if wire_name not in required:
+                default = " = None"
+                if not (annotation.endswith("None") or annotation == "Any"):
+                    annotation = f"{annotation} | None"
+                    metadata.append("OMIT_NONE")
+            options: list[str] = []
+            if python_name != wire_name:
+                options.append(f"alias={wire_name!r}")
+            if description := self.resolve(prop).get("description"):
+                options.append(f"description={description.strip()!r}")
+            if options:
+                metadata.append(f"Field({', '.join(options)})")
+            if metadata:
+                annotation = f"Annotated[{annotation}, {', '.join(metadata)}]"
+            definition.fields.add(python_name)
+            # An allOf part can narrow a base's field, such as making it
+            # required, which pydantic allows and pyright reports.
+            ignore = "  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]"
+            ignore = ignore if python_name in inherited else ""
+            body.append(f"    {python_name}: {annotation}{default}{ignore}")
+        definition.lines = lines + (body or ["    pass"])
+
+    def ordered_definitions(self) -> list[Definition]:
+        """Return the definitions, models after their bases and field types."""
+        order: list[str] = []
+        state: dict[str, str] = {}
+
+        def visit(name: str) -> None:
+            if state.get(name) == "done":
+                return
+            if state.get(name) == "visiting":
+                return  # A cycle through fields: the later reference is quoted.
+            state[name] = "visiting"
+            definition = self.definitions[name]
+            for base in sorted(definition.bases):
+                if state.get(base) == "visiting":
+                    raise UnsupportedError(f"schema {name!r} inherits from itself through allOf")
+                visit(base)
+            if definition.kind == "model":
+                for ref in sorted(definition.refs):
+                    visit(ref)
+            state[name] = "done"
+            order.append(name)
+
+        for name in list(self.definitions):
+            visit(name)
+        return [self.definitions[name] for name in order]
+
+    # --- Operations ---
+
+    def security_classes(self) -> dict[str, str]:
+        """Return an ``httpx2.Auth`` class per API key or bearer scheme."""
+        blocks: dict[str, str] = {}
+        for scheme_name, scheme in self.components("securitySchemes").items():
+            scheme = self.resolve(scheme)
+            kind = scheme.get("type")
+            if kind == "apiKey":
+                self.credential_params.add((scheme.get("in", ""), scheme["name"].lower()))
+            class_name = pascal(scheme_name)
+            class_name = unique(class_name if class_name.endswith("Auth") else f"{class_name}Auth", self.taken)
+            if kind == "apiKey" and scheme.get("in") in ("header", "query"):
+                where = scheme["in"]
+                attach = (
+                    f"        request.headers[{scheme['name']!r}] = self.api_key"
+                    if where == "header"
+                    else f"        request.url = request.url.copy_merge_params({{{scheme['name']!r}: self.api_key}})"
+                )
+                summary = f"Send the API key in the ``{scheme['name']}`` {where} (scheme ``{scheme_name}``)."
+                blocks[class_name] = self.auth_class(class_name, summary, "api_key", attach)
+            elif kind == "http" and str(scheme.get("scheme", "")).lower() == "bearer":
+                attach = '        request.headers["Authorization"] = f"Bearer {self.token}"'
+                summary = f"Send a bearer token (scheme ``{scheme_name}``)."
+                blocks[class_name] = self.auth_class(class_name, summary, "token", attach)
+        return blocks
+
+    def auth_class(self, name: str, summary: str, argument: str, attach: str) -> str:
+        return "\n".join(
+            [
+                f"class {name}(httpx2.Auth):",
+                docstring([summary], 4),
+                "",
+                f"    def __init__(self, {argument}: str) -> None:",
+                f"        self.{argument} = {argument}",
+                "",
+                "    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response]:",
+                attach,
+                "        yield request",
+            ]
+        )
+
+    def operations(self) -> Iterator[tuple[str, str, Schema, list[Any]]]:
+        for path, item in cast(dict[str, Any], self.spec.get("paths", {})).items():
+            item = self.resolve(item)
+            for verb in HTTP_METHODS:
+                if verb in item:
+                    yield path, verb, item[verb], item.get("parameters", [])
+
+    def render_operation(
+        self, path: str, verb: str, operation: Schema, shared: list[Any], prefix: str, name: str
+    ) -> list[str]:
+        """Return an endpoint's lines, or raise ``UnsupportedError``."""
+        context = pascal(name)
+        params: dict[tuple[str, str], Schema] = {}
+        for raw in [*shared, *operation.get("parameters", [])]:
+            param = self.resolve(raw)
+            params[(param["in"], param["name"])] = param
+        taken = {"self"}
+        required: list[str] = []
+        optional: list[str] = []
+        args_doc: list[str] = []
+        template = path
+        for (where, wire_name), param in params.items():
+            if (where, wire_name.lower()) in self.credential_params:
+                continue
+            if where == "cookie":
+                raise UnsupportedError(f"cookie parameter {wire_name!r}")
+            schema = self.resolve(param.get("schema", {}))
+            if "content" in param:
+                raise UnsupportedError(f"parameter {wire_name!r} with content instead of a schema")
+            if where == "query" and (schema.get("type") == "object" or schema.get("properties")):
+                raise UnsupportedError(f"object in the query string ({wire_name!r})")
+            python_name = unique(field_name(wire_name), taken)
+            refs: set[str] = set()
+            annotation = self.type_of(param.get("schema", {}), f"{context}{pascal(wire_name)}", refs)
+            description = (param.get("description") or schema.get("description") or "").strip()
+            if description and not description.endswith((".", "!", "?")):
+                description += "."
+            if "default" in schema and where != "path":
+                description = f"{description} Defaults to {json.dumps(schema['default'])}.".strip()
+            if description:
+                args_doc.append(f"{python_name}: {' '.join(description.split())}")
+            if where == "path":
+                template = template.replace(f"{{{wire_name}}}", f"{{{python_name}}}")
+                required.append(f"{python_name}: {annotation}")
+                continue
+            helper = {"query": "Query", "header": "Header"}[where]
+            options: list[str] = []
+            default_wire = python_name.replace("_", "-") if where == "header" else python_name
+            if default_wire.lower() != wire_name.lower() or (where == "query" and python_name != wire_name):
+                options.append(f"alias={wire_name!r}")
+            options.extend(self.constraints(schema))
+            if description:
+                options.append(f"description={description!r}")
+            if param.get("required"):
+                required.append(f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})]")
+            else:
+                if not annotation.endswith("None") and annotation != "Any":
+                    annotation = f"{annotation} | None"
+                optional.append(f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})] = None")
+        body_required, body_optional = self.render_body(operation, context, taken, args_doc)
+        required.extend(body_required)
+        optional.extend(body_optional)
+        returns = self.render_response(operation, context)
+        relative = template[len(prefix) :] if prefix else template
+        decorator_args = [repr(relative)] if relative else []
+        if operation.get("deprecated"):
+            decorator_args.append('deprecated="Deprecated in the API spec."')
+        summary = operation.get("summary") or operation.get("description") or f"Call {verb.upper()} {path}"
+        doc = [summary_line(summary)]
+        description = (operation.get("description") or "").strip()
+        if description and summary_line(description) != doc[0]:
+            doc += ["", *paragraphs(description)]
+        if args_doc:
+            doc += ["", "Args:", *[f"    {line}" for line in args_doc]]
+        signature = ", ".join(["self", *required, *optional])
+        return [
+            f"    @method.{verb}({', '.join(decorator_args)})",
+            f"    def {name}({signature}) -> {returns}:",
+            docstring(doc, 8),
+            "        ...",
+        ]
+
+    def constraints(self, schema: Schema) -> list[str]:
+        options: list[str] = []
+        for key, option in (
+            ("minimum", "ge"),
+            ("maximum", "le"),
+            ("minLength", "min_length"),
+            ("maxLength", "max_length"),
+            ("minItems", "min_length"),
+            ("maxItems", "max_length"),
+        ):
+            if isinstance(schema.get(key), int | float) and not isinstance(schema.get(key), bool):
+                options.append(f"{option}={schema[key]!r}")
+        for key, option in (("exclusiveMinimum", "gt"), ("exclusiveMaximum", "lt")):
+            value = schema.get(key)
+            if isinstance(value, int | float) and not isinstance(value, bool):  # OpenAPI 3.1
+                options.append(f"{option}={value!r}")
+            elif value is True and key.replace("exclusiveM", "m") in schema:  # OpenAPI 3.0
+                bound = key.replace("exclusiveM", "m")
+                options = [o for o in options if not o.startswith(("ge=", "le=")[bound == "maximum"])]
+                options.append(f"{option}={schema[bound]!r}")
+        return options
+
+    def render_body(
+        self, operation: Schema, context: str, taken: set[str], args_doc: list[str]
+    ) -> tuple[list[str], list[str]]:
+        """Return the body's required and optional parameters."""
+        if "requestBody" not in operation:
+            return [], []
+        body = self.resolve(operation["requestBody"])
+        content = cast(dict[str, Any], body.get("content", {}))
+        is_required = bool(body.get("required"))
+        if description := (body.get("description") or "").strip():
+            description = " ".join(description.split())
+        json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+        if json_type and "schema" not in content[json_type]:
+            return [], []  # A body with examples but no schema: nothing to type.
+        if json_type:
+            raw = content[json_type]["schema"]
+            schema = self.resolve(raw)
+            if schema.get("type") in ("string", "integer", "number", "boolean") or "enum" in schema:
+                raise UnsupportedError("a JSON body that's a single plain value")
+            ref = self.schema_ref(raw)
+            python_name = unique(field_name(ref) if ref else "body", taken)
+            annotation = self.type_of(raw, f"{context}Request", set())
+            if description:
+                args_doc.append(f"{python_name}: {description}")
+            if is_required:
+                return [f"{python_name}: Annotated[{annotation}, Json()]"], []
+            return [], [f"{python_name}: Annotated[{annotation} | None, Json()] = None"]
+        form_type = next(
+            (t for t in ("multipart/form-data", "application/x-www-form-urlencoded") if t in content), None
+        )
+        if form_type:
+            return self.render_form(content[form_type].get("schema", {}), context, taken, args_doc)
+        raw_type = next(iter(content), None)
+        if raw_type is None or raw_type.endswith("/xml"):
+            raise UnsupportedError(f"a {raw_type or 'missing'} request body")
+        annotation = "str" if raw_type.startswith("text/") else "bytes"
+        python_name = unique("content", taken)
+        if description:
+            args_doc.append(f"{python_name}: {description}")
+        content_type = unique("content_type", taken)
+        return (
+            [f"{python_name}: Annotated[{annotation}, Body()]"],
+            [f"{content_type}: Annotated[str, Header()] = {raw_type!r}"],
+        )
+
+    def render_form(
+        self, raw: Schema, context: str, taken: set[str], args_doc: list[str]
+    ) -> tuple[list[str], list[str]]:
+        """Return a form's fields, required as the schema says, not the body."""
+        schema = self.resolve(raw)
+        required_names = set(cast(list[str], schema.get("required", [])))
+        required: list[str] = []
+        optional: list[str] = []
+        for wire_name, prop in cast(dict[str, Schema], schema.get("properties", {})).items():
+            prop_schema = self.resolve(prop)
+            item = self.resolve(prop_schema.get("items", {}))
+            is_file = any(
+                s.get("format") == "binary" or "contentMediaType" in s or s.get("contentEncoding") == "binary"
+                for s in (prop_schema, item)
+            )
+            python_name = unique(field_name(wire_name), taken)
+            options = [f"alias={wire_name!r}"] if python_name != wire_name else []
+            if is_file:
+                helper = "File"
+                annotation = "list[FileContent]" if prop_schema.get("type") == "array" else "FileContent"
+            else:
+                helper = "Form"
+                annotation = self.type_of(prop, f"{context}{pascal(wire_name)}", set())
+                if prop_schema.get("type") == "object" or prop_schema.get("properties") or self.schema_ref(prop):
+                    options.append("send=Send(json_part=True)")
+            if description := (prop_schema.get("description") or "").strip():
+                args_doc.append(f"{python_name}: {' '.join(description.split())}")
+            argument = f"{helper}({', '.join(options)})"
+            if wire_name in required_names:
+                required.append(f"{python_name}: Annotated[{annotation}, {argument}]")
+            else:
+                if not annotation.endswith("None"):
+                    annotation = f"{annotation} | None"
+                optional.append(f"{python_name}: Annotated[{annotation}, {argument}] = None")
+        return required, optional
+
+    def render_response(self, operation: Schema, context: str) -> str:
+        responses = cast(dict[str, Any], operation.get("responses", {}))
+        codes = sorted(code for code in map(str, responses) if code.startswith("2"))
+        if not codes:
+            return "Response"
+        response = self.resolve(responses[codes[0]])
+        content = cast(dict[str, Any], response.get("content", {}))
+        if not content:
+            return "None"
+        json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+        if json_type:
+            return self.type_of(content[json_type].get("schema", {}), f"{context}Response", set())
+        if any(t.startswith("text/") or t.endswith("/xml") for t in content):
+            return "str"
+        return "bytes"
+
+    # --- Module ---
+
+    def method_name(self, operation: Schema, verb: str, path: str, tag: str | None, taken: set[str]) -> str:
+        base = snake(operation.get("operationId") or f"{verb}_{path}")
+        reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)
+        candidates = [base]
+        if tag:
+            tag_words = words(tag)
+            plural = [*tag_words[:-1], tag_words[-1] + "s"] if tag_words else []
+            singular = [*tag_words[:-1], tag_words[-1].removesuffix("s")] if tag_words else []
+            tokens = base.rstrip("_").split("_")
+            for variant in (tag_words, plural, singular):
+                size = len(variant)
+                for start in range(len(tokens) - size + 1):
+                    if variant and tokens[start : start + size] == variant:
+                        stripped = "_".join(tokens[:start] + tokens[start + size :])
+                        candidates.insert(0, snake(stripped) if stripped else "")
+                        break
+                else:
+                    continue
+                break
+        for candidate in candidates:
+            if candidate and candidate not in reserved and candidate not in taken and not candidate.startswith("_"):
+                taken.add(candidate)
+                return candidate
+        return unique(f"{base.rstrip('_')}_", taken | reserved)
+
+    def render(self) -> "Rendered":
+        """Render every block, before they're arranged into modules."""
+        for spec_name, schema in self.components("schemas").items():
+            self.define_component(spec_name, schema)
+        auth = self.security_classes()
+        groups: dict[str | None, list[tuple[str, str, Schema, list[Any]]]] = {}
+        for path, verb, operation, shared in self.operations():
+            tags = cast(list[str], operation.get("tags") or [None])
+            groups.setdefault(tags[0], []).append((path, verb, operation, shared))
+        tag_info = {t["name"]: t for t in cast(list[dict[str, Any]], self.spec.get("tags", []))}
+        module_names = {"base", "common"}
+        resources: list[ResourceBlock] = []
+        client_methods: list[str] = []
+        usage: dict[str, set[str | None]] = {}
+        attribute_names: set[str] = set()
+        for tag, operations in sorted(groups.items(), key=lambda kv: (kv[0] is not None, kv[0] or "")):
+            prefix = common_prefix([path for path, *_ in operations]) if tag else ""
+            method_taken: set[str] = set()
+            methods: list[str] = []
+            for path, verb, operation, shared in operations:
+                name = self.method_name(operation, verb, path, tag, method_taken)
+                label = operation.get("operationId") or f"{verb.upper()} {path}"
+                try:
+                    text = "\n".join(self.render_operation(path, verb, operation, shared, prefix, name))
+                except UnsupportedError as error:
+                    self.skipped.append(f"{label}: {error}")
+                    continue
+                methods.append(text)
+                for ref in TOKEN.findall(text):
+                    usage.setdefault(ref, set()).add(tag)
+            if not methods:
+                continue
+            if tag is None:
+                client_methods.extend(methods)
+                continue
+            class_name = unique(f"{pascal(tag)}Resource", self.taken)
+            attribute = snake(tag)
+            if attribute in CLIENT_NAMES or attribute.startswith("_"):
+                attribute = f"{attribute.strip('_')}_api"
+            attribute = unique(attribute, attribute_names)
+            options = [f"prefix={prefix!r}"] if prefix else []
+            options.append(f"tags=[{tag!r}]")
+            lines = [f"class {class_name}(Resource, {', '.join(options)}):"]
+            summary = ""
+            if description := tag_info.get(tag, {}).get("description"):
+                summary = summary_line(description)
+                lines += [docstring([summary], 4), ""]
+            text = "\n".join(lines) + "\n" + "\n\n".join(methods)
+            module = unique(snake(tag).strip("_") or "default", module_names)
+            resources.append(ResourceBlock(tag, class_name, attribute, module, summary, text))
+        return Rendered(auth, resources, client_methods, self.place_models(usage, resources))
+
+    def place_models(self, usage: dict[str, set[str | None]], resources: list["ResourceBlock"]) -> dict[str, str]:
+        """Return each definition's models module.
+
+        A definition goes in its tag's module when only that tag's operations
+        use it, directly or through other definitions, and in ``common``
+        otherwise. A shared definition's dependencies are shared too, so the
+        models modules never import each other in a cycle.
+        """
+        module_of_tag: dict[str | None, str] = {block.tag: block.module for block in resources}
+        tags_of: dict[str, set[str | None]] = {name: set() for name in self.definitions}
+        stack = [(name, tag) for name, tags in usage.items() for tag in tags]
+        while stack:
+            name, tag = stack.pop()
+            if tag in tags_of[name]:
+                continue
+            tags_of[name].add(tag)
+            definition = self.definitions[name]
+            stack.extend((dependency, tag) for dependency in definition.refs | definition.bases)
+        placement: dict[str, str] = {}
+        for name, tags in tags_of.items():
+            only = next(iter(tags)) if len(tags) == 1 else None
+            placement[name] = module_of_tag.get(only, "common") if only else "common"
+        changed = True
+        while changed:
+            changed = False
+            for name, module in placement.items():
+                if module != "common":
+                    continue
+                definition = self.definitions[name]
+                for dependency in definition.refs | definition.bases:
+                    if placement[dependency] != "common":
+                        placement[dependency] = "common"
+                        changed = True
+        return placement
+
+    def model_code(self, names: set[str]) -> str:
+        """Return the definitions in ``names`` in order, then their rebuilds."""
+        blocks: list[str] = []
+        rebuild: list[str] = []
+        defined: set[str] = set()
+        for definition in self.ordered_definitions():
+            if definition.name not in names:
+                continue
+            # A reference to a model later in this module is quoted.
+            forward = {
+                ref
+                for ref in definition.refs
+                if ref in names and ref not in defined and self.definitions[ref].kind != "alias"
+            }
+            defined.add(definition.name)
+            text = "\n".join(definition.lines)
+            blocks.append(TOKEN.sub(lambda m, forward=forward: f'"{m[1]}"' if m[1] in forward else m[1], text))
+            if forward:
+                rebuild.append(f"{definition.name}.model_rebuild()")
+        code = "\n\n\n".join(blocks)
+        return f"{code}\n\n\n" + "\n".join(rebuild) if rebuild else code
+
+    def split_common(self, names: set[str]) -> list[set[str]]:
+        """Split the shared definitions into modules that import earlier ones.
+
+        Definitions that refer to each other in a cycle stay in one module, and
+        each group comes after the groups it refers to.
+        """
+        edges = {name: sorted((self.definitions[name].refs | self.definitions[name].bases) & names) for name in names}
+        modules: list[set[str]] = [set()]
+        for component in strongly_connected(sorted(names), edges):
+            if modules[-1] and len(modules[-1]) + len(component) > COMMON_MODULE_SIZE:
+                modules.append(set())
+            modules[-1].update(component)
+        return modules
+
+    def base_code(self, uses_files: bool) -> str:
+        """Return the base model, ``OMIT_NONE`` and maybe ``FileContent``."""
+        parts = [
+            "class ApiModel(BaseModel):\n"
+            '    """Base for the API\'s models: built from and dumped to its field names."""\n\n'
+            "    model_config = ConfigDict(validate_by_name=True, serialize_by_alias=True)",
+            "# An optional field's metadata: leave it out of the JSON when it's None, so\n"
+            "# a field that was never set isn't sent as null.\n"
+            "OMIT_NONE = Field(exclude_if=lambda v: v is None)",
+        ]
+        if uses_files:
+            parts.append(
+                "# A multipart file: its content, or (filename, content[, content_type]).\n"
+                "type FileContent = bytes | tuple[str, bytes] | tuple[str, bytes, str]"
+            )
+        return "\n\n\n".join(parts)
+
+    def client_code(self, rendered: "Rendered") -> str:
+        info = self.spec.get("info", {})
+        client_doc = [f"{info.get('title', 'API')} {info.get('version', '')}".strip() + "."]
+        if auth_notes := self.auth_notes():
+            client_doc += ["", *auth_notes]
+        base_url = self.base_url()
+        client_options = f", base_url={base_url!r}" if base_url else ""
+        lines = [f"class {self.class_name}(ClientX{client_options}):", docstring(client_doc, 4)]
+        if rendered.resources:
+            lines += ["", *[f"    {block.attribute} = {block.class_name}()" for block in rendered.resources]]
+        if rendered.client_methods:
+            lines += ["", "\n\n".join(rendered.client_methods)]
+        return TOKEN.sub(r"\1", "\n".join(lines))
+
+    def module_doc(self, first_line: str) -> list[str]:
+        info = self.spec.get("info", {})
+        lines = [
+            first_line,
+            "",
+            f"Generated by ``clientx generate`` from {self.source}"
+            f" ({info.get('title', 'API')} {info.get('version', '')}, OpenAPI {self.spec.get('openapi', '?')}).",
+        ]
+        if self.skipped:
+            lines += ["", "Skipped operations, which ClientX can't express:", ""]
+            lines += [f"- {line}" for line in self.skipped]
+        return lines
+
+    def single_module(self) -> dict[str, str]:
+        """Return the whole client as one module, for a small spec."""
+        rendered = self.render()
+        title = self.spec.get("info", {}).get("title", "API")
+        resources = "\n\n\n".join(TOKEN.sub(r"\1", block.text) for block in rendered.resources)
+        uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
+        sections: list[str] = []
+        if self.definitions or uses_files:
+            models = self.model_code(set(self.definitions))
+            sections.append(
+                "# --- Models ---\n\n\n" + self.base_code(uses_files) + (f"\n\n\n{models}" if models else "")
+            )
+        if rendered.auth:
+            sections.append("# --- Auth ---\n\n\n" + "\n\n\n".join(rendered.auth.values()))
+        if resources:
+            sections.append("# --- Resources ---\n\n\n" + resources)
+        sections.append("# --- Client ---\n\n\n" + self.client_code(rendered))
+        return {"": with_imports(self.module_doc(f"{title} client."), "\n\n\n".join(sections), {})}
+
+    def package(self, name: str) -> dict[str, str]:
+        """Return the client as a package, by relative path, like gravitywell.
+
+        ``__init__.py`` exports the client and auth classes, ``_client.py``
+        mounts one resource per tag from ``_resources/``, and ``models/``
+        re-exports the models from one private module per tag, plus
+        ``_common.py`` for the shared ones and ``_base.py``.
+        """
+        rendered = self.render()
+        title = self.spec.get("info", {}).get("title", "API")
+        files: dict[str, str] = {}
+        uses_files = any("FileContent" in block.text for block in rendered.resources) or any(
+            "FileContent" in method for method in rendered.client_methods
+        )
+        base_names = ["ApiModel", "OMIT_NONE", *(["FileContent"] if uses_files else [])]
+        model_modules: dict[str, set[str]] = {}
+        for definition_name, module in rendered.placement.items():
+            model_modules.setdefault(module, set()).add(definition_name)
+        if len(model_modules.get("common", ())) > COMMON_MODULE_SIZE:
+            for number, names in enumerate(self.split_common(model_modules.pop("common")), 1):
+                model_modules[f"common_{number}"] = names
+        # Models modules import from each other's private modules, not from
+        # ``models``, which imports them.
+        private_of = {n: f"{name}.models._{m}" for m, names in model_modules.items() for n in names}
+        private_of |= {n: f"{name}.models._base" for n in base_names}
+        files["models/_base.py"] = with_imports(
+            ["The base of every model, and what models share."], self.base_code(uses_files), {}
+        )
+        tag_of_module = {block.module: block.tag for block in rendered.resources}
+        for module, names in sorted(model_modules.items()):
+            doc = (
+                "Models more than one group of endpoints uses."
+                if module.startswith("common")
+                else f"Models for the ``{tag_of_module[module]}`` endpoints."
+            )
+            files[f"models/_{module}.py"] = with_imports([doc], self.model_code(names), private_of)
+        exports = sorted(private_of, key=str.lower)
+        lines = [f"from {name}.models._base import {', '.join(sorted(base_names, key=import_order))}"]
+        for module, names in sorted(model_modules.items()):
+            lines.append(f"from {name}.models._{module} import {', '.join(sorted(names, key=import_order))}")
+        lines += ["", "__all__ = [", *[f"    {export!r}," for export in exports], "]"]
+        files["models/__init__.py"] = "\n".join(
+            [docstring([f"The pydantic models of the {title} API's bodies."], 0), "", *lines, ""]
+        )
+        public_of = {n: f"{name}.models" for n in private_of}
+        auth_of: dict[str, str] = {}
+        if rendered.auth:
+            files["_auth.py"] = with_imports(
+                ["Auth for the API's security schemes."], "\n\n\n".join(rendered.auth.values()), {}
+            )
+            auth_of = {class_name: f"{name}._auth" for class_name in rendered.auth}
+        files["_resources/__init__.py"] = docstring(["The resources the client mounts, one module per tag."], 0) + "\n"
+        resource_of: dict[str, str] = {}
+        for block in rendered.resources:
+            doc = block.summary or f"The ``{block.tag}`` endpoints."
+            code = TOKEN.sub(r"\1", block.text)
+            files[f"_resources/{block.module}.py"] = with_imports([doc], code, public_of)
+            resource_of[block.class_name] = f"{name}._resources.{block.module}"
+        files["_client.py"] = with_imports(
+            [f"The {title} client."], self.client_code(rendered), public_of | resource_of | auth_of
+        )
+        exported = [self.class_name, *rendered.auth]
+        init = [
+            docstring(
+                self.module_doc(f"A client for the {title} API.") + ["", f"Its models are in ``{name}.models``."], 0
+            ),
+            "",
+        ]
+        if rendered.auth:
+            init.append(f"from {name}._auth import {', '.join(sorted(rendered.auth, key=import_order))}")
+        init.append(f"from {name}._client import {self.class_name}")
+        init += ["", "__all__ = [", *[f"    {n!r}," for n in sorted(exported, key=str.lower)], "]", ""]
+        files["__init__.py"] = "\n".join(init)
+        return files
+
+    def auth_notes(self) -> list[str]:
+        notes: list[str] = []
+        for scheme_name, scheme in self.components("securitySchemes").items():
+            scheme = self.resolve(scheme)
+            kind, http = scheme.get("type"), str(scheme.get("scheme", "")).lower()
+            if kind == "http" and http == "basic":
+                notes.append(f"``{scheme_name}``: pass ``auth=(username, password)``.")
+            elif kind in ("oauth2", "openIdConnect"):
+                notes.append(f"``{scheme_name}`` ({kind}): pass an ``httpx2.Auth`` that fetches and sends tokens.")
+            elif kind == "apiKey" and scheme.get("in") == "cookie":
+                notes.append(f"``{scheme_name}``: send the ``{scheme['name']}`` cookie with ``cookies=``.")
+        return notes
+
+    def base_url(self) -> str | None:
+        servers = cast(list[dict[str, Any]], self.spec.get("servers", []))
+        if not servers:
+            return None
+        url = cast(str, servers[0].get("url", ""))
+        for name, variable in cast(dict[str, Any], servers[0].get("variables", {})).items():
+            url = url.replace(f"{{{name}}}", str(variable.get("default", "")))
+        return url if re.match(r"https?://", url) else None
+
+
+def common_prefix(paths: list[str]) -> str:
+    """Return the path segments all ``paths`` share, up to a placeholder."""
+    split = [path.strip("/").split("/") for path in paths]
+    shared: list[str] = []
+    for segments in zip(*split, strict=False):
+        if len(set(segments)) != 1 or "{" in segments[0] or ":" in segments[0]:
+            break
+        shared.append(segments[0])
+    # With one path, keep its last segment out of the prefix, so the endpoint
+    # names something (`/store` + `/inventory`, not `/store/inventory` + "").
+    if len(set(paths)) == 1 and shared and len(shared) == len(split[0]):
+        shared.pop()
+    return "/" + "/".join(shared) if shared else ""

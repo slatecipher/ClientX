@@ -1,0 +1,93 @@
+"""Python names and docstrings for what a spec calls things."""
+
+import keyword
+import re
+import textwrap
+
+from pydantic import BaseModel
+
+MODEL_NAMES = frozenset(dir(BaseModel))
+
+
+def words(name: str) -> list[str]:
+    """Split camelCase, PascalCase, snake_case, kebab-case or prose."""
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", name)
+    return [word.lower() for word in re.split(r"[^A-Za-z0-9]+", name) if word]
+
+
+def snake(name: str) -> str:
+    """Return a lowercase identifier, with ``_`` after a keyword."""
+    result = "_".join(words(name)) or "value"
+    if result[0].isdigit():
+        result = f"n{result}"
+    return f"{result}_" if keyword.iskeyword(result) else result
+
+
+def pascal(name: str) -> str:
+    result = "".join(word.capitalize() for word in words(name)) or "Value"
+    return f"N{result}" if result[0].isdigit() else result
+
+
+def unique(name: str, taken: set[str]) -> str:
+    """Return ``name``, numbered if it's taken, and mark it taken."""
+    candidate, number = name, 2
+    while candidate in taken:
+        candidate, number = f"{name}{number}", number + 1
+    taken.add(candidate)
+    return candidate
+
+
+def field_name(name: str) -> str:
+    """Return a name a pydantic model can hold for the wire name ``name``."""
+    result = snake(name)
+    # A field named after an imported module would hide it from the
+    # annotations after it in the class.
+    shadows = result in MODEL_NAMES or result in ("datetime", "uuid") or result.startswith("model_")
+    return f"{result}_" if shadows else result
+
+
+def docstring(lines: list[str], indent: int) -> str:
+    """Return a docstring literal wrapped at 80 columns."""
+    pad = " " * indent
+    out: list[str] = []
+    for line in lines:
+        if not line:
+            out.append("")
+            continue
+        first = pad + " " * (len(line) - len(line.lstrip()))
+        # An ``Args:`` entry continues 4 spaces further in.
+        rest = first + "    " if re.match(r"\s+\w+: ", line) else first
+        out.extend(
+            textwrap.wrap(
+                line.strip(),
+                80,
+                initial_indent=first,
+                subsequent_indent=rest,
+                break_on_hyphens=False,
+                break_long_words=False,
+            )
+            or [""]
+        )
+    text = "\n".join(out).strip().replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    closing = f"\n{pad}" if len(out) > 1 else ""
+    if text.endswith('"'):
+        text += " "
+    return f'{pad}"""{text}{closing}"""'
+
+
+def summary_line(text: str) -> str:
+    """Return the first sentence of ``text``, ending with a period."""
+    first = text.strip().split("\n\n")[0].replace("\n", " ").strip()
+    first = re.split(r"(?<=[.!?])\s", first)[0].strip()
+    return first if first.endswith((".", "!", "?")) else f"{first}."
+
+
+def paragraphs(text: str) -> list[str]:
+    """Return ``text`` as docstring lines: paragraphs, and list items apart."""
+    lines: list[str] = []
+    for block in re.split(r"\n\s*\n", text.strip()):
+        items = re.split(r"\n(?=\s*(?:[-*+]|\d+\.)\s)", block)
+        lines.extend(" ".join(item.split()) for item in items)
+        lines.append("")
+    return lines[:-1]

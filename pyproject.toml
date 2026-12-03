@@ -32,6 +32,11 @@ dependencies = [
 [project.optional-dependencies]
 # `clientx.fastmcp`: serve a client's tools with FastMCP.
 fastmcp = ["fastmcp>=4.2.0,<5"]
+# `clientx generate`: write a client from an OpenAPI spec.
+generate = ["click>=8.1.0", "pyyaml>=6.0.1"]
+
+[project.scripts]
+clientx = "clientx._generate:main"
 
 [project.urls]
 Repository = "https://github.com/slatecipher/ClientX"
@@ -45,11 +50,13 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "click>=8.1.0",
     "fastmcp>=4.2.0",
     "mypy>=2.4.1",
     "pyright>=1.1.411",
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",
+    "pyyaml>=6.0.1",
     "ruff>=0.14.10",
 ]
 
