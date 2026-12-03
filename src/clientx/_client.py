@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 from collections.abc import Mapping, Sequence
 from copy import copy
 from typing import Any, ClassVar, Self, Unpack, cast
@@ -292,6 +293,84 @@ class AsyncResource(_BaseResource):
         """Check the class and apply its prefix and tags, like ``Resource``."""
         super().__init_subclass__(**kwargs)
         set_up_resource(cls, base=AsyncResource, prefix=prefix, tags=tags)
+
+
+# --- Lazy mounts --------------------------------------------------------------
+def lazy_resource(path: str) -> Any:
+    """Mount a resource that's imported the first time it's used.
+
+    ``path`` names the resource class as ``"package.module:ClassName"``. A
+    client with many resources then imports only those a program touches::
+
+        if TYPE_CHECKING:
+            from shop._resources.users import Users
+
+        class Shop(ClientX):
+            users: "Users" = lazy_resource("shop._resources.users:Users")
+
+    The annotation gives type checkers the resource's type. Once imported, the
+    resource is mounted as ``users = Users()`` would be, so the checks a mount
+    runs when the class is defined (the resource's kind matches its owner's)
+    run on first use instead: a wrong ``path`` or kind raises
+    ``DefinitionError`` then.
+
+    Raises:
+        DefinitionError: If ``path`` isn't ``"module:ClassName"``.
+    """
+    module, _, name = path.partition(":")
+    if not module or not name.isidentifier():
+        msg = f"lazy_resource needs a path like 'package.module:ClassName', not {path!r}."
+        raise DefinitionError(msg)
+    return _LazyResource(module, name)
+
+
+class _LazyResource:
+    """The descriptor ``lazy_resource`` mounts in place of a resource."""
+
+    # Counts as a mounted resource, as resource classes do, so a mount's name
+    # is checked and ``list_tools`` walks it, which imports it.
+    __clientx_prefix__: ClassVar[str] = ""
+
+    def __init__(self, module: str, name: str) -> None:
+        self.module = module
+        self.name = name
+        self.owner: type[Any] | None = None
+        self.attribute = ""
+
+    def __set_name__(self, owner: type[Any], name: str) -> None:
+        self.owner, self.attribute = owner, name
+
+    def __get__(self, instance: ClientX | AsyncClientX | _BaseResource | None, owner: type[Any] | None = None) -> Any:
+        return self.load().__get__(instance, owner)
+
+    def load(self) -> _BaseResource:
+        """Import the resource, mount it on the owner class, and return it.
+
+        The resource replaces this descriptor on the class, so later accesses
+        go straight to it.
+        """
+        path = f"{self.module}:{self.name}"
+        try:
+            cls = getattr(importlib.import_module(self.module), self.name)
+        except (ImportError, AttributeError) as error:
+            msg = f"lazy_resource({path!r}) on '{self.qualname}' can't be imported: {error}"
+            raise DefinitionError(msg) from error
+        if not (isinstance(cls, type) and issubclass(cls, _BaseResource)):
+            msg = f"lazy_resource({path!r}) on '{self.qualname}' isn't a Resource or AsyncResource subclass."
+            raise DefinitionError(msg)
+        resource = cls()
+        if self.owner is not None:
+            resource.__set_name__(self.owner, self.attribute)
+            setattr(self.owner, self.attribute, resource)
+        return resource
+
+    @property
+    def qualname(self) -> str:
+        owner = self.owner.__qualname__ if self.owner is not None else "?"
+        return f"{owner}.{self.attribute}"
+
+    def __repr__(self) -> str:
+        return f"lazy_resource({self.module + ':' + self.name!r})"
 
 
 # --- Finding a call's client --------------------------------------------------

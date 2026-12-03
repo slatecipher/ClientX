@@ -747,6 +747,55 @@ class Generator:
         code = "\n\n\n".join(blocks)
         return f"{code}\n\n\n" + "\n".join(rebuild) if rebuild else code
 
+    def lazy_models_module(self, name: str, model_modules: dict[str, set[str]], base_names: list[str]) -> str:
+        """Return ``models/__init__.py``, which imports each model when used.
+
+        A program then loads only the models it uses: resources import theirs
+        from the private modules, and ``from <package>.models import Pet``
+        imports ``Pet``'s module through ``__getattr__`` (PEP 562). Type
+        checkers read the imports under ``TYPE_CHECKING``.
+        """
+        title = self.spec.get("info", {}).get("title", "API")
+        modules = {"base": set(base_names), **model_modules}
+        module_of = {n: f"{name}.models._{m}" for m, names in modules.items() for n in names}
+        lines = [
+            docstring([f"The pydantic models of the {api_name(title)}'s bodies."], 0),
+            "",
+            "import importlib",
+            "from typing import TYPE_CHECKING, Any",
+            "",
+            "if TYPE_CHECKING:",
+            *[
+                f"    from {name}.models._{m} import {', '.join(sorted(names, key=import_order))}"
+                for m, names in sorted(modules.items())
+            ],
+            "",
+            "# The module each name is imported from, the first time it's used.",
+            "_MODULE_OF = {",
+            *[f"    {n!r}: {module_of[n]!r}," for n in sorted(module_of, key=str.lower)],
+            "}",
+            "",
+            "__all__ = [",
+            *[f"    {n!r}," for n in sorted(module_of, key=str.lower)],
+            "]",
+            "",
+            "",
+            "def __getattr__(name: str) -> Any:",
+            "    module = _MODULE_OF.get(name)",
+            "    if module is None:",
+            '        msg = f"module {__name__!r} has no attribute {name!r}"',
+            "        raise AttributeError(msg)",
+            "    value = getattr(importlib.import_module(module), name)",
+            "    globals()[name] = value",
+            "    return value",
+            "",
+            "",
+            "def __dir__() -> list[str]:",
+            "    return sorted({*globals(), *__all__})",
+            "",
+        ]
+        return "\n".join(lines)
+
     def split_common(self, names: set[str]) -> list[set[str]]:
         """Split the shared definitions into modules that import earlier ones.
 
@@ -778,7 +827,12 @@ class Generator:
             )
         return "\n\n\n".join(parts)
 
-    def client_code(self, rendered: "Rendered") -> str:
+    def client_code(self, rendered: "Rendered", package: str | None = None) -> str:
+        """Return the client class, mounting each resource lazily in a package.
+
+        In a package, a resource's module is imported the first time it's
+        used, so a program loads only the resources, and models, it touches.
+        """
         info = self.spec.get("info", {})
         client_doc = [f"{info.get('title', 'API')} {info.get('version', '')}".strip() + "."]
         if auth_notes := self.auth_notes():
@@ -786,11 +840,24 @@ class Generator:
         base_url = self.base_url()
         client_options = f", base_url={base_url!r}" if base_url else ""
         lines = [f"class {self.class_name}(ClientX{client_options}):", docstring(client_doc, 4)]
-        if rendered.resources:
+        if rendered.resources and package:
+            lines += [""]
+            for block in rendered.resources:
+                path = f"{package}._resources.{block.module}:{block.class_name}"
+                lines.append(f'    {block.attribute}: "{block.class_name}" = lazy_resource({path!r})')
+        elif rendered.resources:
             lines += ["", *[f"    {block.attribute} = {block.class_name}()" for block in rendered.resources]]
         if rendered.client_methods:
             lines += ["", "\n\n".join(rendered.client_methods)]
         return TOKEN.sub(r"\1", "\n".join(lines))
+
+    def lazy_client_code(self, rendered: "Rendered", package: str) -> str:
+        """Return ``_client.py``: type-checking imports, then the client."""
+        imports = [
+            f"    from {package}._resources.{block.module} import {block.class_name}" for block in rendered.resources
+        ]
+        type_checking = "if TYPE_CHECKING:\n" + "\n".join(imports) + "\n\n\n" if imports else ""
+        return type_checking + self.client_code(rendered, package)
 
     def module_doc(self, first_line: str) -> list[str]:
         info = self.spec.get("info", {})
@@ -860,15 +927,7 @@ class Generator:
                 else f"Models for the ``{tag_of_module[module]}`` endpoints."
             )
             files[f"models/_{module}.py"] = with_imports([doc], self.model_code(names), private_of)
-        exports = sorted(private_of, key=str.lower)
-        lines = [f"from {name}.models._base import {', '.join(sorted(base_names, key=import_order))}"]
-        for module, names in sorted(model_modules.items()):
-            lines.append(f"from {name}.models._{module} import {', '.join(sorted(names, key=import_order))}")
-        lines += ["", "__all__ = [", *[f"    {export!r}," for export in exports], "]"]
-        files["models/__init__.py"] = "\n".join(
-            [docstring([f"The pydantic models of the {title} API's bodies."], 0), "", *lines, ""]
-        )
-        public_of = {n: f"{name}.models" for n in private_of}
+        files["models/__init__.py"] = self.lazy_models_module(name, model_modules, base_names)
         auth_of: dict[str, str] = {}
         if rendered.auth:
             files["_auth.py"] = with_imports(
@@ -876,19 +935,18 @@ class Generator:
             )
             auth_of = {class_name: f"{name}._auth" for class_name in rendered.auth}
         files["_resources/__init__.py"] = docstring(["The resources the client mounts, one module per tag."], 0) + "\n"
-        resource_of: dict[str, str] = {}
         for block in rendered.resources:
             doc = block.summary or f"The ``{block.tag}`` endpoints."
             code = TOKEN.sub(r"\1", block.text)
-            files[f"_resources/{block.module}.py"] = with_imports([doc], code, public_of)
-            resource_of[block.class_name] = f"{name}._resources.{block.module}"
+            files[f"_resources/{block.module}.py"] = with_imports([doc], code, private_of)
         files["_client.py"] = with_imports(
-            [f"The {title} client."], self.client_code(rendered), public_of | resource_of | auth_of
+            [f"The {title} client."], self.lazy_client_code(rendered, name), private_of | auth_of
         )
         exported = [self.class_name, *rendered.auth]
         init = [
             docstring(
-                self.module_doc(f"A client for the {title} API.") + ["", f"Its models are in ``{name}.models``."], 0
+                self.module_doc(f"A client for the {api_name(title)}.") + ["", f"Its models are in ``{name}.models``."],
+                0,
             ),
             "",
         ]
@@ -920,6 +978,11 @@ class Generator:
         for name, variable in cast(dict[str, Any], servers[0].get("variables", {})).items():
             url = url.replace(f"{{{name}}}", str(variable.get("default", "")))
         return url if re.match(r"https?://", url) else None
+
+
+def api_name(title: str) -> str:
+    """Return ``title`` as the API's name: ``Petstore API``, ``GitHub API``."""
+    return title if title.lower().endswith(" api") else f"{title} API"
 
 
 def common_prefix(paths: list[str]) -> str:

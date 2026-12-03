@@ -14,6 +14,7 @@ COMMON_MODULE_SIZE = 400
 NAME_SOURCES = {
     "Generator": "collections.abc",
     "StrEnum": "enum",
+    "TYPE_CHECKING": "typing",
     "Annotated": "typing",
     "Any": "typing",
     "Literal": "typing",
@@ -21,10 +22,12 @@ NAME_SOURCES = {
         ("Body", "ClientX", "File", "Form", "Header", "Json", "Query", "Resource", "Response", "Send", "method"),
         "clientx",
     ),
+    "lazy_resource": "clientx._client",
     **dict.fromkeys(("BaseModel", "ConfigDict", "Field"), "pydantic"),
 }
 STDLIB_MODULES = ("collections.abc", "enum", "typing")
-THIRD_PARTY_MODULES = ("clientx", "pydantic")
+# ``lazy_resource`` isn't public yet: the issue on lazy mounts settles its name.
+THIRD_PARTY_MODULES = ("clientx", "clientx._client", "pydantic")
 
 
 @dataclass
