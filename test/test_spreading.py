@@ -9,10 +9,10 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field, computed_field, field_serializer, model_serializer
+from pydantic import BaseModel, Field, SkipValidation, computed_field, field_serializer, model_serializer
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from clientx import ClientX, DefinitionError, File, Form, Header, Json, Query, Send, method
+from clientx import ArgumentError, ClientX, DefinitionError, File, Form, Header, Json, Query, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -124,7 +124,9 @@ def test_a_models_fields_become_headers(mock_transport: MockTransport) -> None:
 def test_a_models_fields_become_form_fields(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.post("/signup")
-        def signup(self, form: Annotated[Signup, Form()], avatar: Annotated[Any, File()] = None) -> None: ...
+        def signup(
+            self, form: Annotated[Signup, Form()], avatar: Annotated[Any, File(), SkipValidation] = None
+        ) -> None: ...
 
     sent: list[httpx2.Request] = []
     api = API(BASE_URL, transport=mock_transport(sent))
@@ -168,6 +170,15 @@ class WithList(BaseModel):
     tags: list[str]
 
 
+class Opaque:
+    pass
+
+
+@pydantic_dataclass(config={"arbitrary_types_allowed": True})
+class WithOpaque:
+    thing: Opaque
+
+
 @pytest.mark.parametrize(
     ("annotation", "message"),
     [
@@ -181,6 +192,16 @@ class WithList(BaseModel):
             Annotated[WithList, Header()],
             "so each field of WithList goes to the headers, which take a plain value. Field 'tags' isn't one",
             id="header field that's a list",
+        ),
+        pytest.param(
+            Annotated[dict[str, list[int]], Header()],
+            "so each item of the mapping goes to the headers, which take a plain value. Its value type isn't one",
+            id="mapping of lists in headers",
+        ),
+        pytest.param(
+            Annotated[WithOpaque, Query()],
+            "Field 'thing' of parameter 'p' has a type ClientX can't tell the dumped form of",
+            id="field of your own class",
         ),
     ],
 )
@@ -242,30 +263,14 @@ def test_a_parameter_and_a_spread_field_with_one_key_fail() -> None:
             def find(self, status: Annotated[str, Query()], search: Annotated[Search, Query()]) -> None: ...
 
 
-@pytest.mark.parametrize(
-    ("send", "query"),
-    [
-        pytest.param(Send(), "status=closed&limit=10", id="every field"),
-        pytest.param(Send(exclude_unset=True), "status=closed", id="exclude_unset"),
-    ],
-)
-def test_send_dump_options_on_a_spread_model(send: Send, query: str, mock_transport: MockTransport) -> None:
+def test_a_spread_model_sends_every_field_defaults_included(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.get("/items")
-        def find(self, search: Annotated[Search, Query(), send]) -> None: ...
+        def find(self, search: Annotated[Search, Query()]) -> None: ...
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).find(Search(status="closed"))
-    assert only_request(sent).url.query.decode() == query
-
-
-def test_exclude_none_doesnt_apply_to_a_spread_model() -> None:
-    message = "has Send(exclude_none=...), which applies only to a Form() or Json() parameter, but it's marked Query()"
-    with pytest.raises(DefinitionError, match=re.escape(message)):
-
-        class API(ClientX):
-            @method.get("/items")
-            def find(self, search: Annotated[Search, Query(), Send(exclude_none=True)]) -> None: ...
+    assert only_request(sent).url.query.decode() == "status=closed&limit=10"
 
 
 # What a model dumps
@@ -311,6 +316,25 @@ def test_a_spread_model_sends_what_it_dumps(
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).find(value)
     assert only_request(sent).url.query.decode() == query
+
+
+class Tags(BaseModel):
+    names: list[str] = ["a"]
+
+    @model_serializer
+    def _as_list(self) -> list[str]:
+        return self.names
+
+
+def test_a_spread_model_that_doesnt_dump_to_a_mapping_raises_before_sending(mock_transport: MockTransport) -> None:
+    class API(ClientX):
+        @method.get("/items")
+        def find(self, tags: Annotated[Tags, Query()]) -> None: ...
+
+    sent: list[httpx2.Request] = []
+    with pytest.raises(ArgumentError, match=re.escape("Can't spread 'tags': it dumps to list, not a mapping")):
+        API(BASE_URL, transport=mock_transport(sent)).find(Tags())
+    assert sent == []
 
 
 def test_a_list_in_a_spread_header_is_one_value(mock_transport: MockTransport) -> None:

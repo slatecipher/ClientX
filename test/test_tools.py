@@ -3,18 +3,23 @@
 import json
 import re
 from collections.abc import Callable, Iterator
+from enum import Enum
 from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SkipValidation
 
-from clientx import AsyncClientX, ClientX, DefinitionError, File, Header, Json, Query, Resource, Response, Send, method
+from clientx import AsyncClientX, ClientX, DefinitionError, File, Header, Json, Query, Resource, Response, method
 from clientx.tools import Tool, ToolError, ToolOptions, list_tools, tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
 BASE_URL = "https://api.example.com"
+
+
+class Color(Enum):
+    RED = "red"
 
 
 class NewUser(BaseModel):
@@ -82,7 +87,7 @@ def test_an_endpoint_a_model_cant_use_isnt_a_tool() -> None:
         def backup(self) -> bytes: ...
 
         @method.post("/upload")
-        def upload(self, file: Annotated[BinaryIO, File()]) -> None: ...
+        def upload(self, file: Annotated[BinaryIO, File(), SkipValidation]) -> None: ...
 
         @method.get("/users")
         def users(self) -> list[User]: ...
@@ -390,6 +395,10 @@ def no_self() -> None:
     """Do something."""
 
 
+def json_named(self: ClientX, json: str) -> None:
+    """Do something."""
+
+
 def variadic(self: ClientX, *user_ids: int) -> None:
     """Do something."""
 
@@ -411,6 +420,9 @@ def _private(self: ClientX) -> None:
         pytest.param(tool(), binary, "Tool 'binary' can't return bytes", id="bytes"),
         pytest.param(tool(), no_self, "Tool 'no_self' needs a positional first parameter", id="no self"),
         pytest.param(tool(), variadic, "Tool 'variadic' can't take `*user_ids`", id="*args"),
+        pytest.param(
+            tool(), json_named, "Parameter 'json' has the name of a pydantic BaseModel attribute", id="BaseModel name"
+        ),
         pytest.param(
             tool(read_only=True, destructive=True),
             documented,
@@ -435,6 +447,22 @@ def test_a_tool_method_is_its_classs_kind() -> None:
                 """Fetch something."""
 
 
+def test_a_tool_method_gets_its_arguments_as_annotated() -> None:
+    received: list[Any] = []
+
+    class API(ClientX):
+        @tool()
+        def paint(self, color: Color) -> None:
+            """Paint something."""
+            received.append(color)
+
+    tool_ = {t.name: t for t in list_tools(API(BASE_URL))}["paint"]
+    tool_.call({"color": "red"})
+    assert received == [Color.RED]
+    with pytest.raises(ToolError, match=re.escape("shade: Extra inputs are not permitted")):
+        tool_.call({"color": "red", "shade": 1})
+
+
 def test_a_tool_method_with_no_json_form_raises_when_listed() -> None:
     class API(ClientX):
         @tool()
@@ -454,15 +482,15 @@ def test_a_call_validates_leniently_and_passes_only_the_given_arguments(mock_tra
             /,
             name: Annotated[str | None, Json()] = None,
             nickname: Annotated[str | None, Json()] = None,
-            page: Annotated[int, Query(), Send(exclude_unset=True)] = 1,
+            page: Annotated[int, Query()] = 1,
         ) -> User: ...
 
     sent: list[httpx2.Request] = []
     api = API(BASE_URL, transport=mock_transport(sent, json={"id": 7, "name": "Ada"}))
     assert tools_of(api)["update"].call({"user_id": "7", "name": "Ada"}) == {"id": 7, "name": "Ada"}
-    # The positional-only user_id is passed, but nickname isn't sent as null,
-    # nor page as 1.
-    assert str(sent[0].url) == "https://api.example.com/users/7"
+    # The positional-only user_id is passed, and nickname isn't sent as null.
+    # page wasn't given, so its default is sent.
+    assert str(sent[0].url) == "https://api.example.com/users/7?page=1"
     assert json.loads(sent[0].content) == {"name": "Ada"}
 
 
@@ -478,7 +506,7 @@ def test_arguments_that_dont_fit_raise_before_sending(mock_transport: MockTransp
     assert str(caught.value) == (
         "The arguments don't fit search: name: is required; "
         "limit: Input should be less than or equal to 100 (got 500); "
-        "userId: Unexpected keyword argument (got 1). Nothing was sent."
+        "userId: Extra inputs are not permitted (got 1). Nothing was sent."
     )
     assert caught.value.tool == "search"
     assert sent == []

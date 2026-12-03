@@ -26,7 +26,6 @@ import httpx2
 import pytest
 
 from clientx import Send
-from clientx._planner import _SPECS  # pyright: ignore[reportPrivateUsage]
 
 ROOT = Path(__file__).parent.parent
 SAMPLES = sorted((ROOT / "docs_src").rglob("*.py"))
@@ -69,17 +68,17 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         runpy.run_path(str(sample), run_name="docs_sample")
 
 
+# The helper each Send option applies to; it's ignored on any other.
+SEND_OPTION_HELPERS = {"embed": {"Json()"}, "json_part": {"Form()"}}
+
+
 def test_the_send_table_lists_the_helpers_each_option_works_with() -> None:
-    # Each spec's send_options decide where an option works; the table must say
-    # the same, for every Send option.
+    # Every Send option is in the table, with the helper it applies to.
     page = (ROOT / "docs/requests.md").read_text()
     table = page[page.index("| Option | Works with | Effect |") :].split("\n\n", 1)[0]
     documented: dict[str, set[str]] = {}
     for row in table.splitlines()[2:]:
         option, works_with = row.split("|")[1:3]
         documented[option.strip().strip("`").split("=")[0]] = set(re.findall(r"`(\w+\(\))`", works_with))
-    allowed = {
-        option.name: {spec.helper for spec in _SPECS.values() if option.name in spec.send_options}
-        for option in fields(Send)
-    }
-    assert documented == allowed
+    assert {option.name for option in fields(Send)} == SEND_OPTION_HELPERS.keys()
+    assert documented == SEND_OPTION_HELPERS

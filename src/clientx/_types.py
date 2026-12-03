@@ -54,9 +54,10 @@ class Send:
     parameter's outermost ``Annotated``, next to the helper, as in
     ``Annotated[list[str], Json(), Send(embed=True)]``.
 
-    Each option applies to some parts of the request only, and one where it
-    can't apply raises ``DefinitionError`` when the class is defined, as does a
-    ``Send`` on a path parameter, nested inside the type, or on a model's field.
+    A ``Send`` on a path parameter, nested inside the type, or on a model's
+    field raises ``DefinitionError`` when the class is defined. To leave out a
+    value, use pydantic's ``exclude_if`` on the helper, as in
+    ``Json(exclude_if=lambda v: v is None)``.
 
     With several ``Send`` in one ``Annotated``, the last one wins whole, as the
     last helper does, so one on the parameter replaces one from a ``type``
@@ -69,18 +70,6 @@ class Send:
             ``{"ids": [...]}`` rather than ``[...]``. Like FastAPI's
             ``Body(embed=True)``. A parameter that's already keyed, a plain
             value or one of several ``Json()`` parameters, is sent the same.
-        exclude_unset: Leave out what the caller didn't set, so the server's
-            defaults apply: the parameter itself, when the caller didn't pass
-            it, and a model's fields that weren't set when it was made (a
-            pydantic model's only: a dataclass doesn't record them). For JSON,
-            the query string, headers and form.
-        exclude_none: Leave out the fields of a pydantic model or pydantic
-            dataclass that are ``None``. For JSON, and a form's JSON part
-            (``json_part``): the query string, headers and a plain form leave
-            out ``None`` already.
-        exclude_defaults: Leave out the fields of a pydantic model or pydantic
-            dataclass that equal their defaults. For JSON, and for a model
-            spread into the query string, headers or form.
         json_part: Send a ``Form()`` parameter's value as its own part of a
             multipart form, as JSON with the ``application/json`` content
             type, as some APIs take a JSON document next to files. The value
@@ -89,9 +78,6 @@ class Send:
     """
 
     embed: bool | None = None
-    exclude_unset: bool | None = None
-    exclude_none: bool | None = None
-    exclude_defaults: bool | None = None
     json_part: bool | None = None
 
 

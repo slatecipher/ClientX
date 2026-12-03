@@ -29,7 +29,11 @@ with UsersAPI("https://api.example.com") as api:
 
 `get_user(42)` sends `GET /users/42`, because `user_id` matches `{user_id}`, and returns the JSON response as a `User`. The two halves are independent: `User`'s fields come from the response, not from the arguments.
 
-Import the decorators' module, `from clientx import method`, and decorate each endpoint with the verb it sends: `@method.get(...)`, `@method.post(...)`, `@method.put(...)`, `@method.patch(...)`, `@method.delete(...)`, `@method.head(...)` or `@method.options(...)`, always with parentheses: `@method.get()` for an endpoint with no path, since `@method.get` alone raises `DefinitionError`. They decorate `def` methods of a `ClientX` or a `Resource`, and `async def` methods of an `AsyncClientX` or an `AsyncResource` (see [Async clients](async.md)).
+Import the decorators' module, `from clientx import method`, and decorate each endpoint with the verb it sends:
+
+- The verbs are `@method.get(...)`, `@method.post(...)`, `@method.put(...)`, `@method.patch(...)`, `@method.delete(...)`, `@method.head(...)` and `@method.options(...)`.
+- Always write the parentheses: `@method.get()` for an endpoint with no path. `@method.get` alone raises `DefinitionError`.
+- They decorate `def` methods of a `ClientX` or a `Resource`, and `async def` methods of an `AsyncClientX` or an `AsyncResource` (see [Async clients](async.md)).
 
 ## Options
 

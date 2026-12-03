@@ -65,6 +65,7 @@ Every endpoint on the client, and on the resources mounted on it, is a tool, exc
 | Returns `bytes`, such as a file download | A model can't read binary data, and it often isn't text, so it wouldn't become JSON. | Annotate text as `str`. Keep a file download for your code. |
 | Has `include_in_tools=False` | You keep it from models, such as an export that holds credentials (see [Keeping an endpoint from a model](#keeping-an-endpoint-from-a-model)). | Remove `include_in_tools=False`. |
 | Takes an argument with no JSON form, such as a binary file (`BinaryIO`) | A model sends its arguments as JSON. | Keep it for your code: a model can't send a file. |
+| Takes an argument of your own type with a serializer but no validator, such as `Annotated[Point, PlainSerializer(str, return_type=str)]` | Pydantic can say what it sends, but not what a model should send in. | Add a validator that says what it takes: `PlainValidator(parse_point, json_schema_input_type=str)`. |
 | Has a private name, which starts with `_`, such as `_delete`, or is on a resource mounted under one | It's private in Python, so it's private from a model too: a method of yours can check something before calling it, and a model can't go around the check (see [Guarding an endpoint](#guarding-an-endpoint)). | Name it without the leading `_`. |
 
 An endpoint's second name in its class is the same endpoint, so it's listed once. A second name that isn't private is listed even when the first one is.
@@ -178,8 +179,8 @@ def list_orders(
 
 - Arguments are named as in the method, not by a helper's `alias=`, which is the name sent to the API.
 - A model's fields are named as in Python too, in the arguments and in the result, and both schemas list them that way. ClientX still sends and reads the API's names: with `pet_id: int = Field(alias="petId")`, the model sees `pet_id` and the API `petId`.
-- They're validated as Pydantic validates a call, leniently: `"7"` fits an `int`.
-- Only the arguments the model gave are passed, so the rest keep their defaults, as in a Python call: a `Send(exclude_unset=True)` parameter the model left out isn't sent, and a JSON field left at `None` isn't sent as `null`.
+- They're validated leniently, as every call is: `"7"` fits an `int` (see [Validating arguments](requests.md#validating-arguments)). An endpoint's tool validates them with the endpoint's own request model, so a helper's `strict=True` applies, and an argument the endpoint doesn't have is rejected.
+- Only the arguments the model gave are passed, so the rest keep their defaults, as in a Python call: a JSON field left at `None` isn't sent as `null`.
 
 On an `AsyncClientX`, call tools with `await tool.acall(arguments)`. `call()` on an async tool, or `acall()` on a sync one, raises `TypeError`.
 
@@ -456,7 +457,9 @@ print([each.name for each in list_tools(api)])  # ['order', 'product', 'order_pr
 
 `list_tools` lists `order_products` with the endpoints, and a model calls it the same way. As for an endpoint, it's named by its attribute path, described by its docstring, and its schemas come from its signature. With one call, the model gets each product in the order, instead of calling `order`, then `product` once per product.
 
-- **It needs a docstring:** that's the tool's description, and there's no method and path to fall back on. It needs a return annotation too, which can't be `bytes`, and each argument and the result need a JSON form: a tool method without one raises `DefinitionError` when you list the tools, rather than being left out, since you made it a tool on purpose.
+- **It needs a docstring:** that's the tool's description, and there's no method and path to fall back on. It needs a return annotation too, which can't be `bytes`.
+- **Its parameters follow an endpoint's naming rule,** as its arguments are validated with a pydantic model of them: none can be named `model_config`, start with `_`, or have the name of a `BaseModel` attribute, such as `json`, or `@tool` raises `DefinitionError`.
+- **Each argument and the result need a JSON form:** a tool method without one raises `DefinitionError` when you list the tools, rather than being left out, since you made it a tool on purpose.
 - **Its hints are `False` unless you set them,** as there's no HTTP method to take them from: `@tool(read_only=True)` is read-only, but neither destructive nor idempotent. They mean what they do for an endpoint (see [Hints](#hints)). Tag it with `@tool(tags=[...])`: a resource's tags go in front, as for an endpoint.
 - **It's the kind of its class,** as an endpoint is: `def` on a `ClientX` or `Resource`, and `async def` on an `AsyncClientX` or `AsyncResource`.
 - **A request it sends that fails raises `ToolError`,** as for an endpoint (see [Errors](#errors)). The message names only the HTTP method, as in `to a GET request`, since the tool's requests aren't one endpoint's. Other exceptions pass through.

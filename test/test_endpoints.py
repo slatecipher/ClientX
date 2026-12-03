@@ -8,8 +8,9 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
+from pydantic import Secret, SecretStr
 
-from clientx import AsyncClientX, ClientX, DefinitionError, Query, Timeout, method
+from clientx import AsyncClientX, ClientX, DefinitionError, Header, Json, Query, Timeout, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -143,3 +144,33 @@ def test_an_annotation_that_names_an_undefined_type_names_the_endpoint() -> None
         class API(ClientX):
             @method.get("/items")
             def items(self, filters: Annotated["Filters", Query()]) -> None: ...  # noqa: F821  # pyright: ignore[reportUndefinedVariable]
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        pytest.param(Annotated[SecretStr | None, Header()], id="SecretStr in a header"),
+        pytest.param(Annotated[list[Secret[int]], Json()], id="Secret inside JSON"),
+    ],
+)
+def test_a_pydantic_secret_parameter_fails(annotation: Any) -> None:
+    def call(self: ClientX, key: Any = None) -> None: ...
+
+    call.__annotations__["key"] = annotation
+    with pytest.raises(DefinitionError, match=r"Parameter 'key' is a pydantic secret.*auth="):
+        type("API", (ClientX,), {"call": method.post("/items")(call)})
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        pytest.param("_page", "pydantic leaves names starting with _, and model_config, out", id="leading _"),
+        pytest.param("model_config", "pydantic leaves names starting with _, and model_config, out", id="model_config"),
+        pytest.param("json", "has the name of a pydantic BaseModel attribute", id="BaseModel attribute"),
+    ],
+)
+def test_a_parameter_name_the_request_model_cant_hold_fails(name: str, message: str) -> None:
+    namespace: dict[str, object] = {"Annotated": Annotated, "Query": Query}
+    exec(f"def call(self, {name}: Annotated[int, Query()] = 1) -> None: ...", namespace)  # noqa: S102 - the name is the case
+    with pytest.raises(DefinitionError, match=rf"Endpoint '.*call': Parameter '{name}' .*{re.escape(message)}"):
+        type("API", (ClientX,), {"call": method.get("/items")(namespace["call"])})  # pyright: ignore[reportCallIssue, reportArgumentType]

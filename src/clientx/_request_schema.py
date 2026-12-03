@@ -1,0 +1,180 @@
+"""Read what a request model's fields dump to, and the keys they're sent under.
+
+The rules (``_request_rules``) and routes (``_request_routes``) both read these
+when the class is defined:
+
+- ``request_schema`` is the model's serialization schema, so a field is
+  judged by what its value dumps to, a serializer's ``return_type`` included.
+  A type pydantic can't describe is marked rather than failing the schema
+  (``has_unknown_schema``). ``resolve_refs`` replaces a ``$ref`` with its
+  definition, and ``is_plain_schema`` tells a plain value: a string, number,
+  integer or boolean.
+- A model, dataclass or mapping marked ``Query()``, ``Header()`` or ``Form()``
+  is spread, a key per field (``is_spread``, ``spread_keys``). A value's key is
+  its alias, or else its name, a header's ``_`` sent as ``-`` (``sent_key``).
+"""
+
+from collections.abc import Mapping
+from typing import Any, cast
+
+from pydantic import BaseModel
+from pydantic.fields import FieldInfo
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue, JsonSchemaWarningKind
+from pydantic_core import core_schema
+
+from clientx._annotations import class_of, fields_of, has_fields, has_model_serializer, union_arms
+from clientx._types import HttpxArgument, Send
+
+# The key _MarkUnknown puts in the schema of a type pydantic can't describe.
+_UNKNOWN = "x-clientx-unknown"
+
+# The JSON schema types a plain value dumps to.
+_PLAIN_SCHEMA_TYPES = frozenset({"string", "number", "integer", "boolean"})
+
+# The arguments that spread a model, dataclass or mapping, a key per field.
+_SPREAD_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
+
+
+# --- What a type dumps to -----------------------------------------------------
+def request_schema(model: type[BaseModel]) -> JsonSchemaValue:
+    """Return what each of the request model's fields dumps to.
+
+    It's the model's serialization schema, keyed by field name, not alias. A
+    field pydantic can't describe is marked rather than failing the schema.
+    """
+    return model.model_json_schema(by_alias=False, mode="serialization", schema_generator=_MarkUnknown)
+
+
+class _MarkUnknown(GenerateJsonSchema):
+    """Mark a type pydantic can't describe, rather than failing the schema.
+
+    An arbitrary class with no serializer, or a serializer without a
+    ``return_type``, has no JSON schema. Pydantic would fail the whole model's
+    schema for one such field; this marks that field and carries on. A default
+    that can't be serialized is left out of the schema without a warning: the
+    rules don't read defaults.
+    """
+
+    ignored_warning_kinds: set[JsonSchemaWarningKind] = {"skipped-choice", "non-serializable-default"}  # noqa: RUF012
+
+    def handle_invalid_for_json_schema(
+        self,
+        schema: core_schema.CoreSchema
+        | core_schema.ModelField
+        | core_schema.DataclassField
+        | core_schema.TypedDictField
+        | core_schema.ComputedField,
+        error_info: str,
+    ) -> JsonSchemaValue:
+        return {_UNKNOWN: True}
+
+
+def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
+    """Return a schema with its ``$ref`` replaced by the definition.
+
+    Pydantic puts an Enum or a model under ``$defs`` and refers to it. A union's
+    arms and an array's items are resolved too, which is all the rules read. A
+    definition is returned as it is, without resolving inside it, so a model
+    that refers to itself can't loop.
+    """
+    if "$ref" in schema:
+        return defs[schema["$ref"].removeprefix("#/$defs/")]
+    resolved = dict(schema)
+    if "anyOf" in schema:
+        resolved["anyOf"] = [resolve_refs(arm, defs) for arm in schema["anyOf"]]
+    if "items" in schema:
+        resolved["items"] = resolve_refs(schema["items"], defs)
+    if "prefixItems" in schema:
+        resolved["prefixItems"] = [resolve_refs(item, defs) for item in schema["prefixItems"]]
+    return resolved
+
+
+def has_unknown_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether a schema, or a union arm or item in it, is unknown."""
+    if _UNKNOWN in schema:
+        return True
+    parts = [*schema.get("anyOf", ()), *schema.get("prefixItems", ())]
+    if "items" in schema:
+        parts.append(schema["items"])
+    return any(has_unknown_schema(part) for part in parts)
+
+
+def is_plain_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether a value with this schema dumps to one plain value.
+
+    That's a string, number, integer or boolean, an ``enum`` or ``const`` of
+    those, a union of them, or no constraint at all, as for ``Any``. A union's
+    ``null`` arm is skipped: ``None`` is left out of the request, and a path
+    parameter can't be ``None``.
+    """
+    if "anyOf" in schema:
+        return all(is_plain_schema(arm) for arm in schema["anyOf"] if arm.get("type") != "null")
+    if "type" in schema:
+        return schema["type"] in _PLAIN_SCHEMA_TYPES
+    if "enum" in schema or "const" in schema:
+        values = schema.get("enum", [schema.get("const")])
+        return all(isinstance(value, str | int | float | bool) for value in values)
+    # A model resolves to an object schema, caught above; anything else left is
+    # unconstrained, as Any is.
+    return True
+
+
+def is_plain_or_list_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether each arm dumps to a plain value or a list of them.
+
+    A union's ``null`` arm is skipped, as ``None`` is left out.
+    """
+    arms = [arm for arm in schema.get("anyOf", [schema]) if arm.get("type") != "null"]
+    return all(is_plain_schema(arm) or _is_plain_list_schema(arm) for arm in arms)
+
+
+def _is_plain_list_schema(schema: JsonSchemaValue) -> bool:
+    """Return whether the schema is an array of plain values.
+
+    A list, set or ``tuple[str, ...]`` has ``items``; a fixed-length tuple has
+    ``prefixItems``.
+    """
+    if schema.get("type") != "array":
+        return False
+    items = [*schema.get("prefixItems", ())]
+    if "items" in schema:
+        items.append(schema["items"])
+    return all(is_plain_schema(item) for item in items)
+
+
+# --- Keys ---------------------------------------------------------------------
+def spread_keys(field_info: FieldInfo, argument: HttpxArgument) -> tuple[tuple[str, str], ...] | None:
+    """Return each field of a spread parameter's type, with its key.
+
+    The pairs are ``(attribute, key)``, computed fields included. A mapping, or
+    a model with its own model serializer, has its keys only at the call:
+    ``None``, and what it dumps is sent under its own keys.
+    """
+    cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
+    if issubclass(cls, Mapping) or has_model_serializer(cls):
+        return None
+    return tuple((attribute, sent_key(attribute, alias, argument)) for attribute, (_, alias) in fields_of(cls).items())
+
+
+def is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
+    """Return whether a parameter is spread, a key per field of its type.
+
+    That's a lone model, dataclass or mapping marked ``Query()``, ``Header()``
+    or ``Form()``, unless it's a form's JSON part. The last ``Send`` wins.
+    """
+    send = next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
+    if argument not in _SPREAD_ARGUMENTS or send.json_part:
+        return False
+    arms = union_arms(field_info.annotation)
+    return len(arms) == 1 and has_fields(arms[0])
+
+
+def sent_key(name: str, alias: str | None, argument: HttpxArgument) -> str:
+    """Return the key a value is sent under: its alias, or else its name.
+
+    A header name's ``_`` is sent as ``-``, as FastAPI's ``Header()`` does,
+    since Python names can't have ``-``. An alias is sent as written.
+    """
+    if alias:
+        return alias
+    return name.replace("_", "-") if argument is HttpxArgument.HEADERS else name

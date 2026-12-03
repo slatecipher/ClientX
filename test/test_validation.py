@@ -1,12 +1,13 @@
-"""Argument validation: a client created with ``validate_arguments=True``."""
+"""Argument validation: every call is validated with the request model."""
 
 import io
+import re
 from collections.abc import Callable
 from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, SkipValidation, ValidationError
 
 from clientx import ArgumentError, AsyncClientX, ClientX, File, Form, Json, Query, method
 
@@ -24,15 +25,9 @@ class API(ClientX):
     def users(self, page: Annotated[int, Query(ge=1)], size: Annotated[int, Query(le=100)] = 10) -> None: ...
 
 
-def test_arguments_arent_checked_by_default(mock_transport: MockTransport) -> None:
-    sent: list[httpx2.Request] = []
-    API(BASE_URL, transport=mock_transport(sent)).users(0)
-    assert sent[0].url.params["page"] == "0"
-
-
 def test_arguments_that_dont_fit_raise_before_sending(mock_transport: MockTransport) -> None:
     sent: list[httpx2.Request] = []
-    api = API(BASE_URL, transport=mock_transport(sent), validate_arguments=True)
+    api = API(BASE_URL, transport=mock_transport(sent))
     with pytest.raises(ArgumentError) as caught:
         api.users(0, size=500)
     assert caught.value.parameter == "page"
@@ -42,10 +37,13 @@ def test_arguments_that_dont_fit_raise_before_sending(mock_transport: MockTransp
     assert sent == []
 
 
-def test_checking_is_strict(mock_transport: MockTransport) -> None:
-    api = API(BASE_URL, transport=mock_transport(), validate_arguments=True)
-    with pytest.raises(ArgumentError, match="page: Input should be a valid integer"):
-        api.users("7")  # pyright: ignore[reportArgumentType]
+def test_checking_is_lax(mock_transport: MockTransport) -> None:
+    # Pydantic converts what it can: "7" fits an int.
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).users("7")  # pyright: ignore[reportArgumentType]
+    assert sent[0].url.params["page"] == "7"
+    with pytest.raises(ArgumentError, match=re.escape("page: Input should be a valid integer")):
+        API(BASE_URL, transport=mock_transport()).users("seven")  # pyright: ignore[reportArgumentType]
 
 
 def test_defaults_arent_checked(mock_transport: MockTransport) -> None:
@@ -54,27 +52,30 @@ def test_defaults_arent_checked(mock_transport: MockTransport) -> None:
         def search(self, page: Annotated[int, Query()] = None) -> None: ...  # pyright: ignore[reportArgumentType]
 
     sent: list[httpx2.Request] = []
-    Search(BASE_URL, transport=mock_transport(sent), validate_arguments=True).search()
+    Search(BASE_URL, transport=mock_transport(sent)).search()
     assert "page" not in sent[0].url.params
 
 
-def test_the_callers_values_are_sent_unchanged(mock_transport: MockTransport) -> None:
+def test_the_validated_values_are_sent(mock_transport: MockTransport) -> None:
+    # Lax validation converts 3 to the float 3.0, and that's what's sent.
     class Users(ClientX):
         @method.post("/users")
         def create(self, user: Annotated[User, Json()], ratio: Annotated[float, Query()]) -> None: ...
 
     sent: list[httpx2.Request] = []
-    Users(BASE_URL, transport=mock_transport(sent), validate_arguments=True).create(User(name="Ada"), 3)
-    assert (sent[0].url.params["ratio"], sent[0].content) == ("3", b'{"name":"Ada"}')
+    Users(BASE_URL, transport=mock_transport(sent)).create(User(name="Ada"), 3)
+    assert (sent[0].url.params["ratio"], sent[0].content) == ("3.0", b'{"name":"Ada"}')
 
 
-def test_a_parameter_pydantic_cant_validate_isnt_checked(mock_transport: MockTransport) -> None:
+def test_a_parameter_with_skip_validation_isnt_checked(mock_transport: MockTransport) -> None:
     class Files(ClientX):
         @method.post("/files")
-        def upload(self, doc: Annotated[BinaryIO, File()], copies: Annotated[int, Form(ge=1)]) -> None: ...
+        def upload(
+            self, doc: Annotated[BinaryIO, File(), SkipValidation], copies: Annotated[int, Form(ge=1)]
+        ) -> None: ...
 
     sent: list[httpx2.Request] = []
-    api = Files(BASE_URL, transport=mock_transport(sent), validate_arguments=True)
+    api = Files(BASE_URL, transport=mock_transport(sent))
     api.upload(io.BytesIO(b"%PDF"), 1)
     with pytest.raises(ArgumentError, match="copies"):
         api.upload(io.BytesIO(b"%PDF"), 0)
@@ -87,6 +88,6 @@ async def test_async_clients_check_too(mock_transport: MockTransport) -> None:
         @method.get("/users")
         async def users(self, page: Annotated[int, Query(ge=1)]) -> Any: ...
 
-    api = AsyncAPI(BASE_URL, transport=mock_transport(), validate_arguments=True)
+    api = AsyncAPI(BASE_URL, transport=mock_transport())
     with pytest.raises(ArgumentError, match="page"):
         await api.users(0)

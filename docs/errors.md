@@ -5,7 +5,7 @@ ClientX raises errors of its own, all derived from `ClientXError`, so `except Cl
 | Error | Base | Raised for |
 |---|---|---|
 | `DefinitionError` | `TypeError` | a client, resource or endpoint written in a way ClientX can't use |
-| `ArgumentError` | `ValueError` | an argument value that can't be sent, or that doesn't fit its annotation on a client with `validate_arguments=True` |
+| `ArgumentError` | `ValueError` | an argument that doesn't fit its annotation, or whose value can't be sent |
 | `ToolError` | | a tool call that failed, from [`clientx.tools`](tools.md) |
 
 ## `DefinitionError`
@@ -27,11 +27,30 @@ When the client or resource class is defined:
 - An endpoint is the wrong kind for its class: `async def` on a `ClientX` or `Resource`, or `def` on an `AsyncClientX` or `AsyncResource`.
 - An endpoint or mounted resource has a name the client already uses (see [Endpoint names](endpoints.md#endpoint-names)), or the endpoint is already in another class's body.
 - A resource is mounted on the other kind of client or resource, or on a class that isn't one, or a resource class is assigned where an instance should be (`users = Users` rather than `users = Users()`).
-- The path has a brace that isn't part of a placeholder (`{{` and `}}` included), a placeholder other than `{name}` or `{name:path}`, or a placeholder, a resource prefix's included, that names no parameter. A placeholder's parameter isn't a plain value, can be `None`, has a helper other than `Url()` or an alias, or a `Url()` parameter has no placeholder.
-- A helper is nested inside a parameter's type, has a default inside it, or is on a model's field. A parameter's type has a Pydantic serializer, such as `PlainSerializer`, which wouldn't run. The same goes for a `Send`, and for a `Send` option where it can't apply, such as `Send(embed=True)` on a parameter that isn't sent as JSON, any option on a path parameter, or `Send(exclude_unset=True)` on a parameter with no default, or a `None` default, whose type has no Pydantic model, or `Send(exclude_none=True)` on a `Form()` that isn't a JSON part.
-- A parameter's value can't go to its part: a type that isn't a plain value, such as a class of your own, for a path, query, header or form value; a list for a header; a field of a spread model that isn't a plain value; a `File()` that isn't `bytes`, a binary file or a file tuple (`str` included); or a `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client. The parameters make more than one kind of body, or more than one is marked `Body()`. Two values would be sent under one key, or a header name isn't ASCII.
+- The path is written wrong:
+  - It has a brace that isn't part of a placeholder, `{{` and `}}` included.
+  - It has a placeholder other than `{name}` or `{name:path}`.
+  - A placeholder, a resource prefix's included, names no parameter.
+- A path parameter can't fill its placeholder: it isn't a plain value, can be `None`, or has a helper other than `Url()` or an alias. Or a `Url()` parameter has no placeholder.
+- A helper, `Send` or default is in the wrong place:
+  - A helper or `Send` is nested inside a parameter's type, or is on a model's field.
+  - A helper has a `default` inside it, or a `default_factory` without `= None` after it.
+  - A path parameter has a `Send`.
+- A parameter's type is, or holds, a Pydantic secret (`SecretStr`, `SecretBytes` or `Secret[...]`), which Pydantic would send as `**********`. Pass credentials with the client's `auth=`.
+- A parameter has a name a Pydantic model can't hold: `model_config`, one starting with `_`, or the name of a `BaseModel` attribute, such as `json`. Rename it, and give its helper `alias=` to send the old name.
+- A parameter's value can't go to its part:
+  - A path, query, header or form value whose type doesn't dump to a plain value, or whose dumped form Pydantic can't tell, such as a class of your own without a serializer.
+  - A list for a header.
+  - A field of a spread model that isn't a plain value.
+  - A `File()` that isn't `bytes`, a binary file or a file tuple (`str` included).
+  - A `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client.
+  - A `File()` or `Body()` whose type holds a binary file, a stream or `Any`, without `SkipValidation`.
+- The parameters don't fit together:
+  - They make more than one kind of body, or more than one is marked `Body()`.
+  - Two values would be sent under one key.
+  - A header name isn't ASCII.
 
-See [Building requests](requests.md) for the rules behind the last three.
+See [Building requests](requests.md) for the rules behind the parameter checks above.
 
 At call time:
 
@@ -40,7 +59,13 @@ At call time:
 
 ## `ArgumentError`
 
-An `ArgumentError` is raised before the request is sent, when an argument's value can't be sent as it is. Its `parameter` attribute names the parameter. A path value raises it when it would call a different path: `None`, an empty value, or a `{name:path}` value with a leading, trailing or doubled slash (see [Path parameters](requests.md#path-parameters)). A JSON value raises it when Pydantic can't serialize it, such as an object of an unknown class passed through `Any`, or when it holds NaN or infinity, which JSON can't. A text value raises it when it can't become text, such as `bytes` that aren't UTF-8, and a header's name or value when it isn't ASCII. On a client created with `validate_arguments=True`, an argument that doesn't fit its annotation raises it too, with Pydantic's `ValidationError` as its `__cause__` (see [Validating arguments](configuration.md#validating-arguments)).
+An `ArgumentError` is raised before the request is sent. Its `parameter` attribute names the parameter. It's raised when:
+
+- **An argument doesn't fit its annotation**, with Pydantic's `ValidationError` as its `__cause__` (see [Validating arguments](requests.md#validating-arguments)).
+- **A path value would call a different path:** `None`, an empty value, or a `{name:path}` value with a leading, trailing or doubled slash (see [Path parameters](requests.md#path-parameters)).
+- **A JSON value can't be serialized**, such as an object of an unknown class passed through `Any`, or it holds NaN or infinity, which JSON can't.
+- **A text value can't become text**, such as `bytes` that aren't UTF-8.
+- **A header's name or value isn't ASCII.**
 
 <!-- docs_src/errors/argument_error.py -->
 ```python
@@ -61,7 +86,13 @@ with UsersAPI("https://api.example.com") as api:
 
 ## `ToolError`
 
-A `ToolError` is raised by a tool's `call()` or `acall()`, from [`clientx.tools`](tools.md), when the arguments a model gave don't fit, the request can't be sent or fails, or the response doesn't fit the endpoint's return annotation. Its message is written for the model, and never holds the host or the query string. Its `tool` attribute names the tool, and the original error is its `__cause__` (see [Errors](tools.md#errors) on the AI tools page).
+A `ToolError` is raised by a tool's `call()` or `acall()`, from [`clientx.tools`](tools.md), when:
+
+- The arguments a model gave don't fit.
+- The request can't be sent, or fails.
+- The response doesn't fit the endpoint's return annotation.
+
+Its message is written for the model, and never holds the host or the query string. Its `tool` attribute names the tool, and the original error is its `__cause__` (see [Errors](tools.md#errors) on the AI tools page).
 
 ## Other errors
 

@@ -2,7 +2,6 @@
 
 import datetime
 import enum
-import inspect
 import json
 import re
 from collections.abc import Callable, Collection, Sequence
@@ -12,7 +11,7 @@ import httpx2
 import pytest
 from pydantic import BaseModel, Field, PlainSerializer
 
-from clientx import ArgumentError, ClientX, DefinitionError, Form, Header, Json, Query, Send, method
+from clientx import ArgumentError, ClientX, DefinitionError, Form, Header, Json, Query, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -50,6 +49,7 @@ def header_names(request: httpx2.Request) -> list[str]:
     [
         pytest.param("page: int = 1", "page: Annotated[int, Query()]", id="plain value"),
         pytest.param("filters: Filters", "filters: Annotated[Filters, Json()]", id="model"),
+        pytest.param("page=1", "page: Annotated[str, Query()]", id="no annotation"),
     ],
 )
 def test_a_parameter_without_a_helper_fails(parameter: str, example: str) -> None:
@@ -246,20 +246,20 @@ def test_a_plain_field_inside_a_type_isnt_a_helper(mock_transport: MockTransport
     assert json.loads(only_request(sent).content) == [1, 2]
 
 
-@pytest.mark.parametrize(
-    ("path", "annotation"),
-    [
-        ("/items", Annotated[int, Query(default=1)]),
-        ("/items", Annotated[str, Header(default_factory=str)]),
-    ],
-    ids=["Query(default=)", "Header(default_factory=)"],
-)
-def test_a_default_inside_a_helper_fails(path: str, annotation: Any) -> None:
+def test_a_default_inside_a_helper_fails() -> None:
     with pytest.raises(DefinitionError, match=re.escape("has a default inside its helper")):
 
         class API(ClientX):
-            @method.get(path)
-            def search(self, p: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+            @method.get("/items")
+            def search(self, p: Annotated[int, Query(default=1)]) -> None: ...
+
+
+def test_a_default_factory_without_a_none_default_fails() -> None:
+    with pytest.raises(DefinitionError, match=re.escape("has a default_factory in its helper, so its default must be")):
+
+        class API(ClientX):
+            @method.get("/items")
+            def search(self, p: Annotated[str, Header(default_factory=str)]) -> None: ...
 
 
 def test_query_with_ellipsis_isnt_a_default(mock_transport: MockTransport) -> None:
@@ -287,17 +287,16 @@ OrderId = NewType("OrderId", int)
     ("annotation", "message"),
     [
         pytest.param(
-            Annotated[Price, Query()],
-            "goes to the query string, which takes a plain value or a collection of them. A plain value is one of "
-            "str, int, float, bool, Enum, date, datetime, time, UUID, Decimal, bytes, or Any",
-            id="your own class",
+            Annotated[Price, Query()], "has a type ClientX can't tell the dumped form of", id="your own class"
         ),
         pytest.param(
-            Annotated[list[str], Header()], "goes to the headers, which take a plain value.", id="list in a header"
+            Annotated[list[str], Header()],
+            "goes to the headers, which take a plain value: it must dump to a string, number or boolean,",
+            id="list in a header",
         ),
         pytest.param(
             Annotated[list[Price], Form()],
-            "goes to the form, which takes a plain value or a collection of them.",
+            "has a type ClientX can't tell the dumped form of",
             id="list of them in a form",
         ),
     ],
@@ -396,7 +395,7 @@ def test_one_key_in_two_parts_isnt_a_clash(mock_transport: MockTransport) -> Non
     [
         pytest.param(str | list[str], "a", "tag=a", id="one value"),
         pytest.param(str | list[str], ["a", "b"], "tag=a&tag=b", id="a list of them"),
-        pytest.param(Sequence[str], "python", "tag=python", id="a str for a Sequence[str] is one value"),
+        pytest.param(str | Sequence[str], "python", "tag=python", id="a str for str | Sequence[str] is one value"),
     ],
 )
 def test_a_value_or_a_list_of_them_is_decided_at_the_call(
@@ -411,13 +410,16 @@ def test_a_value_or_a_list_of_them_is_decided_at_the_call(
     assert only_request(sent).url.query.decode() == query
 
 
-def test_a_serializer_in_a_parameters_type_fails() -> None:
+def test_a_serializer_in_a_parameters_type_runs(mock_transport: MockTransport) -> None:
     epoch = Annotated[datetime.datetime, PlainSerializer(lambda d: int(d.timestamp()), return_type=int)]
-    with pytest.raises(DefinitionError, match=re.escape("has a pydantic serializer in its type")):
 
-        class API(ClientX):
-            @method.get("/items")
-            def search(self, since: Annotated[epoch, Query()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+    class API(ClientX):
+        @method.get("/items")
+        def search(self, since: Annotated[epoch, Query()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).search(datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC))
+    assert only_request(sent).url.params["since"] == "1767225600"
 
 
 def test_a_value_that_cant_become_text_raises_before_sending(mock_transport: MockTransport) -> None:
@@ -470,39 +472,3 @@ def test_a_header_name_that_isnt_ascii_fails() -> None:
         class API(ClientX):
             @method.get("/items")
             def search(self, note: Annotated[str, Header(alias="x-é")]) -> None: ...
-
-
-DEFAULT_FILTERS = Filters(status="open")
-
-
-def test_send_exclude_unset_leaves_out_a_parameter_not_passed(mock_transport: MockTransport) -> None:
-    # So the server applies its own default; passing the same value sends it.
-    class API(ClientX):
-        @method.get("/items")
-        def search(
-            self,
-            page: Annotated[int, Query(), Send(exclude_unset=True)] = 1,
-            filters: Annotated[Filters, Query(), Send(exclude_unset=True)] = DEFAULT_FILTERS,
-        ) -> None: ...
-
-    sent: list[httpx2.Request] = []
-    api = API(BASE_URL, transport=mock_transport(sent))
-    api.search()
-    api.search(1, DEFAULT_FILTERS)
-    assert [request.url.query.decode() for request in sent] == ["", "page=1&status=open"]
-
-
-@pytest.mark.parametrize(
-    ("default", "why"),
-    [
-        pytest.param(inspect.Parameter.empty, "it has no default, so it's always passed", id="no default"),
-        pytest.param(None, "its default is None, which is left out anyway", id="None default"),
-    ],
-)
-def test_send_exclude_unset_with_nothing_to_leave_out_fails(default: object, why: str) -> None:
-    def search(self: ClientX, page: Annotated[int | None, Query(), Send(exclude_unset=True)]) -> None: ...
-
-    if default is not inspect.Parameter.empty:
-        search.__defaults__ = (default,)
-    with pytest.raises(DefinitionError, match=re.escape(f"has Send(exclude_unset=...), but {why}")):
-        type("API", (ClientX,), {"search": method.get("/items")(search)})
