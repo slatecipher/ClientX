@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
 ### Added
 
 - A pydantic serializer in a parameter's type runs, as in `Annotated[Point, PlainSerializer(str, return_type=str), Query()]`. ClientX checks what a type dumps to, from pydantic's serialization schema, so a type of your own that dumps to text or a number can go in the query string, a header or a form. It used to raise `DefinitionError`. A type whose dumped form pydantic can't tell, such as a class of your own without a serializer, still raises.
@@ -112,7 +114,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/slatecipher/ClientX/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/slatecipher/ClientX/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/slatecipher/ClientX/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/slatecipher/ClientX/compare/v0.4.1...v0.5.0
