@@ -174,6 +174,7 @@ A `Literal` or `NewType` of these types is sent as the value it holds, and a typ
 - **Names.** Underscores become hyphens, so `request_id` is sent as `request-id`. An alias is used exactly as given.
 - **Case.** Header names are compared ignoring case, so `Request-ID` and `request-id` are one key, and clash.
 - **One value each.** A header takes a plain value, not a list: join several yourself, as in `", ".join(tags)`.
+- **Fixed headers.** A header that's the same on every call goes in the decorator's or the resource's `headers=` instead (see [Headers](resources.md#headers)). A `Header()` parameter with the same name overrides it when the call passes a value.
 - **ASCII only.** A header name that isn't ASCII raises `DefinitionError` when the class is defined, or `ArgumentError` for a key of a spread mapping, known only at the call. A header value that isn't ASCII raises `ArgumentError` before anything is sent: encode other text as the API expects.
 
 ## Bodies

@@ -5,22 +5,24 @@ when the class body runs, and registers it in ``_registry.py``. It holds the
 decorator's options and the analysed signature, and works out how the response
 is decoded, so the function isn't inspected again at call time. When the client
 or resource class is defined, ``_class_setup.py`` sets its ``owner``, joins a
-resource's prefix and tags onto ``raw_path`` and ``tags``, and calls
+resource's prefix, tags and headers onto ``raw_path``, ``tags`` and
+``headers``, and calls
 ``set_up_request_plan``.
 """
 
 import functools
 import inspect
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
 from types import NoneType
 from typing import Any, get_origin
 
-from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
+from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, Timeout
 from pydantic import BaseModel
 
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, is_stream
+from clientx._headers import check_headers, merge_headers
 from clientx._paths import PathPlaceholder, parse_path
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
@@ -60,6 +62,9 @@ class Endpoint:
             doesn't read them itself yet: they're for tooling.
         raw_path: The path template, such as ``"/users/{user_id}"``. A resource
             joins its prefix onto it when its class is defined.
+        headers: Headers sent with each request, under its ``Header()``
+            arguments and over the client's: the decorator's ``headers=``,
+            merged over its resource's when the class is defined.
         decoder: Turns the ``httpx2.Response`` into the endpoint's return value.
             It's the decorator's ``decoder=``, or else ``__post_init__`` sets
             the one the return annotation implies. It stays ``None`` for
@@ -116,6 +121,8 @@ class Endpoint:
     include_in_tools: bool = field(default=True)
     owner: type | None = field(default=None)
     tool_options: InitVar[ToolOptions | None] = None
+    fixed_headers: InitVar[Mapping[str, str] | None] = None
+    headers: Headers = field(init=False, repr=False)
     read_only: bool = field(init=False)
     destructive: bool = field(init=False)
     idempotent: bool = field(init=False)
@@ -125,16 +132,17 @@ class Endpoint:
     label: str = field(default="", init=False, repr=False)
     stream: bool = field(init=False)
 
-    def __post_init__(self, tool_options: ToolOptions | None) -> None:
+    def __post_init__(self, tool_options: ToolOptions | None, fixed_headers: Mapping[str, str] | None) -> None:
         """Check the signature and work out how to decode the response, once.
 
         It runs when the method is decorated, before its class exists.
 
         Raises:
             DefinitionError: If the parameters, the return annotation,
-                ``stream=True``, the ``decoder=`` or the tool hints can't work,
-                or the method is a ``@tool`` method too; see the ``_check_*``
-                and ``_set_*`` methods and ``default_decoder``.
+                ``stream=True``, the ``decoder=``, the tool hints or the
+                headers can't work, or the method is a ``@tool`` method too;
+                see the ``_check_*`` and ``_set_*`` methods,
+                ``default_decoder`` and ``check_headers``.
         """
         self.tags = list(dict.fromkeys(self.tags))  # Each tag once, in order.
         self._check_definition()
@@ -143,6 +151,10 @@ class Endpoint:
         name = self.signature.qualname
         returns = self.signature.returns
         is_async = self.signature.is_async
+        try:
+            self.headers = check_headers(fixed_headers or {})
+        except ValueError as error:
+            raise DefinitionError(f"Endpoint '{name}': {error}") from error
         try:
             self.stream = self.stream_response or is_stream(returns, is_async=is_async)
             if self.decoder is None:
@@ -341,7 +353,8 @@ class Endpoint:
 
         The arguments the caller passed are validated with the request model,
         and the request is built from the validated model by the routes; the
-        endpoint adds its ``timeout``, and its ``label`` in the extensions.
+        endpoint adds its fixed headers under the ``Header()`` arguments, its
+        ``timeout``, and its ``label`` in the extensions.
 
         Args:
             bound: The call's arguments, as ``bind`` returns them.
@@ -360,6 +373,8 @@ class Endpoint:
         passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
         validated = validate_call(self.request_model, passed, self.signature.qualname)
         url, request_arguments = build_request(self.request_path, self.request_routes, validated)
+        if self.headers:
+            request_arguments["headers"] = merge_headers(self.headers, Headers(request_arguments.get("headers")))
         request_arguments["timeout"] = self.timeout
         request_arguments["extensions"] = {ENDPOINT_EXTENSION: self.label}
         return url, request_arguments

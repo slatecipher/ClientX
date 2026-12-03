@@ -99,6 +99,7 @@ The base class for a group of endpoints, declared as on a client. Mount an insta
 |---|---|---|---|
 | `prefix` | `str` | the parent's, or `""` | Joined to the path of each endpoint in the class's body when the class is defined, with one slash between them. It doesn't depend on where the resource is mounted. |
 | `tags` | `Sequence[str]` | none | Labels added to the parent's tags, which go before each endpoint's own. |
+| `headers` | `Mapping[str, str]` | none | Headers sent with each request of the endpoints in the class's body, merged over the parent's, over the client's headers and under each endpoint's own. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
 
 Endpoints on a resource can use the names a client reserves, such as `get`. See [Resources](resources.md).
 
@@ -123,6 +124,7 @@ method.get(
     stream: bool = False,
     deprecated: str | None = None,
     tags: Sequence[str] | None = None,
+    headers: Mapping[str, str] | None = None,
     tool_options: ToolOptions | None = None,
     include_in_tools: bool = True,
     timeout: float | Timeout | None = ...,  # the client's
@@ -139,6 +141,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `stream` | `False` | Return the open, unread response, for the caller to read and close. Only with `-> Response` and no `decoder`. |
 | `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
 | `tags` | none | Labels that group endpoints, each kept once. AI tools carry them, as `Tool.tags`. |
+| `headers` | none | Headers sent with each request, merged over the resource's and the client's, under a `Header()` argument passed on the call. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
 | `tool_options` | none | A [`ToolOptions`](#clientxtools) with hints about what the endpoint does, for AI tools. Each hint set there is used as it is, and each left out comes from the HTTP method. |
 | `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |

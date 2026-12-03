@@ -1,5 +1,5 @@
 import warnings
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Concatenate, Protocol, cast, overload
@@ -86,6 +86,7 @@ class Method:
         stream: bool = False,
         deprecated: str | None = None,
         tags: Sequence[str] | None = None,
+        headers: Mapping[str, str] | None = None,
         tool_options: ToolOptions | None = None,
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -100,6 +101,7 @@ class Method:
         stream: bool = False,
         deprecated: str | None = None,
         tags: Sequence[str] | None = None,
+        headers: Mapping[str, str] | None = None,
         tool_options: ToolOptions | None = None,
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -113,6 +115,7 @@ class Method:
         stream: bool = False,
         deprecated: str | None = None,
         tags: Sequence[str] | None = None,
+        headers: Mapping[str, str] | None = None,
         tool_options: ToolOptions | None = None,
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -136,6 +139,11 @@ class Method:
             deprecated: The message of a ``DeprecationWarning`` each call emits.
             tags: Labels that group endpoints, each kept once. A resource's tags
                 go in front. ClientX doesn't use them itself yet.
+            headers: Headers sent with each request, merged over the
+                resource's and the client's, under a ``Header()`` argument
+                passed on the call. The ``User-Agent``, ``Authorization``,
+                ``Proxy-Authorization``, ``Cookie``, or a name or value that
+                isn't ASCII, raises ``DefinitionError``.
             tool_options: Hints about what the endpoint does, for its tool. Each
                 one set is used as it is, and each left out comes from the HTTP
                 method; see ``ToolOptions``.
@@ -157,6 +165,7 @@ class Method:
                 raw_path=path,
                 signature=signature,
                 tags=checked_tags(tags, f"Endpoint '{signature.qualname}'"),
+                fixed_headers=headers,
                 timeout=timeout,
                 raise_for_status=raise_for_status,
                 decoder=decoder,

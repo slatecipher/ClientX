@@ -164,19 +164,34 @@ def test_class_headers_cant_set_the_user_agent_credentials_or_non_ascii(headers:
         type("API", (ClientX,), {}, headers=headers)
 
 
-def test_a_clients_repr_shows_its_base_url_and_user_agent(mock_transport: MockTransport) -> None:
+def test_resource_and_endpoint_headers_are_checked_like_a_clients() -> None:
+    message = "headers= can't set 'Authorization': pass credentials with auth=."
+    with pytest.raises(DefinitionError, match=re.escape(f"'Users' can't have this class argument: {message}")):
+        type("Users", (Resource,), {}, headers={"Authorization": "secret"})
+    with pytest.raises(DefinitionError, match=r"Endpoint '.*\.export': " + re.escape(message)):
+
+        @method.get("/export", headers={"Authorization": "secret"})
+        def export(self: Any) -> None: ...
+
+
+def test_a_clients_repr_shows_its_base_url_user_agent_and_header_names(mock_transport: MockTransport) -> None:
     class ExampleAPI(ClientX, user_agent="ExampleAPI/1.0"): ...
+
+    class KeyedAPI(ClientX, headers={"X-API-Version": "1", "X-API-Key": "secret"}): ...
 
     class AsyncAPI(AsyncClientX): ...
 
     transport = mock_transport()
     assert repr(ExampleAPI("https://user:s3cret@api.example.com/v1", transport=transport)) == (
-        "test_a_clients_repr_shows_its_base_url_and_user_agent.<locals>.ExampleAPI("
+        "test_a_clients_repr_shows_its_base_url_user_agent_and_header_names.<locals>.ExampleAPI("
         "base_url='https://user:[redacted]@api.example.com/v1/', "
         f"user_agent='ExampleAPI/1.0 ClientX/{clientx.__version__}')"
     )
     assert "base_url='https://user@api.example.com'" in repr(ExampleAPI("https://user@api.example.com"))
     assert f"user_agent='ClientX/{clientx.__version__}'" in repr(AsyncAPI(BASE_URL))
+    keyed = repr(KeyedAPI(BASE_URL, headers={"X-API-Version": "2"}))
+    assert keyed.endswith(", headers=['X-API-Version', 'X-API-Key'])")
+    assert "secret" not in keyed
 
 
 def test_a_class_cant_be_both_kinds_of_client() -> None:
@@ -313,7 +328,7 @@ def test_an_endpoint_belongs_to_one_class() -> None:
 
 
 def test_a_resource_on_its_class_is_unbound_and_on_a_client_is_bound(mock_transport: MockTransport) -> None:
-    class Users(Resource, prefix="/users"): ...
+    class Users(Resource, prefix="/users", headers={"X-Group": "users"}): ...
 
     class API(ClientX):
         users = Users()
@@ -323,8 +338,8 @@ def test_a_resource_on_its_class_is_unbound_and_on_a_client_is_bound(mock_transp
     assert api.users.__clientx_parent__ is api
     assert api.users is not API.users
     assert (
-        repr(api.users)
-        == "test_a_resource_on_its_class_is_unbound_and_on_a_client_is_bound.<locals>.Users(prefix='/users')"
+        repr(api.users) == "test_a_resource_on_its_class_is_unbound_and_on_a_client_is_bound.<locals>.Users("
+        "prefix='/users', headers=['X-Group'])"
     )
 
 
@@ -479,6 +494,39 @@ def test_tags_given_as_a_string_fail() -> None:
 
         @tool(tags="users")
         def summary(self: Any) -> None: ...
+
+
+def test_a_resource_subclass_merges_its_headers_over_its_parents_but_mounting_doesnt(
+    mock_transport: MockTransport,
+) -> None:
+    class Posts(Resource):
+        @method.get("/posts")
+        def list_posts(self) -> None: ...
+
+    class Users(Resource, headers={"X-Group": "users", "X-Version": "1"}):
+        posts = Posts()
+
+        @method.get("/users")
+        def list_users(self) -> None: ...
+
+    class Admins(Users, headers={"x-group": "admins"}):
+        @method.get("/admins")
+        def list_admins(self) -> None: ...
+
+    class API(ClientX):
+        users = Users()
+        admins = Admins()
+
+    sent: list[httpx2.Request] = []
+    api = API(BASE_URL, transport=mock_transport(sent))
+    api.admins.list_admins()
+    api.admins.list_users()  # An inherited endpoint keeps its own class's headers, as for tags.
+    api.users.posts.list_posts()
+    assert [(r.headers.get("X-Group"), r.headers.get("X-Version")) for r in sent] == [
+        ("admins", "1"),
+        ("users", "1"),
+        (None, None),
+    ]
 
 
 def test_a_mounted_resource_keeps_its_own_tags() -> None:
