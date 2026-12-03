@@ -9,11 +9,11 @@ can import it without a circular import.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import cache
 from typing import TYPE_CHECKING
 
-from httpx2 import URL, InvalidURL
+from httpx2 import URL, Headers, InvalidURL
 
 from clientx._registry import endpoint_for, tool_method_for
 from clientx.exceptions import DefinitionError
@@ -27,6 +27,14 @@ if TYPE_CHECKING:
 # The sync and the async base of each kind of class, by `__clientx_is_async__`,
 # for error messages.
 _CLIENT_BASES = ("ClientX", "AsyncClientX")
+# Headers a client class can't set, lowercase, with the fix for each.
+_CREDENTIALS_FIX = "pass credentials with auth="
+_FORBIDDEN_CLASS_HEADERS = {
+    "user-agent": "use the user_agent= class argument",
+    "authorization": _CREDENTIALS_FIX,
+    "cookie": "it would replace the client's cookies, so pass them with cookies=",
+    "proxy-authorization": _CREDENTIALS_FIX,
+}
 _RESOURCE_BASES = ("Resource", "AsyncResource")
 
 
@@ -36,24 +44,30 @@ def set_up_client(
     base: type[ClientX | AsyncClientX],
     base_url: URL | str | None,
     user_agent: str | None,
+    headers: Mapping[str, str] | None,
 ) -> None:
     """Set up a new client subclass: check its body and claim its endpoints.
 
     ``base`` is ``ClientX`` or ``AsyncClientX``, whose names the endpoints can't
     use. A subclass without its own ``base_url`` or ``user_agent`` keeps its
-    parent's. Claiming the endpoints stops a resource from taking one and
-    joining its prefix onto the client's path. Each endpoint's request plan is
-    worked out once its path is final.
+    parent's, and its ``headers`` are merged over its parent's. Claiming the
+    endpoints stops a resource from taking one and joining its prefix onto the
+    client's path. Each endpoint's request plan is worked out once its path is
+    final.
     """
     _check_one_kind(cls, _CLIENT_BASES)
     _check_member_names(cls, base, fix="Rename it, or put it on a Resource mounted on the client.")
     _check_resource_classes(cls)
     _check_kinds(cls, _CLIENT_BASES)
-    if base_url is not None:
-        try:
+    try:
+        if base_url is not None:
             cls.__clientx_base_url__ = parse_base_url(base_url)
-        except ValueError as error:
-            raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
+        if headers is not None:
+            merged = cls.__clientx_headers__.copy()
+            merged.update(_check_class_headers(headers))
+            cls.__clientx_headers__ = merged
+    except ValueError as error:
+        raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
     if user_agent is not None:
         cls.__clientx_user_agent__ = user_agent
     for endpoint in _claim_endpoints(cls):
@@ -115,6 +129,20 @@ def check_mount(resource_name: str, *, is_async: bool, owner: type) -> None:
         other_client, other_resource = _CLIENT_BASES[not is_async], _RESOURCE_BASES[not is_async]
         message += f" For {'a' if is_async else 'an'} {other_client}, subclass {other_resource} instead."
     raise DefinitionError(message)
+
+
+def _check_class_headers(headers: Mapping[str, str]) -> Headers:
+    """Raise ``ValueError`` if a client class can't send one of ``headers``.
+
+    The message names the header but not its value, which may be a credential.
+    """
+    for name, value in headers.items():
+        fix = _FORBIDDEN_CLASS_HEADERS.get(name.lower())
+        if fix is None and not (name.isascii() and value.isascii()):
+            fix = "a header's name and value must be ASCII"
+        if fix is not None:
+            raise ValueError(f"headers= can't set {name!r}: {fix}.")
+    return Headers(headers)
 
 
 def parse_base_url(base_url: URL | str) -> URL:

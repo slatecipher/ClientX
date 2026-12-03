@@ -47,8 +47,9 @@ Class arguments, in the class statement:
 |---|---|---|---|
 | `base_url` | `str` or `httpx2.URL` | none | The base URL a client uses when it's created without one. It must be absolute, with a scheme and a host, or the class raises `DefinitionError`. |
 | `user_agent` | `str` | none | The client class's product, such as `example-client/0.1`, sent in the `User-Agent` after the app's and before `ClientX/<version>`. See [User-Agent](configuration.md#user-agent). |
+| `headers` | `Mapping[str, str]` | none | Headers a client sends on every request, under the `headers=` it's created with, name by name. The `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie` (which would replace the client's `cookies=`), or a name or value that isn't ASCII, raises `DefinitionError`. See [Class defaults](configuration.md#class-defaults). |
 
-A subclass keeps its parent's class arguments unless it sets its own. Any other keyword in the class statement raises `TypeError`.
+A subclass keeps its parent's class arguments unless it sets its own, and its `headers` are merged over its parent's. Any other keyword in the class statement raises `TypeError`.
 
 Arguments when creating a client:
 

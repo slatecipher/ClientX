@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from copy import copy
 from typing import Any, ClassVar, Self, Unpack, cast
 
@@ -19,6 +19,7 @@ class _BaseClientX:
     # The class arguments: what a client uses when its caller doesn't say.
     __clientx_base_url__: ClassVar[URL | None] = None
     __clientx_user_agent__: ClassVar[str | None] = None
+    __clientx_headers__: ClassVar[Headers] = Headers()
     __clientx_raise_for_status__: bool = True
 
     def __repr__(self) -> str:
@@ -98,7 +99,12 @@ class ClientX(_BaseClientX, Client):
         )
 
     def __init_subclass__(
-        cls, *, base_url: URL | str | None = None, user_agent: str | None = None, **kwargs: Any
+        cls,
+        *,
+        base_url: URL | str | None = None,
+        user_agent: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        **kwargs: Any,
     ) -> None:
         """Check the class, store its class arguments, and set up its endpoints.
 
@@ -108,15 +114,18 @@ class ClientX(_BaseClientX, Client):
         class argument is used unless the caller gives one. The ``user_agent=``
         class argument goes in the ``User-Agent`` after the caller's product
         and before ``ClientX/<version>``. A subclass without one keeps its
-        parent's, and a direct subclass has neither.
+        parent's, and a direct subclass has neither. The ``headers=`` class
+        argument is sent on every request, merged over the parent's, name by
+        name, and under the caller's ``headers=``.
 
         Raises:
             DefinitionError: If ``base_url`` isn't an absolute URL, with a
-                scheme and a host, or the class breaks a rule for endpoints or
-                resources.
+                scheme and a host, ``headers`` sets the ``User-Agent``, a
+                credential or a name or value that isn't ASCII, or the class
+                breaks a rule for endpoints or resources.
         """
         super().__init_subclass__(**kwargs)
-        set_up_client(cls, base=ClientX, base_url=base_url, user_agent=user_agent)
+        set_up_client(cls, base=ClientX, base_url=base_url, user_agent=user_agent, headers=headers)
 
 
 class AsyncClientX(_BaseClientX, AsyncClient):
@@ -154,11 +163,16 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         )
 
     def __init_subclass__(
-        cls, *, base_url: URL | str | None = None, user_agent: str | None = None, **kwargs: Any
+        cls,
+        *,
+        base_url: URL | str | None = None,
+        user_agent: str | None = None,
+        headers: Mapping[str, str] | None = None,
+        **kwargs: Any,
     ) -> None:
         """Check the class and set up its endpoints, like ``ClientX``."""
         super().__init_subclass__(**kwargs)
-        set_up_client(cls, base=AsyncClientX, base_url=base_url, user_agent=user_agent)
+        set_up_client(cls, base=AsyncClientX, base_url=base_url, user_agent=user_agent, headers=headers)
 
 
 def _base_url(cls: type[ClientX | AsyncClientX], base_url: URL | str | None) -> URL:
@@ -186,15 +200,20 @@ def _configure(
     headers: HeaderTypes | None,
     raise_for_status: bool | None,
 ) -> None:
+    # The caller's headers win over the class's, name by name. httpx2's setter
+    # puts them over its own defaults again.
+    merged = type(client).__clientx_headers__.copy()
+    merged.update(headers)
+    client.headers = merged
     # Products go most significant first (RFC 9110, section 10.1.5): the
     # caller's, the class's, then ClientX's. httpx2 always sets its own
     # User-Agent, so read the caller's from `headers=`, not `client.headers`.
-    products = (
+    user_agent_products = (
         user_agent or Headers(headers).get("User-Agent"),
         type(client).__clientx_user_agent__,
         f"ClientX/{__version__}",
     )
-    client.headers["User-Agent"] = " ".join(product for product in products if product)
+    client.headers["User-Agent"] = " ".join(product for product in user_agent_products if product)
     if raise_for_status is not None:
         client.__clientx_raise_for_status__ = raise_for_status
 

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A `@tool` method's HTTP errors name the endpoint that sent the failing request, as in `to GET /users/{user_id}`, rather than only its HTTP method. Each request an endpoint sends carries that label in `request.extensions["clientx.endpoint"]`, for event hooks and transports. A request sent without an endpoint, such as `self.get(...)`, is still named by its method.
+- A client class can set headers sent on every request with a `headers=` class argument, as in `class ExampleAPI(ClientX, headers={"X-API-Version": "2026-01-01"})`. A subclass's headers are merged over its parent's, and the `headers=` a client is created with win over the class's, name by name. A class header can't be the `User-Agent`, which has the `user_agent=` class argument, a credential (`Authorization` or `Proxy-Authorization`), which goes in `auth=`, or `Cookie`, which would replace the client's `cookies=`, and its name and value must be ASCII: one that breaks these raises `DefinitionError` when the class is defined.
 - A resource joins its prefix and an endpoint path that starts with `:`, a custom method in the style of Google's [AIP-136](https://google.aip.dev/136), without a slash: `@method.post(":batchDelete")` in a `prefix="/domains"` resource is `POST /domains:batchDelete`. It used to send `POST /domains/:batchDelete`.
 
 ## [0.7.0] - 2026-12-02
