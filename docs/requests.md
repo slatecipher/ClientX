@@ -325,6 +325,7 @@ The helper says where a parameter goes; `Send` says how it's sent there. Put it 
 |---|---|---|
 | `embed=True` | `Json()` | Sends a lone JSON parameter under its alias or name, as a field of a JSON object, instead of as the whole body. FastAPI's `Body(embed=True)` does the same for the request it receives. |
 | `json_part=True` | `Form()` | Sends the parameter's value as its own part of a multipart form, as JSON with the `application/json` content type, as some APIs take next to files (see [Forms and files](#forms-and-files)). |
+| `exclude_unset=True` | `Json()`, and `Form()` with `json_part=True` | Leaves out the fields of the value's models that weren't set, at any depth: a field the caller didn't pass isn't sent, and one passed as `None` is sent as `null`. A parameter the caller didn't pass still sends its default whole. |
 
 To leave out a value, use pydantic's `exclude_if` on the helper, which takes `pydantic.Field`'s arguments: `note: Annotated[str | None, Json(exclude_if=lambda v: v is None)] = None` leaves `note` out when it's `None`. On a model's fields, use `Field(exclude_if=...)`.
 

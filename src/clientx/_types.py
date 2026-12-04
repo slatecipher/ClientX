@@ -75,10 +75,16 @@ class Send:
             type, as some APIs take a JSON document next to files. The value
             can be anything pydantic can serialize, and the form becomes
             multipart.
+        exclude_unset: Leave out the fields of the value's models that weren't
+            set, at any depth, when it's sent as JSON: a field the caller
+            didn't pass isn't sent, and one passed as ``None`` is sent as
+            ``null``. The parameter itself is sent as without it, so a
+            parameter the caller didn't pass still sends its default.
     """
 
     embed: bool | None = None
     json_part: bool | None = None
+    exclude_unset: bool | None = None
 
 
 # --- Tool options -------------------------------------------------------------

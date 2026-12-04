@@ -160,7 +160,10 @@ def _dump_json(validated: BaseModel, route: FieldRoute) -> object:
             or infinity.
     """
     try:
-        dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True)
+        # Send(exclude_unset=True) applies inside the value, not to the
+        # parameter: one the caller didn't pass sends its default whole.
+        exclude_unset = bool(route.send.exclude_unset) and route.name in validated.model_fields_set
+        dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True, exclude_unset=exclude_unset)
     except PydanticSerializationError as error:
         raise ArgumentError(
             f"Can't send {route.name!r} as JSON: {error}. Pass a value pydantic can serialize, such as a model, "

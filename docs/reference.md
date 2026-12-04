@@ -195,6 +195,7 @@ Send(
     *,
     embed: bool | None = None,
     json_part: bool | None = None,
+    exclude_unset: bool | None = None,
 )
 ```
 
@@ -204,8 +205,9 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 |---|---|
 | `embed` | Sends a lone JSON parameter under its name, as a field of a JSON object, instead of as the whole body. |
 | `json_part` | Sends a `Form()` parameter's value as a JSON part of a multipart form. |
+| `exclude_unset` | Leaves out the fields of a JSON value's models that weren't set, at any depth. |
 
-`embed` works with `Json()`, and `json_part` with `Form()`; on another helper, an option does nothing. A `Send` on a path parameter raises `DefinitionError` when the class is defined. To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
+`embed` works with `Json()`, `json_part` with `Form()`, and `exclude_unset` with both when the value is sent as JSON; on another helper, an option does nothing. A `Send` on a path parameter raises `DefinitionError` when the class is defined. To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
 
 ## Errors
 

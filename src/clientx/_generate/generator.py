@@ -15,11 +15,11 @@ How the spec maps to code:
   aliases (anything else). Inline objects become models named after where
   they appear. Models are ordered so bases come first; a reference back to a
   model not yet defined is quoted, and the model rebuilt after all are defined.
-- A property that isn't required defaults to ``None`` and, unless the schema
-  allows ``null``, carries ``OMIT_NONE``, which leaves it out of the JSON when
-  it's ``None``, so a field that was never set isn't sent as ``null``. Field
-  options go in ``Annotated`` metadata rather than ``= Field(...)``: pyright
-  gives up on a module with thousands of ``Field()`` calls.
+- A property that isn't required defaults to ``None``. A JSON body has
+  ``Send(exclude_unset=True)``, so a field that was never set isn't sent, and
+  one set to ``None`` is sent as ``null``. Field options go in ``Annotated``
+  metadata rather than ``= Field(...)``: pyright gives up on a module with
+  thousands of ``Field()`` calls.
 - Each operation goes on a resource named after its first tag, or on the client
   when it has none. A resource's prefix is the path segments all its operations
   share, up to the first placeholder. The method is named after the
@@ -324,7 +324,6 @@ class Generator:
                 default = " = None"
                 if not (annotation.endswith("None") or annotation == "Any"):
                     annotation = f"{annotation} | None"
-                    metadata.append("OMIT_NONE")
             options: list[str] = []
             if python_name != wire_name:
                 options.append(f"alias={wire_name!r}")
@@ -539,8 +538,8 @@ class Generator:
             if description:
                 args_doc.append(f"{python_name}: {description}")
             if is_required:
-                return [f"{python_name}: Annotated[{annotation}, Json()]"], []
-            return [], [f"{python_name}: Annotated[{annotation} | None, Json()] = None"]
+                return [f"{python_name}: Annotated[{annotation}, Json(), Send(exclude_unset=True)]"], []
+            return [], [f"{python_name}: Annotated[{annotation} | None, Json(), Send(exclude_unset=True)] = None"]
         form_type = next(
             (t for t in ("multipart/form-data", "application/x-www-form-urlencoded") if t in content), None
         )
@@ -811,14 +810,11 @@ class Generator:
         return modules
 
     def base_code(self, uses_files: bool) -> str:
-        """Return the base model, ``OMIT_NONE`` and maybe ``FileContent``."""
+        """Return the base model and maybe ``FileContent``."""
         parts = [
             "class ApiModel(BaseModel):\n"
             '    """Base for the API\'s models: built from and dumped to its field names."""\n\n'
             "    model_config = ConfigDict(validate_by_name=True, serialize_by_alias=True)",
-            "# An optional field's metadata: leave it out of the JSON when it's None, so\n"
-            "# a field that was never set isn't sent as null.\n"
-            "OMIT_NONE = Field(exclude_if=lambda v: v is None)",
         ]
         if uses_files:
             parts.append(
@@ -905,7 +901,7 @@ class Generator:
         uses_files = any("FileContent" in block.text for block in rendered.resources) or any(
             "FileContent" in method for method in rendered.client_methods
         )
-        base_names = ["ApiModel", "OMIT_NONE", *(["FileContent"] if uses_files else [])]
+        base_names = ["ApiModel", *(["FileContent"] if uses_files else [])]
         model_modules: dict[str, set[str]] = {}
         for definition_name, module in rendered.placement.items():
             model_modules.setdefault(module, set()).add(definition_name)

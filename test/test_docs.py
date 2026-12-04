@@ -69,7 +69,7 @@ def test_the_sample_runs(sample: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 # The helper each Send option applies to; it's ignored on any other.
-SEND_OPTION_HELPERS = {"embed": {"Json()"}, "json_part": {"Form()"}}
+SEND_OPTION_HELPERS = {"embed": {"Json()"}, "json_part": {"Form()"}, "exclude_unset": {"Json()", "Form()"}}
 
 
 def test_the_send_table_lists_the_helpers_each_option_works_with() -> None:
