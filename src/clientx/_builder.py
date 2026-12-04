@@ -50,7 +50,7 @@ from typing import cast
 from urllib.parse import quote
 
 from pydantic import BaseModel
-from pydantic_core import PydanticSerializationError, to_jsonable_python
+from pydantic_core import to_jsonable_python
 
 from clientx._paths import PathPlaceholder
 from clientx._request_routes import FieldRoute
@@ -137,13 +137,18 @@ def _dump_text(validated: BaseModel, route: FieldRoute) -> object:
         ArgumentError: If the value can't become text, such as ``bytes`` that
             aren't UTF-8.
     """
-    with _converting(route.name):
+    with _guard_argument(route.name):
         # A value exclude_if leaves out of the dump is None here: left out.
         return validated.model_dump(mode="json", include={route.name}, fallback=str).get(route.name)
 
 
 # What _dump_json returns for a value exclude_if leaves out of the dump.
 _LEFT_OUT = object()
+
+# What to do about a value pydantic can't serialize as JSON.
+_SERIALIZABLE_HINT = (
+    "Pass a value pydantic can serialize, such as a model, dataclass, dict or list, or convert it at the call. "
+)
 
 
 def _dump_json(validated: BaseModel, route: FieldRoute) -> object:
@@ -159,14 +164,8 @@ def _dump_json(validated: BaseModel, route: FieldRoute) -> object:
         ArgumentError: If pydantic can't serialize the value, or it holds NaN
             or infinity.
     """
-    try:
+    with _guard_argument(route.name, "as JSON", hint=_SERIALIZABLE_HINT):
         dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True)
-    except PydanticSerializationError as error:
-        raise ArgumentError(
-            f"Can't send {route.name!r} as JSON: {error}. Pass a value pydantic can serialize, such as a model, "
-            "dataclass, dict or list, or convert it at the call. No request was sent.",
-            parameter=route.name,
-        ) from error
     if not dumped:
         return _LEFT_OUT
     # The one field dumped, under its alias.
@@ -181,12 +180,8 @@ def _encode_json(route: FieldRoute, data: object) -> str:
     Raises:
         ArgumentError: If the data holds NaN or infinity, which JSON can't.
     """
-    try:
+    with _guard_argument(route.name, "as JSON"):
         return _compact_json(data, allow_nan=False)
-    except ValueError as error:
-        raise ArgumentError(
-            f"Can't send {route.name!r} as JSON: {error}. No request was sent.", parameter=route.name
-        ) from error
 
 
 def _compact_json(data: object, *, allow_nan: bool) -> str:
@@ -195,16 +190,21 @@ def _compact_json(data: object, *, allow_nan: bool) -> str:
 
 
 @contextmanager
-def _converting(name: str) -> Generator[None]:
-    """Raise ``ArgumentError`` if a parameter's value can't become text.
+def _guard_argument(name: str, target: str = "", *, hint: str = "") -> Generator[None]:
+    """Raise ``ArgumentError`` if a parameter's value can't be sent.
 
-    Such as ``bytes`` that aren't UTF-8, so the error names the parameter, and
-    nothing is sent.
+    Such as ``bytes`` that aren't UTF-8 as text, or NaN as JSON, so the error
+    names the parameter, and nothing is sent. ``target`` follows the name in
+    the message, as in ``"as JSON"``, and ``hint`` comes before "No request was
+    sent.", ending in a space.
     """
     try:
         yield
-    except (UnicodeDecodeError, PydanticSerializationError) as error:
-        raise ArgumentError(f"Can't send {name!r}: {error}. No request was sent.", parameter=name) from error
+    # PydanticSerializationError and UnicodeDecodeError are ValueErrors too.
+    except ValueError as error:
+        sent_as = f" {target}" if target else ""
+        message = f"Can't send {name!r}{sent_as}: {error}. {hint}No request was sent."
+        raise ArgumentError(message, parameter=name) from error
 
 
 # --- The path -----------------------------------------------------------------
