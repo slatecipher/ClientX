@@ -11,7 +11,7 @@ import httpx2
 import pytest
 from pydantic import BaseModel, Field, PlainSerializer
 
-from clientx import ArgumentError, ClientX, DefinitionError, Form, Header, Json, Query, method
+from clientx import ArgumentError, ClientX, DefinitionError, Form, Header, Json, Query, Resource, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -202,6 +202,26 @@ def test_the_clients_own_headers_are_kept(mock_transport: MockTransport) -> None
     API(BASE_URL, transport=mock_transport(sent), headers={"X-Client": "1"}).search("t")
     request = only_request(sent)
     assert (request.headers["X-Client"], request.headers["x-trace"]) == ("1", "t")
+
+
+def test_fixed_headers_go_over_the_clients_and_under_a_header_argument(mock_transport: MockTransport) -> None:
+    class Exports(Resource, headers={"Accept": "application/json", "X-Group": "exports"}):
+        @method.get("/export", headers={"accept": "text/csv"})
+        def export(self, accept: Annotated[str | None, Header()] = None) -> None: ...
+
+    class API(ClientX, headers={"Accept": "application/xml", "X-Group": "class", "X-API-Version": "1"}):
+        exports = Exports()
+
+    sent: list[httpx2.Request] = []
+    api = API(BASE_URL, transport=mock_transport(sent), headers={"X-Group": "caller"})
+    api.exports.export()
+    api.exports.export(accept="text/plain")
+    api.exports.export(accept=None)
+    assert [(r.headers["Accept"], r.headers["X-Group"], r.headers["X-API-Version"]) for r in sent] == [
+        ("text/csv", "exports", "1"),
+        ("text/plain", "exports", "1"),
+        ("text/csv", "exports", "1"),
+    ]
 
 
 def test_a_generic_type_alias_carries_its_helper(mock_transport: MockTransport) -> None:

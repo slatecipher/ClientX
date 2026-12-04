@@ -26,8 +26,18 @@ class _BaseClientX:
         client = cast("ClientX | AsyncClientX", self)
         return (
             f"{type(self).__qualname__}(base_url={_masked(client.base_url)!r}, "
-            f"user_agent={client.headers.get('User-Agent')!r})"
+            f"user_agent={client.headers.get('User-Agent')!r}{_header_names(type(self).__clientx_headers__)})"
         )
+
+
+def _header_names(headers: Headers) -> str:
+    """Return ``headers``' names for a repr, or ``""`` if there are none.
+
+    Only the names: a value may be a credential, such as an API key.
+    """
+    if not headers:
+        return ""
+    return f", headers={[name.decode('ascii') for name, _ in headers.raw]!r}"
 
 
 def _masked(url: URL) -> str:
@@ -54,6 +64,11 @@ class ClientX(_BaseClientX, Client):
 
         with UsersAPI() as api:
             user = api.get_user(1)
+
+    Class arguments go in the class statement, each by name: ``base_url=``,
+    the URL its clients use when created without one; ``user_agent=``, the
+    class's product in the ``User-Agent``; and ``headers=``, sent on every
+    request. A value without a name there is taken as a base class.
     """
 
     # Which kind of class this is: `def` endpoints and resources. `_class_setup`
@@ -131,7 +146,8 @@ class ClientX(_BaseClientX, Client):
 class AsyncClientX(_BaseClientX, AsyncClient):
     """Base class for an async HTTP API client, with ``async def`` endpoints.
 
-    It works like ``ClientX``, but an ``AsyncClientX`` is an
+    It works like ``ClientX``, including its class arguments, ``base_url=``,
+    ``user_agent=`` and ``headers=``, but an ``AsyncClientX`` is an
     ``httpx2.AsyncClient``, so it's used with ``async with`` and closed with
     ``aclose()``.
     """
@@ -228,6 +244,7 @@ class _BaseResource:
 
     __clientx_prefix__: ClassVar[str] = ""
     __clientx_tags__: ClassVar[tuple[str, ...]] = ()
+    __clientx_headers__: ClassVar[Headers] = Headers()
     __clientx_parent__: ClientX | AsyncClientX | _BaseResource | None = None
     # Set by `Resource` and `AsyncResource`, as on the clients.
     __clientx_is_async__: ClassVar[bool]
@@ -245,7 +262,8 @@ class _BaseResource:
         return bound
 
     def __repr__(self) -> str:
-        return f"{type(self).__qualname__}(prefix={type(self).__clientx_prefix__!r})"
+        cls = type(self)
+        return f"{cls.__qualname__}(prefix={cls.__clientx_prefix__!r}{_header_names(cls.__clientx_headers__)})"
 
 
 class Resource(_BaseResource):
@@ -264,20 +282,37 @@ class Resource(_BaseResource):
     ``api.users.get(1)`` then calls ``/users/1``. A resource can be mounted on
     another resource, but prefixes don't add up: each is the full prefix.
     ``ClientX``'s names, such as ``get``, are free for a resource's endpoints.
+
+    Class arguments go in the class statement, each by name: ``prefix=``,
+    ``tags=`` and ``headers=``.
     """
 
     __clientx_is_async__: ClassVar[bool] = False
 
-    def __init_subclass__(cls, *, prefix: str | None = None, tags: Sequence[str] | None = None, **kwargs: Any) -> None:
-        """Check the class, and apply its prefix and tags to its endpoints.
+    def __init_subclass__(
+        cls,
+        *,
+        prefix: str | None = None,
+        tags: Sequence[str] | None = None,
+        headers: Mapping[str, str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Check the class, and apply its prefix, tags and headers.
 
         The ``prefix=`` class argument, such as ``"/users"``, is joined onto
         each endpoint's path; a subclass without one keeps its parent's.
         ``tags=`` are added to the parent class's tags, then go before each
-        endpoint's own, each tag once.
+        endpoint's own, each tag once. ``headers=`` are merged over the parent
+        class's, then each endpoint's own over them, and sent with each request
+        the resource's own endpoints send, over the client's headers.
+
+        Raises:
+            DefinitionError: If ``headers`` sets the ``User-Agent``, a
+                credential, ``Cookie``, or a name or value that isn't ASCII, or
+                the class breaks a rule for endpoints or resources.
         """
         super().__init_subclass__(**kwargs)
-        set_up_resource(cls, base=Resource, prefix=prefix, tags=tags)
+        set_up_resource(cls, base=Resource, prefix=prefix, tags=tags, headers=headers)
 
 
 class AsyncResource(_BaseResource):
@@ -288,10 +323,17 @@ class AsyncResource(_BaseResource):
 
     __clientx_is_async__: ClassVar[bool] = True
 
-    def __init_subclass__(cls, *, prefix: str | None = None, tags: Sequence[str] | None = None, **kwargs: Any) -> None:
-        """Check the class and apply its prefix and tags, like ``Resource``."""
+    def __init_subclass__(
+        cls,
+        *,
+        prefix: str | None = None,
+        tags: Sequence[str] | None = None,
+        headers: Mapping[str, str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Check the class and apply its class arguments, as ``Resource``."""
         super().__init_subclass__(**kwargs)
-        set_up_resource(cls, base=AsyncResource, prefix=prefix, tags=tags)
+        set_up_resource(cls, base=AsyncResource, prefix=prefix, tags=tags, headers=headers)
 
 
 # --- Finding a call's client --------------------------------------------------

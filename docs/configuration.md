@@ -20,7 +20,7 @@ api = ExampleAPI("https://api.example.com", user_agent="my-app/1.0", timeout=5.0
 
 A `ClientX` is an `httpx2.Client`, so those options, and everything else httpx2 documents for a client, work as they do there. That includes changing `headers`, `params`, `auth` or `timeout` on a client after it's created: the change applies to every endpoint. Each client has its own connections, settings and credentials, so clients for production and staging, or one per account, can be used side by side.
 
-A client's `repr` shows its class, its base URL and its `User-Agent`, with any password in the base URL replaced by `[redacted]`: `ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')`.
+A client's `repr` shows its class, its base URL, its `User-Agent`, and the names of its class's `headers=` but not their values, with any password in the base URL replaced by `[redacted]`: `ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')`.
 
 For `async def` endpoints, `AsyncClientX` takes the same arguments and class arguments (see [Async clients](async.md)).
 
@@ -61,7 +61,7 @@ pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's win
 
 - A subclass's headers are merged over its parent's, name by name, whatever the case of each name.
 - Headers in `headers=` when creating a client win over the class's, name by name.
-- A [`Header()`](requests.md#headers) argument passed on a call wins over both for that request. One that isn't passed, or is `None`, is left out, so the client's header is sent.
+- A resource's or an endpoint's `headers=` win over both for that endpoint's requests, and a [`Header()`](requests.md#headers) argument passed on a call wins over all of them. One that isn't passed, or is `None`, is left out, so the next header in that order is sent (see [Headers](resources.md#headers)).
 - A class can't set the `User-Agent`, which its `user_agent=` goes in (see [User-Agent](#user-agent)), or credentials: `Authorization` and `Proxy-Authorization` go in each client's `auth=` (see [Authentication](#authentication)). It can't set `Cookie` either, which would replace the cookies httpx2 sends from the client's cookie jar: pass cookies with `cookies=` when creating the client. Those, and a name or value that isn't ASCII, raise `DefinitionError` when the class is defined.
 
 `base_url`, `user_agent` and `headers` are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.

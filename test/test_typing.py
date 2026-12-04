@@ -44,7 +44,7 @@ class User(BaseModel):
     name: str
 
 
-class Users(Resource, prefix="/users"):
+class Users(Resource, prefix="/users", headers={"X-Group": "users"}):
     @method.get("/{user_id}")
     def get(self, user_id: int) -> User: ...
 
@@ -58,7 +58,7 @@ class API(ClientX):
     @method.get("/health", include_in_tools=False)
     def health(self) -> Response: ...
 
-    @method.get("/logs")
+    @method.get("/logs", headers={"Accept": "text/plain"})
     def logs(self) -> Iterator[str]: ...
 
     @method.delete("/users/{user_id}", tags=("users", "write"))

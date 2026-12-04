@@ -72,6 +72,46 @@ class Admins(Users, tags=["admin"]):
 
 Each AI tool carries its endpoint's tags, so you can choose which tools to give a model by tag (see [Choosing tools](tools.md#choosing-tools)).
 
+## Headers
+
+`headers=` on a resource, or on an endpoint's decorator, sets headers that only those endpoints send, such as an API version for one group of endpoints, or the media type of an export:
+
+<!-- docs_src/resources/headers.py -->
+```python
+from typing import Annotated
+
+from clientx import ClientX, Header, Resource, method
+
+
+class Reports(Resource, prefix="/reports", headers={"X-API-Version": "2"}):
+    @method.get("/{report_id}")
+    def retrieve(self, report_id: int) -> dict[str, object]: ...
+
+    @method.get("/{report_id}/export", headers={"Accept": "text/csv"})
+    def export(self, report_id: int, accept: Annotated[str | None, Header()] = None) -> str: ...
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", headers={"X-API-Version": "1"}):
+    reports = Reports()
+
+
+api = ExampleAPI()
+csv = api.reports.export(7)  # X-API-Version: 2, Accept: text/csv
+tsv = api.reports.export(7, accept="text/tab-separated-values")  # the argument wins
+```
+
+Each request takes its headers from four places, and the most specific wins, name by name, whatever the case of each name:
+
+1. The client's: its class's `headers=`, and the `headers=` it's created with (see [Class defaults](configuration.md#class-defaults)).
+2. The resource's `headers=`.
+3. The decorator's `headers=`.
+4. A [`Header()`](requests.md#headers) argument passed on the call. One that isn't passed, or is `None`, is left out, so the fixed header is sent.
+
+- A resource's and an endpoint's headers are added to each request when it's built, not set on the client, so they win over the client's, including the `headers=` it's created with.
+- Like tags, a subclass's headers are merged over its parent's, and they're fixed when the class is defined: a resource mounted on another doesn't get its headers.
+- They're checked like a client class's when the class or decorator is defined: the `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, or a name or value that isn't ASCII, raises `DefinitionError`.
+- They aren't arguments, so they're not in an endpoint's AI tool.
+
 ## Mounting and nesting
 
 Mount an instance (`users = Users()`), not the class: `users = Users` raises `DefinitionError` when the class is defined. Calling an endpoint on a resource that isn't mounted on a client, such as `Users().retrieve(42)`, raises `DefinitionError` too.

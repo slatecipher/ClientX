@@ -13,9 +13,10 @@ from collections.abc import Mapping, Sequence
 from functools import cache
 from typing import TYPE_CHECKING
 
-from httpx2 import URL, Headers, InvalidURL
+from httpx2 import URL, InvalidURL
 
 from clientx._endpoint import checked_tags
+from clientx._headers import check_headers, merge_headers
 from clientx._registry import endpoint_for, tool_method_for
 from clientx.exceptions import DefinitionError
 
@@ -28,14 +29,6 @@ if TYPE_CHECKING:
 # The sync and the async base of each kind of class, by `__clientx_is_async__`,
 # for error messages.
 _CLIENT_BASES = ("ClientX", "AsyncClientX")
-# Headers a client class can't set, lowercase, with the fix for each.
-_CREDENTIALS_FIX = "pass credentials with auth="
-_FORBIDDEN_CLASS_HEADERS = {
-    "user-agent": "use the user_agent= class argument",
-    "authorization": _CREDENTIALS_FIX,
-    "cookie": "it would replace the client's cookies, so pass them with cookies=",
-    "proxy-authorization": _CREDENTIALS_FIX,
-}
 _RESOURCE_BASES = ("Resource", "AsyncResource")
 
 
@@ -64,9 +57,7 @@ def set_up_client(
         if base_url is not None:
             cls.__clientx_base_url__ = parse_base_url(base_url)
         if headers is not None:
-            merged = cls.__clientx_headers__.copy()
-            merged.update(_check_class_headers(headers))
-            cls.__clientx_headers__ = merged
+            cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, check_headers(headers))
     except ValueError as error:
         raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
     if user_agent is not None:
@@ -81,16 +72,19 @@ def set_up_resource(
     base: type[Resource | AsyncResource],
     prefix: str | None,
     tags: Sequence[str] | None,
+    headers: Mapping[str, str] | None,
 ) -> None:
     """Set up a new resource subclass: check it, and apply its prefix and tags.
 
     ``base`` is ``Resource`` or ``AsyncResource``, whose names the endpoints
-    can't use. A subclass without its own ``prefix`` keeps its parent's, and its
-    ``tags`` are added to its parent's, each tag once. The prefix is joined to
-    each endpoint's path now, so it's absolute: it doesn't depend on where the
-    resource is mounted. Each endpoint's request plan is worked out after the
-    join, because the prefix can add placeholders. The tags also go in front of
-    each ``@tool`` method's in the body.
+    can't use. A subclass without its own ``prefix`` keeps its parent's, its
+    ``tags`` are added to its parent's, each tag once, and its ``headers`` are
+    merged over its parent's. Each endpoint's own headers are merged over the
+    resource's, which don't pass to a resource mounted on it. The prefix is
+    joined to each endpoint's path now, so it's absolute: it doesn't depend on
+    where the resource is mounted. Each endpoint's request plan is worked out
+    after the join, because the prefix can add placeholders. The tags also go in
+    front of each ``@tool`` method's in the body.
     """
     _check_one_kind(cls, _RESOURCE_BASES)
     _check_member_names(cls, base, fix="Rename it.")
@@ -102,9 +96,15 @@ def set_up_resource(
         # Until now, `cls` inherits its parent's tags: add its own after them.
         own_tags = checked_tags(tags, f"'{cls.__qualname__}' can't have this class argument")
         cls.__clientx_tags__ = tuple(dict.fromkeys([*cls.__clientx_tags__, *own_tags]))
+    if headers is not None:
+        try:
+            cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, check_headers(headers))
+        except ValueError as error:
+            raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
     for endpoint in _claim_endpoints(cls):
         endpoint.raw_path = _join_path(cls.__clientx_prefix__, endpoint.raw_path)
         endpoint.tags = list(dict.fromkeys([*cls.__clientx_tags__, *endpoint.tags]))
+        endpoint.headers = merge_headers(cls.__clientx_headers__, endpoint.headers)
         endpoint.set_up_request_plan()
     tool_methods = {id(method): method for value in vars(cls).values() if (method := tool_method_for(value))}
     for tool_method in tool_methods.values():  # Each once, though it has a second name.
@@ -131,20 +131,6 @@ def check_mount(resource_name: str, *, is_async: bool, owner: type) -> None:
         other_client, other_resource = _CLIENT_BASES[not is_async], _RESOURCE_BASES[not is_async]
         message += f" For {'a' if is_async else 'an'} {other_client}, subclass {other_resource} instead."
     raise DefinitionError(message)
-
-
-def _check_class_headers(headers: Mapping[str, str]) -> Headers:
-    """Raise ``ValueError`` if a client class can't send one of ``headers``.
-
-    The message names the header but not its value, which may be a credential.
-    """
-    for name, value in headers.items():
-        fix = _FORBIDDEN_CLASS_HEADERS.get(name.lower())
-        if fix is None and not (name.isascii() and value.isascii()):
-            fix = "a header's name and value must be ASCII"
-        if fix is not None:
-            raise ValueError(f"headers= can't set {name!r}: {fix}.")
-    return Headers(headers)
 
 
 def parse_base_url(base_url: URL | str) -> URL:

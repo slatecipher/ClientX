@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A resource and an endpoint can set headers for their requests, with a `headers=` class argument on `Resource` and `AsyncResource` and a `headers=` option on each verb decorator, as in `@method.get("/export", headers={"Accept": "text/csv"})`. They're added to each request when it's built, so the most specific wins, name by name: the client's headers, then the resource's, then the endpoint's, then a `Header()` argument passed on the call. A resource subclass's headers are merged over its parent's, and a resource mounted on another doesn't get its headers. They're checked like a client class's `headers=`.
+
 ### Fixed
 
 - The verb decorators' and `@tool`'s `tags=` take any sequence of strings, such as a tuple, as a resource's `tags=` does. Type checkers used to reject anything but a list.
