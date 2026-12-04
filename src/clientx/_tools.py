@@ -70,7 +70,7 @@ from __future__ import annotations
 
 import inspect
 import re
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import NoneType
@@ -80,7 +80,7 @@ import httpx2
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
-from clientx._endpoint import ENDPOINT_EXTENSION
+from clientx._endpoint import ENDPOINT_EXTENSION, checked_tags
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
 from clientx._request_model import arguments_model, describe_errors
 from clientx._signature import NO_VALUE, ParameterKind, inspect_definition
@@ -424,7 +424,7 @@ def tool[F: Callable[..., Any]](
     read_only: bool = False,
     destructive: bool = False,
     idempotent: bool = False,
-    tags: list[str] | None = None,
+    tags: Sequence[str] | None = None,
 ) -> Callable[[F], F]:
     """Make a method of a client or resource a tool, beside its endpoints.
 
@@ -456,15 +456,15 @@ def tool[F: Callable[..., Any]](
                 f"'{func.__qualname__}' is an endpoint, so it's a tool already: instead of @tool, set its hints "
                 "with its verb's `tool_options=`."
             )
+        signature = inspect_definition(func, "Tool")
         tool_method = ToolMethod(
-            signature=inspect_definition(func, "Tool"),
+            signature=signature,
             read_only=read_only,
             destructive=destructive,
             idempotent=idempotent,
-            tags=list(dict.fromkeys(tags or ())),
+            tags=checked_tags(tags, f"Tool '{signature.qualname}'"),
         )
         _check_tool_method(tool_method)
-        signature = tool_method.signature
         try:
             tool_method.arguments_model = arguments_model(signature.qualname, signature.parameters[1:])
         except DefinitionError as error:

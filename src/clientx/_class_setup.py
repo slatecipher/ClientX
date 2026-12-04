@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from httpx2 import URL, Headers, InvalidURL
 
+from clientx._endpoint import checked_tags
 from clientx._registry import endpoint_for, tool_method_for
 from clientx.exceptions import DefinitionError
 
@@ -99,7 +100,8 @@ def set_up_resource(
         cls.__clientx_prefix__ = prefix
     if tags is not None:
         # Until now, `cls` inherits its parent's tags: add its own after them.
-        cls.__clientx_tags__ = tuple(dict.fromkeys([*cls.__clientx_tags__, *tags]))
+        own_tags = checked_tags(tags, f"'{cls.__qualname__}' can't have this class argument")
+        cls.__clientx_tags__ = tuple(dict.fromkeys([*cls.__clientx_tags__, *own_tags]))
     for endpoint in _claim_endpoints(cls):
         endpoint.raw_path = _join_path(cls.__clientx_prefix__, endpoint.raw_path)
         endpoint.tags = list(dict.fromkeys([*cls.__clientx_tags__, *endpoint.tags]))

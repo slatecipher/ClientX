@@ -11,7 +11,7 @@ resource's prefix and tags onto ``raw_path`` and ``tags``, and calls
 
 import functools
 import inspect
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from dataclasses import InitVar, dataclass, field
 from types import NoneType
 from typing import Any, get_origin
@@ -363,6 +363,20 @@ class Endpoint:
         request_arguments["timeout"] = self.timeout
         request_arguments["extensions"] = {ENDPOINT_EXTENSION: self.label}
         return url, request_arguments
+
+
+def checked_tags(tags: Sequence[str] | None, where: str) -> list[str]:
+    """Return ``tags`` as a list, each once, in order.
+
+    A string is a sequence of strings too, so ``tags="users"`` would make each
+    character a tag: raise ``DefinitionError`` for one, its message starting
+    with ``where``, such as ``"Endpoint 'list_users'"``.
+    """
+    if isinstance(tags, str):
+        raise DefinitionError(
+            f"{where}: tags={tags!r} is a string, so each character would be a tag. Pass a list: tags=[{tags!r}]."
+        )
+    return list(dict.fromkeys(tags or ()))
 
 
 def _function_of(decoder: Decoder) -> object:

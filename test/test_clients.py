@@ -12,6 +12,7 @@ import clientx
 from clientx import AsyncClientX, AsyncResource, ClientX, DefinitionError, Resource, method
 from clientx._registry import endpoint_for
 from clientx._types import AsyncHttpxClientOptions, BuildRequestKwargs, HttpxClientOptions
+from clientx.tools import tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -463,6 +464,21 @@ def test_a_resource_subclass_adds_its_tags_to_its_parents() -> None:
     assert tags_of(Guests.list_guests) == ["users"]
     # An inherited endpoint keeps the tags of the class that declares it.
     assert tags_of(Admins.retrieve) == ["users"]
+
+
+def test_tags_given_as_a_string_fail() -> None:
+    message = "tags='users' is a string, so each character would be a tag. Pass a list: tags=['users']."
+    with pytest.raises(DefinitionError, match=re.escape(f"'Users' can't have this class argument: {message}")):
+        type("Users", (Resource,), {}, tags="users")
+    with pytest.raises(DefinitionError, match=r"Endpoint '.*\.retrieve': " + re.escape(message)):
+
+        @method.get("/users", tags="users")
+        def retrieve(self: Any) -> None: ...
+
+    with pytest.raises(DefinitionError, match=r"Tool '.*\.summary': " + re.escape(message)):
+
+        @tool(tags="users")
+        def summary(self: Any) -> None: ...
 
 
 def test_a_mounted_resource_keeps_its_own_tags() -> None:

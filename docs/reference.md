@@ -122,7 +122,7 @@ method.get(
     decoder: Callable[[Response], T] | None = None,
     stream: bool = False,
     deprecated: str | None = None,
-    tags: list[str] | None = None,
+    tags: Sequence[str] | None = None,
     tool_options: ToolOptions | None = None,
     include_in_tools: bool = True,
     timeout: float | Timeout | None = ...,  # the client's
@@ -230,7 +230,7 @@ from clientx.tools import Tool, ToolError, ToolOptions, list_tools
 
 list_tools(client: ClientX | AsyncClientX) -> list[Tool]
 ToolOptions(*, read_only: bool | None = None, destructive: bool | None = None, idempotent: bool | None = None)
-@tool(*, read_only: bool = False, destructive: bool = False, idempotent: bool = False, tags: list[str] | None = None)
+@tool(*, read_only: bool = False, destructive: bool = False, idempotent: bool = False, tags: Sequence[str] | None = None)
 
 tool.call(arguments: Mapping[str, Any] | None = None) -> Any  # on a ClientX
 await tool.acall(arguments: Mapping[str, Any] | None = None) -> Any  # on an AsyncClientX
