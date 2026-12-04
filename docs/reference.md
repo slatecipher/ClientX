@@ -17,6 +17,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`. |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
+| [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
@@ -129,6 +130,7 @@ method.get(
     include_in_tools: bool = True,
     timeout: float | Timeout | None = ...,  # the client's
     raise_for_status: bool | None = None,  # the client's
+    dump_options: DumpOptions | None = None,
 )
 ```
 
@@ -146,6 +148,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `httpx2.HTTPStatusError`. |
+| `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
 
 The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns:
 

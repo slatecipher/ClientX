@@ -54,7 +54,7 @@ from pydantic_core import to_jsonable_python
 
 from clientx._paths import PathPlaceholder
 from clientx._request_routes import FieldRoute
-from clientx._types import BuildRequestKwargs, HttpxArgument
+from clientx._types import BuildRequestKwargs, DumpOptions, HttpxArgument
 from clientx.exceptions import ArgumentError
 
 # The arguments whose values are sent as text under a key.
@@ -63,7 +63,10 @@ _TEXT_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxA
 
 # --- Entry point --------------------------------------------------------------
 def build_request(
-    path: tuple[str | PathPlaceholder, ...], routes: Sequence[FieldRoute], validated: BaseModel
+    path: tuple[str | PathPlaceholder, ...],
+    routes: Sequence[FieldRoute],
+    validated: BaseModel,
+    dump_options: DumpOptions,
 ) -> tuple[str, BuildRequestKwargs]:
     """Return the URL path and the ``build_request`` arguments for one call.
 
@@ -72,13 +75,18 @@ def build_request(
         routes: Where each of the request model's fields goes.
         validated: The request model, validated from the arguments the caller
             passed, so its ``model_fields_set`` is what was passed.
+        dump_options: The endpoint's options, passed to every ``model_dump``.
 
     Raises:
         ArgumentError: If a path value would change which path is called, a
             value can't become text or JSON, or a header name or value isn't
             ASCII.
     """
-    in_path = {route.name: _dump_text(validated, route) for route in routes if route.argument is HttpxArgument.URL}
+    in_path = {
+        route.name: _dump_text(validated, route, dump_options)
+        for route in routes
+        if route.argument is HttpxArgument.URL
+    }
     url = _build_path(path, in_path)
     # Each argument's keyed values: params, headers, data and json. Files are a
     # list of pairs instead, so one field can repeat.
@@ -87,11 +95,11 @@ def build_request(
     request_arguments: dict[str, object] = {}
     for route in routes:
         if route.argument in _TEXT_ARGUMENTS and not route.send.json_part:
-            keyed.setdefault(route.argument, {}).update(_text_values(route, _dump_text(validated, route)))
+            keyed.setdefault(route.argument, {}).update(_text_values(route, _dump_text(validated, route, dump_options)))
         elif route.argument is HttpxArgument.JSON:
-            _add_json(validated, route, keyed, request_arguments)
+            _add_json(validated, route, keyed, request_arguments, dump_options)
         elif route.argument is HttpxArgument.DATA:  # A form's JSON part.
-            if (value := _dump_json(validated, route)) is not None and value is not _LEFT_OUT:
+            if (value := _dump_json(validated, route, dump_options)) is not None and value is not _LEFT_OUT:
                 files.append((route.key, (None, _encode_json(route, value), "application/json")))
         elif route.argument is HttpxArgument.FILES:
             files.extend((route.key, file) for file in _files(getattr(validated, route.name)))
@@ -110,6 +118,7 @@ def _add_json(
     route: FieldRoute,
     keyed: dict[HttpxArgument, dict[str, object]],
     request_arguments: dict[str, object],
+    dump_options: DumpOptions,
 ) -> None:
     """Add a ``Json()`` route's value: the whole body, or a field of it.
 
@@ -117,7 +126,7 @@ def _add_json(
     ``None``, or a whole body of ``None``, sends nothing. It changes ``keyed``
     or ``request_arguments`` in place.
     """
-    value = _dump_json(validated, route)
+    value = _dump_json(validated, route, dump_options)
     if value is _LEFT_OUT or (value is None and (route.whole_body or route.name not in validated.model_fields_set)):
         return
     if route.whole_body:
@@ -127,7 +136,7 @@ def _add_json(
 
 
 # --- Dumping values -----------------------------------------------------------
-def _dump_text(validated: BaseModel, route: FieldRoute) -> object:
+def _dump_text(validated: BaseModel, route: FieldRoute, dump_options: DumpOptions) -> object:
     """Return a text field's value in JSON form, by attribute name.
 
     Nested models are dumped by attribute name, which the routes map to keys.
@@ -139,7 +148,7 @@ def _dump_text(validated: BaseModel, route: FieldRoute) -> object:
     """
     with _guard_argument(route.name):
         # A value exclude_if leaves out of the dump is None here: left out.
-        return validated.model_dump(mode="json", include={route.name}, fallback=str).get(route.name)
+        return validated.model_dump(mode="json", include={route.name}, fallback=str, **dump_options).get(route.name)
 
 
 # What _dump_json returns for a value exclude_if leaves out of the dump.
@@ -151,7 +160,7 @@ _SERIALIZABLE_HINT = (
 )
 
 
-def _dump_json(validated: BaseModel, route: FieldRoute) -> object:
+def _dump_json(validated: BaseModel, route: FieldRoute, dump_options: DumpOptions) -> object:
     """Return a JSON field's, body's or part's value as JSON-ready data.
 
     It's ``_LEFT_OUT`` if ``exclude_if`` leaves it out. Its models are dumped by
@@ -165,7 +174,7 @@ def _dump_json(validated: BaseModel, route: FieldRoute) -> object:
             or infinity.
     """
     with _guard_argument(route.name, "as JSON", hint=_SERIALIZABLE_HINT):
-        dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True)
+        dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True, **dump_options)
     if not dumped:
         return _LEFT_OUT
     # The one field dumped, under its alias.

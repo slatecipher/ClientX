@@ -11,7 +11,7 @@ from clientx._decoding import adecode, araise_status_error, decode, raise_status
 from clientx._endpoint import Endpoint, checked_tags
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
-from clientx._types import Decoder, MethodType, ToolOptions, UseClientDefault
+from clientx._types import Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault
 from clientx.exceptions import DefinitionError
 
 
@@ -91,6 +91,7 @@ class Method:
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
+        dump_options: DumpOptions | None = None,
     ) -> EndpointDecorator: ...
     @overload
     def __call__[D](
@@ -106,6 +107,7 @@ class Method:
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
+        dump_options: DumpOptions | None = None,
     ) -> DecodedEndpointDecorator[D]: ...
     def __call__(
         self,
@@ -120,6 +122,7 @@ class Method:
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
+        dump_options: DumpOptions | None = None,
     ) -> Any:
         """Return the decorator that turns a method into an endpoint.
 
@@ -155,6 +158,8 @@ class Method:
                 the client's, and ``None`` turns it off.
             raise_for_status: Whether a 4xx or 5xx response raises
                 ``httpx2.HTTPStatusError``; ``None`` uses the client's setting.
+            dump_options: How the endpoint's parameter values are dumped; see
+                ``DumpOptions``.
         """
         path = _checked_path(self.method, path)
 
@@ -173,6 +178,7 @@ class Method:
                 deprecated=deprecated,
                 tool_options=tool_options,
                 include_in_tools=include_in_tools,
+                dump_options=dump_options or DumpOptions(),
             )
 
             @wraps(func)

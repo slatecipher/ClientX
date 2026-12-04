@@ -17,6 +17,9 @@ builds its error next to it.
   alias, since it's matched to its placeholder by name, no ``Send``, and a
   type that can't be ``None``, which would always fail at the call, and that
   dumps to a plain value.
+- A parameter that fills a placeholder can't have a default when the
+  endpoint's ``dump_options=`` sets ``exclude_unset`` or ``exclude_defaults``:
+  the default would leave it out, and the path can't be filled without it.
 - Every other parameter needs a helper, which says where it goes, and that
   helper can't be ``Url()``: there's no placeholder for it to fill.
 - A value is judged by what it dumps to, from the model's serialization
@@ -86,7 +89,7 @@ from clientx._request_schema import (
     sent_key,
     spread_keys,
 )
-from clientx._types import HttpxArgument, Send
+from clientx._types import DumpOptions, HttpxArgument, Send
 from clientx.exceptions import DefinitionError
 
 # Each helper as written, for messages.
@@ -128,13 +131,21 @@ _ANOTHER_TYPE = (
 
 
 # --- Entry point --------------------------------------------------------------
-def check_request_model(path_template: str, model: type[BaseModel], schema: JsonSchemaValue, *, is_async: bool) -> None:
+def check_request_model(
+    path_template: str,
+    model: type[BaseModel],
+    schema: JsonSchemaValue,
+    *,
+    is_async: bool,
+    dump_options: DumpOptions,
+) -> None:
     """Raise ``DefinitionError`` at the first rule the model breaks.
 
     ``path_template`` is the endpoint's final path, a resource's prefix joined
-    on; ``schema`` is the model's, from ``request_schema``; and ``is_async``
-    says whether the endpoint is ``async def``, which a streamed body must
-    match. The rules are in the module docstring.
+    on; ``schema`` is the model's, from ``request_schema``; ``is_async`` says
+    whether the endpoint is ``async def``, which a streamed body must match;
+    and ``dump_options`` are the endpoint's. The rules are in the module
+    docstring.
     """
     placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
     if missing := [placeholder for placeholder in placeholders if placeholder.name not in model.model_fields]:
@@ -148,7 +159,9 @@ def check_request_model(path_template: str, model: type[BaseModel], schema: Json
         if error := _find_secret_error(name, field_info) or _find_marked_model_field_error(name, field_info):
             raise error
         if placeholder := by_name.get(name):
-            if error := _find_path_parameter_error(path_template, placeholder, name, field_info, field_schema):
+            if error := _find_path_parameter_error(
+                path_template, placeholder, name, field_info, field_schema
+            ) or _find_excluded_path_default_error(path_template, placeholder, name, field_info, dump_options):
                 raise error
             continue
         argument = get_httpx_argument(field_info)
@@ -282,6 +295,21 @@ def _find_path_parameter_error(
     if any(isinstance(meta, Send) for meta in field_info.metadata):
         return DefinitionError(f"{fills}, so Send doesn't apply to it. Remove it.")
     return None
+
+
+def _find_excluded_path_default_error(
+    path_template: str, placeholder: PathPlaceholder, name: str, field_info: FieldInfo, dump_options: DumpOptions
+) -> DefinitionError | None:
+    """Return the error for a path parameter's default the dump leaves out."""
+    excluding = [option for option in ("exclude_unset", "exclude_defaults") if dump_options.get(option)]
+    if field_info.is_required() or not excluding:
+        return None
+    options = " and ".join(f"{option}=True" for option in excluding)
+    return DefinitionError(
+        f"Parameter {name!r} fills {placeholder} in the path {path_template!r}, so it can't have a default with "
+        f"dump_options {options}: the default would be left out, and the path can't be filled without it. Remove "
+        "the default, or the option."
+    )
 
 
 # --- Where a parameter goes ---------------------------------------------------

@@ -21,6 +21,7 @@ def test_package_exports() -> None:
             "ClientX",
             "Resource",
             "Body",
+            "DumpOptions",
             "File",
             "Form",
             "Header",
@@ -40,7 +41,17 @@ def test_package_exports() -> None:
 
 def test_submodule_exports() -> None:
     assert method.__all__ == ["delete", "get", "head", "options", "patch", "post", "put"]
-    assert sorted(arguments.__all__) == ["Body", "File", "Form", "Header", "Json", "Query", "Send", "Url"]
+    assert sorted(arguments.__all__) == [
+        "Body",
+        "DumpOptions",
+        "File",
+        "Form",
+        "Header",
+        "Json",
+        "Query",
+        "Send",
+        "Url",
+    ]
     assert sorted(exceptions.__all__) == ["ArgumentError", "ClientXError", "DefinitionError", "ToolError"]
     assert sorted(tools.__all__) == ["Tool", "ToolError", "ToolOptions", "list_tools", "tool"]
     assert fastmcp.__all__ == ["fastmcp_tool"]

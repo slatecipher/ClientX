@@ -12,10 +12,23 @@ from typing import Annotated, Any, BinaryIO
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field, RootModel, SerializeAsAny, SkipValidation
+from pydantic import BaseModel, Field, RootModel, SerializationInfo, SerializeAsAny, SkipValidation, field_serializer
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
-from clientx import ArgumentError, AsyncClientX, Body, ClientX, DefinitionError, File, Form, Json, Query, Send, method
+from clientx import (
+    ArgumentError,
+    AsyncClientX,
+    Body,
+    ClientX,
+    DefinitionError,
+    DumpOptions,
+    File,
+    Form,
+    Json,
+    Query,
+    Send,
+    method,
+)
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -380,7 +393,7 @@ def test_query_parameters_go_with_any_body(mock_transport: MockTransport) -> Non
     ]
 
 
-# JSON: null, and Send's dump options
+# JSON: null, and the dump options of Send and dump_options=
 
 
 class Profile(BaseModel):
@@ -447,6 +460,39 @@ def test_a_json_value_pydantic_cant_serialize_raises_before_sending(mock_transpo
         API(BASE_URL, transport=mock_transport(sent)).create(Opaque(), "x")
     assert caught.value.parameter == "price"
     assert sent == []
+
+
+class Price(BaseModel):
+    amount: int
+
+    @field_serializer("amount")
+    def _with_currency(self, amount: int, info: SerializationInfo) -> str:
+        return f"{amount} {(info.context or {}).get('currency', '')}".strip()
+
+
+@pytest.mark.parametrize(
+    ("dump_options", "body", "expected"),
+    [
+        pytest.param(DumpOptions(exclude_none=True), Profile(), {"name": "sam"}, id="exclude_none"),
+        pytest.param(DumpOptions(exclude_unset=True), Profile(name="ada"), {"name": "ada"}, id="exclude_unset"),
+        pytest.param(
+            DumpOptions(exclude_defaults=True), Profile(nickname="sammy"), {"nickname": "sammy"}, id="exclude_defaults"
+        ),
+        pytest.param(DumpOptions(context={"currency": "EUR"}), Price(amount=5), {"amount": "5 EUR"}, id="context"),
+    ],
+)
+def test_dump_options_change_how_values_are_dumped(
+    mock_transport: MockTransport, dump_options: DumpOptions, body: BaseModel, expected: object
+) -> None:
+    body_type = type(body)
+
+    class API(ClientX):
+        @method.post("/items", dump_options=dump_options)
+        def create(self, body: Annotated[body_type, Json()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).create(body)
+    assert json.loads(only_request(sent).content) == expected
 
 
 class Reading(BaseModel):

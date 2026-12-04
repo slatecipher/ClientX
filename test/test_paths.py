@@ -8,7 +8,18 @@ from typing import Annotated, Any, Literal
 import httpx2
 import pytest
 
-from clientx import ArgumentError, AsyncClientX, AsyncResource, ClientX, DefinitionError, Query, Resource, Url, method
+from clientx import (
+    ArgumentError,
+    AsyncClientX,
+    AsyncResource,
+    ClientX,
+    DefinitionError,
+    DumpOptions,
+    Query,
+    Resource,
+    Url,
+    method,
+)
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -293,6 +304,15 @@ def test_a_placeholders_parameter_must_be_a_plain_value(annotation: Any, message
         class API(ClientX):
             @method.get("/items/{item}")
             def fetch(self, item: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+
+@pytest.mark.parametrize("option", ["exclude_unset", "exclude_defaults"])
+def test_a_path_parameter_cant_have_a_default_its_dump_options_leave_out(option: str) -> None:
+    with pytest.raises(DefinitionError, match=re.escape(f"so it can't have a default with dump_options {option}=True")):
+
+        class API(ClientX):
+            @method.get("/items/{item}", dump_options=DumpOptions(**{option: True}))
+            def fetch(self, item: str = "latest") -> None: ...
 
 
 def test_a_path_parameter_without_an_annotation_takes_any_value(mock_transport: MockTransport) -> None:
