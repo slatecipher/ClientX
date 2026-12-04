@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Added
 
 - A resource and an endpoint can set headers for their requests, with a `headers=` class argument on `Resource` and `AsyncResource` and a `headers=` option on each verb decorator, as in `@method.get("/export", headers={"Accept": "text/csv"})`. They're added to each request when it's built, so the most specific wins, name by name: the client's headers, then the resource's, then the endpoint's, then a `Header()` argument passed on the call. A resource subclass's headers are merged over its parent's, and a resource mounted on another doesn't get its headers. They're checked like a client class's `headers=`.
@@ -132,7 +134,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/slatecipher/ClientX/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/slatecipher/ClientX/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/slatecipher/ClientX/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/slatecipher/ClientX/compare/v0.6.0...v0.6.1
