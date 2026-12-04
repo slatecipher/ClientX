@@ -35,7 +35,17 @@ import httpx2
 import pytest
 from pydantic import BaseModel
 
-from clientx import AsyncClientX, AsyncResource, ClientX, DefinitionError, Query, Resource, Response, method
+from clientx import (
+    AsyncClientX,
+    AsyncResource,
+    ClientX,
+    DefinitionError,
+    DumpOptions,
+    Query,
+    Resource,
+    Response,
+    method,
+)
 from clientx.tools import ToolOptions, tool
 
 
@@ -61,7 +71,7 @@ class API(ClientX):
     @method.get("/logs", headers={"Accept": "text/plain"})
     def logs(self) -> Iterator[str]: ...
 
-    @method.delete("/users/{user_id}", tags=("users", "write"))
+    @method.delete("/users/{user_id}", tags=("users", "write"), dump_options=DumpOptions(exclude_none=True))
     def delete_user(self, user_id: int, /) -> None: ...
 
     @tool(read_only=True, tags=("users",))
@@ -108,6 +118,12 @@ def test_endpoints_keep_their_parameters() -> None:
     api.list_users(page="2")  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
     with pytest.raises(TypeError):
         api.delete_user(user_id=1)  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]
+
+
+def test_dump_options_takes_only_the_options_clientx_leaves_open() -> None:
+    # ClientX sets mode, include, by_alias and fallback itself: passing one
+    # again would raise TypeError on every call.
+    DumpOptions(mode="python")  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]
 
 
 def test_resource_endpoints_keep_their_signatures() -> None:

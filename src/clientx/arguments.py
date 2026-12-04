@@ -42,12 +42,15 @@ helper, and the argument it marks:
 ``Send`` changes how a parameter is sent, put next to its helper in
 ``Annotated``: ``ids: Annotated[list[str], Json(), Send(embed=True)]`` sends a
 lone list as ``{"ids": [...]}`` rather than as the whole body.
+
+``DumpOptions``, a verb's ``dump_options=``, sets how an endpoint's values are
+dumped, such as ``dump_options=DumpOptions(exclude_none=True)``.
 """
 
 from pydantic import Field
 
 from clientx._arguments import bind_argument
-from clientx._types import HttpxArgument, Send
+from clientx._types import DumpOptions, HttpxArgument, Send
 
 Url = bind_argument("Url", HttpxArgument.URL, Field)
 Query = bind_argument("Query", HttpxArgument.PARAMS, Field)
@@ -57,4 +60,4 @@ Form = bind_argument("Form", HttpxArgument.DATA, Field)
 File = bind_argument("File", HttpxArgument.FILES, Field)
 Json = bind_argument("Json", HttpxArgument.JSON, Field)
 
-__all__ = ["Body", "File", "Form", "Header", "Json", "Query", "Send", "Url"]
+__all__ = ["Body", "DumpOptions", "File", "Form", "Header", "Json", "Query", "Send", "Url"]

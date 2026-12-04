@@ -327,3 +327,30 @@ class BuildRequestKwargs(TypedDict, total=False):
 
     ClientX sets ``clientx.endpoint``, the endpoint's label, for messages.
     """
+
+
+# --- Dump options -------------------------------------------------------------
+class DumpOptions(TypedDict, total=False):
+    """Options for dumping an endpoint's values, from ``BaseModel.model_dump``.
+
+    Only those a caller has a reason to change: ClientX sets ``mode``,
+    ``include``, ``by_alias`` and ``fallback`` itself, as the request needs.
+    The endpoint's parameters are fields too, so the ``exclude_*`` options
+    leave out parameters as well as the fields of a model value: with
+    ``exclude_unset``, a parameter the caller didn't pass isn't sent, even with
+    a default. A path parameter must always be sent, so it can't have a default
+    with ``exclude_unset`` or ``exclude_defaults``. A subclass's extra fields
+    are left out; annotate the parameter ``SerializeAsAny[...]`` to send them.
+    """
+
+    exclude_unset: bool
+    """Leave out fields, and parameters, that weren't set explicitly."""
+
+    exclude_none: bool
+    """Leave out fields, and parameters, that are ``None``."""
+
+    exclude_defaults: bool
+    """Leave out fields, and parameters, equal to their default."""
+
+    context: Any | None
+    """Extra context passed to serializers."""

@@ -327,7 +327,7 @@ The helper says where a parameter goes; `Send` says how it's sent there. Put it 
 | `embed=True` | `Json()` | Sends a lone JSON parameter under its alias or name, as a field of a JSON object, instead of as the whole body. FastAPI's `Body(embed=True)` does the same for the request it receives. |
 | `json_part=True` | `Form()` | Sends the parameter's value as its own part of a multipart form, as JSON with the `application/json` content type, as some APIs take next to files (see [Forms and files](#forms-and-files)). |
 
-To leave out a value, use pydantic's `exclude_if` on the helper, which takes `pydantic.Field`'s arguments: `note: Annotated[str | None, Json(exclude_if=lambda v: v is None)] = None` leaves `note` out when it's `None`. On a model's fields, use `Field(exclude_if=...)`.
+To leave out a value, use pydantic's `exclude_if` on the helper, which takes `pydantic.Field`'s arguments: `note: Annotated[str | None, Json(exclude_if=lambda v: v is None)] = None` leaves `note` out when it's `None`. On a model's fields, use `Field(exclude_if=...)`. To leave out every `None`, unset or default value of an endpoint, see [Dump options](#dump-options).
 
 Many APIs take a body such as `{"ids": [...]}`. Without `embed`, a lone `ids: Annotated[list[str], Json()]` would be the whole body, `[...]`:
 
@@ -354,6 +354,56 @@ To send it under another name, give it an alias with its helper: `ids: Annotated
 With several `Send` in one `Annotated`, such as one from a `type` alias and one on the parameter, the last one wins whole, as the last helper does.
 
 An option on a part that doesn't take it, such as `embed` outside `Json()`, does nothing. A `Send` on a path parameter, nested inside the parameter's type, or on a model's field raises `DefinitionError` when the class is defined.
+
+## Dump options
+
+ClientX dumps each value with pydantic's `model_dump` in JSON mode. A verb's `dump_options=` takes a `DumpOptions`, whose options are passed on to it for every value of the endpoint:
+
+| Option | Effect |
+|---|---|
+| `exclude_unset=True` | Leaves out fields that weren't set, so a PATCH sends only what changes. |
+| `exclude_none=True` | Leaves out fields that are `None`, rather than sending `null`. |
+| `exclude_defaults=True` | Leaves out fields equal to their default. |
+| `context=...` | Passed to your serializers, as `info.context`. |
+
+<!-- docs_src/requests/dump_options.py -->
+```python
+import datetime
+from typing import Annotated
+
+from clientx import ClientX, DumpOptions, Json, Response, method
+from pydantic import BaseModel, SerializationInfo, field_serializer
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str | None = None
+    bio: str | None = None
+
+
+class Event(BaseModel):
+    name: str
+    day: datetime.date
+
+    @field_serializer("day")
+    def _day(self, day: datetime.date, info: SerializationInfo) -> str:
+        context: dict[str, str] = info.context or {}
+        return day.strftime(context.get("date_format", "%Y-%m-%d"))
+
+
+class AccountAPI(ClientX):
+    @method.patch("/me", dump_options=DumpOptions(exclude_unset=True))
+    def update_profile(self, update: Annotated[ProfileUpdate, Json()]) -> Response: ...
+
+    @method.post("/events", dump_options=DumpOptions(context={"date_format": "%d/%m/%Y"}))
+    def create_event(self, event: Annotated[Event, Json()]) -> Response: ...
+```
+
+- `update_profile(ProfileUpdate(bio="Hi"))` sends `PATCH /me` with the JSON body `{"bio":"Hi"}`. Without the option, it would be `{"display_name":null,"bio":"Hi"}`.
+- `create_event(Event(name="Launch", day=datetime.date(2026, 12, 4)))` sends `POST /events` with the JSON body `{"name":"Launch","day":"04/12/2026"}`.
+
+The endpoint's parameters are fields too, so the `exclude_*` options leave out parameters as well as the fields of a model. With `exclude_unset`, a parameter the caller didn't pass isn't sent, even with a default: `page: Annotated[int, Query()] = 1` sends no `page` unless it's passed. A path parameter must always be sent, so one with a default raises `DefinitionError` with `exclude_unset` or `exclude_defaults`, when the class is defined.
+
+To leave out one value rather than every value that matches, use `exclude_if` (see [Send](#send)).
 
 ## Where a helper goes
 

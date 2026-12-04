@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A resource and an endpoint can set headers for their requests, with a `headers=` class argument on `Resource` and `AsyncResource` and a `headers=` option on each verb decorator, as in `@method.get("/export", headers={"Accept": "text/csv"})`. They're added to each request when it's built, so the most specific wins, name by name: the client's headers, then the resource's, then the endpoint's, then a `Header()` argument passed on the call. A resource subclass's headers are merged over its parent's, and a resource mounted on another doesn't get its headers. They're checked like a client class's `headers=`.
+- A verb's `dump_options=` takes a `DumpOptions`, passed to pydantic's `model_dump` for every value of the endpoint: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. `@method.patch("/me", dump_options=DumpOptions(exclude_unset=True))` sends only the fields a model was given, and `context=` reaches your serializers as `info.context`. The endpoint's parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError` when the class is defined.
 
 ### Fixed
 

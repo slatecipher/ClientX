@@ -30,7 +30,7 @@ from clientx._request_routes import FieldRoute, plan_routes
 from clientx._request_rules import check_request_model
 from clientx._request_schema import request_schema
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
-from clientx._types import BuildRequestKwargs, Decoder, MethodType, ToolOptions, UseClientDefault
+from clientx._types import BuildRequestKwargs, Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault
 from clientx.exceptions import DefinitionError
 
 # What each HTTP method implies for the tool hints ``tool_options=`` leaves out.
@@ -82,6 +82,8 @@ class Endpoint:
             with ``-> Response``, and without a ``decoder=``.
         include_in_tools: The decorator's ``include_in_tools=``: ``False``
             keeps the endpoint out of ``list_tools``, whatever its types.
+        dump_options: The decorator's ``dump_options=``: how the endpoint's
+            parameter values are dumped.
         read_only: A hint for tools: calling the endpoint changes nothing.
             Like ``destructive`` and ``idempotent``, it's the decorator's
             ``tool_options=`` setting, or else what the HTTP method implies.
@@ -119,6 +121,7 @@ class Endpoint:
     raise_for_status: bool | None = field(default=None)
     stream_response: bool = field(default=False)
     include_in_tools: bool = field(default=True)
+    dump_options: DumpOptions = field(default_factory=DumpOptions)
     owner: type | None = field(default=None)
     tool_options: InitVar[ToolOptions | None] = None
     fixed_headers: InitVar[Mapping[str, str] | None] = None
@@ -341,7 +344,13 @@ class Endpoint:
         try:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
             schema = request_schema(self.request_model)
-            check_request_model(self.raw_path, self.request_model, schema, is_async=self.signature.is_async)
+            check_request_model(
+                self.raw_path,
+                self.request_model,
+                schema,
+                is_async=self.signature.is_async,
+                dump_options=self.dump_options,
+            )
             self.request_routes = plan_routes(self.request_model, self.raw_path, schema)
             self.request_path = parse_path(self.raw_path)
             self.label = f"{self.method} {self.raw_path or '/'}"
@@ -372,7 +381,7 @@ class Endpoint:
             )
         passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
         validated = validate_call(self.request_model, passed, self.signature.qualname)
-        url, request_arguments = build_request(self.request_path, self.request_routes, validated)
+        url, request_arguments = build_request(self.request_path, self.request_routes, validated, self.dump_options)
         if self.headers:
             request_arguments["headers"] = merge_headers(self.headers, Headers(request_arguments.get("headers")))
         request_arguments["timeout"] = self.timeout
