@@ -275,17 +275,18 @@ def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[R
     annotations are left alone.
 
     Raises:
-        DefinitionError: If an annotation can't be evaluated, such as a class
-            imported only under ``TYPE_CHECKING``, or a declared resource has a
-            value or is of the other kind.
+        DefinitionError: If an annotation can't be evaluated, such as one
+            naming a class imported only under ``TYPE_CHECKING`` or defined
+            after ``cls``, or a declared resource has a value or is of the
+            other kind.
     """
     try:
         annotations = inspect.get_annotations(cls, eval_str=True)
     except NameError as error:
         raise DefinitionError(
-            f"'{cls.__qualname__}' has an annotation that can't be evaluated: {error}. A resource's annotations "
-            "are read when it's defined, to find the resources it declares, so import their classes at runtime, "
-            "not only under TYPE_CHECKING."
+            f"'{cls.__qualname__}' has an annotation that can't be evaluated: {error}. ClientX evaluates a "
+            "resource's annotations when the class is defined, to find the resources it declares: import the "
+            "types they name at runtime, not only under TYPE_CHECKING, and define them before the class."
         ) from error
     declared: dict[str, type[Resource | AsyncResource]] = {}
     for name, annotation in annotations.items():

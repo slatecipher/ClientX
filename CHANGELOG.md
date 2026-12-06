@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- A resource's annotations are evaluated when the class is defined, to find the resources it declares. One that can't be evaluated, such as a class imported only under `TYPE_CHECKING` with `from __future__ import annotations`, raises `DefinitionError`: import the class at runtime.
+- A resource's annotations are evaluated when the class is defined, to find the resources it declares. One that can't be evaluated raises `DefinitionError`, such as one naming a class imported only under `TYPE_CHECKING`, or defined further down the module, with `from __future__ import annotations` or on Python 3.14. Import the class at runtime, and define it before the resource. With Ruff's `TC` rules, add `clientx.Resource` and `clientx.AsyncResource` to `runtime-evaluated-base-classes`.
 
 ## [0.10.0] - 2026-12-06
 
