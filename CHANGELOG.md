@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-06
+
 ### Changed
 
 - ClientX needs httpx2 2.17.0 or later, up from 2.10.0. It fixes `RuntimeError: aclose(): asynchronous generator is already running` when an async client's streamed response is still open at shutdown or garbage collection, and lets a cancelled `aclose()` be retried, so a streamed endpoint's response is always closed. It also uses less CPU per request.
@@ -138,7 +140,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/slatecipher/ClientX/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/slatecipher/ClientX/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/slatecipher/ClientX/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/slatecipher/ClientX/compare/v0.6.1...v0.7.0
