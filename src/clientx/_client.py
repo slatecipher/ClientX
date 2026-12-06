@@ -245,6 +245,8 @@ class _BaseResource:
     __clientx_prefix__: ClassVar[str] = ""
     __clientx_tags__: ClassVar[tuple[str, ...]] = ()
     __clientx_headers__: ClassVar[Headers] = Headers()
+    # The resources the class's annotations declare, its parents' included.
+    __clientx_declared__: ClassVar[dict[str, type[Resource | AsyncResource]]] = {}
     __clientx_parent__: ClientX | AsyncClientX | _BaseResource | None = None
     # Set by `Resource` and `AsyncResource`, as on the clients.
     __clientx_is_async__: ClassVar[bool]
@@ -312,7 +314,8 @@ class Resource(_BaseResource):
                 the class breaks a rule for endpoints or resources.
         """
         super().__init_subclass__(**kwargs)
-        set_up_resource(cls, base=Resource, prefix=prefix, tags=tags, headers=headers)
+        for name in set_up_resource(cls, base=Resource, prefix=prefix, tags=tags, headers=headers):
+            setattr(cls, name, _DeclaredResource(name))
 
 
 class AsyncResource(_BaseResource):
@@ -333,7 +336,25 @@ class AsyncResource(_BaseResource):
     ) -> None:
         """Check the class and apply its class arguments, as ``Resource``."""
         super().__init_subclass__(**kwargs)
-        set_up_resource(cls, base=AsyncResource, prefix=prefix, tags=tags, headers=headers)
+        for name in set_up_resource(cls, base=AsyncResource, prefix=prefix, tags=tags, headers=headers):
+            setattr(cls, name, _DeclaredResource(name))
+
+
+class _DeclaredResource:
+    """A declared resource: the one the client mounts under the same name.
+
+    ``dns: Dns`` in a resource's body becomes one, so ``self.dns`` on a mounted
+    resource is the client's ``dns``. ``set_up_client`` checks that the client
+    mounts it.
+    """
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __get__(self, instance: _BaseResource | None, owner: type[Any] | None = None) -> Any:
+        if instance is None:
+            return self
+        return getattr(client_of(instance, AsyncClientX if instance.__clientx_is_async__ else ClientX), self.name)
 
 
 # --- Finding a call's client --------------------------------------------------

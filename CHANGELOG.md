@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A resource can use the resources its client mounts: declare each with an annotation and no value, under the name the client mounts it at, as in `pokemon: PokemonResource`, and `self.pokemon` is the client's `pokemon`, typed as declared. Methods and `@tool` methods that combine several resources can live on a resource of their own, in their own module, rather than on the client class. When a client class is defined, it must mount each resource its resources declare, nested ones included, or `DefinitionError` is raised. A declaration with a value, or of the other kind, raises `DefinitionError` too. See [Using the client's other resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources).
+
+### Changed
+
+- A resource's annotations are evaluated when the class is defined, to find the resources it declares. One that can't be evaluated raises `DefinitionError`, such as one naming a class imported only under `TYPE_CHECKING`, or defined further down the module, with `from __future__ import annotations` or on Python 3.14. Import the class at runtime, and define it before the resource. With Ruff's `TC` rules, add `clientx.Resource` and `clientx.AsyncResource` to `runtime-evaluated-base-classes`.
+
 ## [0.10.0] - 2026-12-06
 
 ### Changed
