@@ -126,7 +126,7 @@ Names that a client reserves, such as `get` or `headers`, are free for endpoints
 
 ## Using the client's other resources
 
-A resource can use the resources its client mounts. It's an advanced pattern, for work that combines several of them, such as a method or a [`@tool`](tools.md) that gathers several endpoints in one call. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
+A resource can use the resources its client mounts. It's an advanced pattern, for work that combines several of them, such as a [plain method](#plain-methods) or a [`@tool` method](tools.md) that gathers several endpoints in one call. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
 
 <!-- docs_src/resources/declared.py -->
 ```python
@@ -196,7 +196,7 @@ with PokeAPI("https://pokeapi.co/api/v2") as api:
 
 - When a client class is defined, each resource mounted on it, nested ones included, is checked: the client must mount each resource it declares under the same name, as an instance of that class or a subclass. One that doesn't raises `DefinitionError`, which names the declaration and the mount to add.
 - Only an annotation that's a resource class declares one. Others, such as `title: str = "Pokédex"`, are left alone. The annotations are read when the class is defined, so import the classes they name at runtime, not only under `TYPE_CHECKING`: one that can't be evaluated raises `DefinitionError`.
-- A declaration can't have a value: `pokemon: PokemonResource = PokemonResource()` raises `DefinitionError`. To mount a resource on this one instead, write `pokemon = PokemonResource()`.
+- A declaration can't have a value: `pokemon: PokemonResource = PokemonResource()` raises `DefinitionError`.
 - A `Resource` declares `Resource` classes, and an `AsyncResource` `AsyncResource` classes. A subclass keeps its parent's declarations.
 - A declared resource isn't mounted on this one, so it adds no tools: `list_tools` lists `pokemon_retrieve`, not `pokedex_pokemon_retrieve` too.
 

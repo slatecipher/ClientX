@@ -295,8 +295,7 @@ def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[R
         if name in vars(cls):
             raise DefinitionError(
                 f"{where} declares the resource {resource.__qualname__}, so it can't have a value: the client "
-                f"mounts it. To use the client's, write `{name}: {resource.__qualname__}` alone; to mount one "
-                f"here, write `{name} = {resource.__qualname__}()`."
+                f"mounts it. Write `{name}: {resource.__qualname__}` alone."
             )
         if resource.__clientx_is_async__ != cls.__clientx_is_async__:
             kind = ("a Resource", "an AsyncResource")
