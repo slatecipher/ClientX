@@ -11,7 +11,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeGuard
 
 from httpx2 import URL, InvalidURL
 
@@ -209,7 +209,7 @@ def _check_member_names(cls: type, base: type, *, fix: str) -> None:
     """
     reserved = _reserved_names(base)
     for name, value in vars(cls).items():
-        if name in reserved and (endpoint_for(value) is not None or _is_resource(value)):
+        if name in reserved and (endpoint_for(value) is not None or is_resource(value)):
             raise DefinitionError(
                 f"'{cls.__qualname__}.{name}' (defined in {cls.__module__}) can't be named '{name}': "
                 f"{base.__name__} already uses that name, and overriding it breaks the client. {fix}"
@@ -236,22 +236,34 @@ def _check_resource_classes(cls: type) -> None:
     qualified name is ``cls``'s plus its own.
     """
     for name, value in vars(cls).items():
-        is_resource_class = isinstance(value, type) and hasattr(value, "__clientx_prefix__")
-        if is_resource_class and value.__qualname__ != f"{cls.__qualname__}.{name}":
+        if _is_resource_class(value) and value.__qualname__ != f"{cls.__qualname__}.{name}":
             raise DefinitionError(
                 f"'{cls.__qualname__}.{name}' is the resource class {value.__qualname__}, not an instance, so it "
                 f"isn't mounted. Mount an instance: {name} = {value.__name__}()."
             )
 
 
-def _is_resource(value: object) -> bool:
+def is_resource(value: object) -> TypeGuard[Resource | AsyncResource]:
     """Return whether ``value`` is a mounted resource.
 
     Only resource classes define ``__clientx_prefix__``, so this module needn't
     import them. It's looked up on the type, so an object whose ``__getattr__``
     answers any name doesn't count.
     """
-    return hasattr(type(value), "__clientx_prefix__")
+    return _is_resource_class(type(value))
+
+
+def _is_resource_class(value: object) -> TypeGuard[type[Resource | AsyncResource]]:
+    """Return whether ``value`` is a resource class: one with a prefix."""
+    return isinstance(value, type) and hasattr(value, "__clientx_prefix__")
+
+
+def class_members(cls: type) -> dict[str, object]:
+    """Return the attributes ``cls`` and its parents define, in class order."""
+    members: dict[str, object] = {}
+    for class_ in reversed(cls.__mro__):
+        members.update(vars(class_))
+    return members
 
 
 # --- Declared resources -------------------------------------------------------
@@ -277,9 +289,9 @@ def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[R
         ) from error
     declared: dict[str, type[Resource | AsyncResource]] = {}
     for name, annotation in annotations.items():
-        if not (isinstance(annotation, type) and hasattr(annotation, "__clientx_prefix__")):
+        if not _is_resource_class(annotation):
             continue
-        where, resource = f"'{cls.__qualname__}.{name}'", cast("type[Resource | AsyncResource]", annotation)
+        where, resource = f"'{cls.__qualname__}.{name}'", annotation
         if name in vars(cls):
             raise DefinitionError(
                 f"{where} declares the resource {resource.__qualname__}, so it can't have a value: the client "
@@ -308,7 +320,7 @@ def _check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
             mounted = getattr(cls, name, None)
             if isinstance(mounted, declared):
                 continue
-            found = f"it mounts {type(mounted).__qualname__}" if _is_resource(mounted) else "it doesn't"
+            found = f"it mounts {type(mounted).__qualname__}" if is_resource(mounted) else "it doesn't"
             raise DefinitionError(
                 f"'{path}' declares the resource {declared.__qualname__} as '{name}', so '{cls.__qualname__}' "
                 f"must mount one there, but {found}. Add `{name} = {declared.__qualname__}()` to "
@@ -318,14 +330,10 @@ def _check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
 
 def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | AsyncResource]]:
     """Yield each resource mounted on ``cls``, nested ones too, and its path."""
-    members: dict[str, object] = {}
-    for class_ in reversed(cls.__mro__):
-        members.update(vars(class_))
-    for name, value in members.items():
-        if _is_resource(value):
-            resource = cast("Resource | AsyncResource", value)
-            yield f"{path}.{name}", resource
-            yield from _mounted_resources(type(resource), f"{path}.{name}")
+    for name, value in class_members(cls).items():
+        if is_resource(value):
+            yield f"{path}.{name}", value
+            yield from _mounted_resources(type(value), f"{path}.{name}")
 
 
 # --- Claiming endpoints -------------------------------------------------------

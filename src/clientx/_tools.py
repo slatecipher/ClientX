@@ -80,6 +80,7 @@ import httpx2
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
+from clientx._class_setup import class_members, is_resource
 from clientx._endpoint import ENDPOINT_EXTENSION, checked_tags
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
 from clientx._request_model import arguments_model, describe_errors
@@ -132,12 +133,12 @@ def _collect(owner: object, prefix: str, tools: list[Tool], seen: set[int]) -> N
     second name is left out. A private name is skipped before it's seen, so a
     second name that isn't private is listed.
     """
-    for name, value in _members(type(owner)).items():
+    for name, value in class_members(type(owner)).items():
         if name.startswith("_"):
             continue
         definition = endpoint_for(value) or tool_method_for(value)
         if definition is None:
-            if hasattr(type(value), "__clientx_prefix__"):  # A mounted resource.
+            if is_resource(value):
                 _collect(getattr(owner, name), f"{prefix}{name}_", tools, seen)
             continue
         if id(definition) in seen:
@@ -147,14 +148,6 @@ def _collect(owner: object, prefix: str, tools: list[Tool], seen: set[int]) -> N
             tools.append(_method_tool(prefix + name, definition, getattr(owner, name)))
         elif (tool := _endpoint_tool(prefix + name, definition, getattr(owner, name))) is not None:
             tools.append(tool)
-
-
-def _members(cls: type) -> dict[str, object]:
-    """Return the attributes ``cls`` and its parents define, in class order."""
-    members: dict[str, object] = {}
-    for class_ in reversed(cls.__mro__):
-        members.update(vars(class_))
-    return members
 
 
 # --- Tools --------------------------------------------------------------------
