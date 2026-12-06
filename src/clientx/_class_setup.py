@@ -332,8 +332,9 @@ def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | A
     """Yield each resource mounted on ``cls``, nested ones too, and its path."""
     for name, value in class_members(cls).items():
         if is_resource(value):
-            yield f"{path}.{name}", value
-            yield from _mounted_resources(type(value), f"{path}.{name}")
+            mounted = f"{path}.{name}"
+            yield mounted, value
+            yield from _mounted_resources(type(value), mounted)
 
 
 # --- Claiming endpoints -------------------------------------------------------
