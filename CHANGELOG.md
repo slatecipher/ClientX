@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-06
+
 ### Added
 
 - A resource can use the resources its client mounts: declare each with an annotation and no value, under the name the client mounts it at, as in `pokemon: PokemonResource`, and `self.pokemon` is the client's `pokemon`, typed as declared. Methods and `@tool` methods that combine several resources can live on a resource of their own, in their own module, rather than on the client class. When a client class is defined, it must mount each resource its resources declare, nested ones included, or `DefinitionError` is raised. A declaration with a value, or of the other kind, raises `DefinitionError` too. See [Using the client's other resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources).
@@ -148,7 +150,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/slatecipher/ClientX/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/slatecipher/ClientX/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/slatecipher/ClientX/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/slatecipher/ClientX/compare/v0.7.0...v0.8.0
