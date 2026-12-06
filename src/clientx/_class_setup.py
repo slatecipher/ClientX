@@ -9,9 +9,9 @@ can import it without a circular import.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from httpx2 import URL, InvalidURL
 
@@ -64,6 +64,7 @@ def set_up_client(
         cls.__clientx_user_agent__ = user_agent
     for endpoint in _claim_endpoints(cls):
         endpoint.set_up_request_plan()
+    _check_declared_resources(cls)
 
 
 def set_up_resource(
@@ -73,7 +74,7 @@ def set_up_resource(
     prefix: str | None,
     tags: Sequence[str] | None,
     headers: Mapping[str, str] | None,
-) -> None:
+) -> list[str]:
     """Set up a new resource subclass: check it, and apply its prefix and tags.
 
     ``base`` is ``Resource`` or ``AsyncResource``, whose names the endpoints
@@ -85,11 +86,18 @@ def set_up_resource(
     where the resource is mounted. Each endpoint's request plan is worked out
     after the join, because the prefix can add placeholders. The tags also go in
     front of each ``@tool`` method's in the body.
+
+    Returns:
+        The names of the resources ``cls``'s own annotations declare, which the
+        caller binds to the client's. ``__clientx_declared__`` holds them with
+        the parent's, for ``set_up_client`` to check.
     """
     _check_one_kind(cls, _RESOURCE_BASES)
     _check_member_names(cls, base, fix="Rename it.")
     _check_resource_classes(cls)
     _check_kinds(cls, _RESOURCE_BASES)
+    declared = _declared_resources(cls)
+    cls.__clientx_declared__ = {**cls.__clientx_declared__, **declared}
     if prefix is not None:
         cls.__clientx_prefix__ = prefix
     if tags is not None:
@@ -109,6 +117,7 @@ def set_up_resource(
     tool_methods = {id(method): method for value in vars(cls).values() if (method := tool_method_for(value))}
     for tool_method in tool_methods.values():  # Each once, though it has a second name.
         tool_method.tags = list(dict.fromkeys([*cls.__clientx_tags__, *tool_method.tags]))
+    return list(declared)
 
 
 def check_mount(resource_name: str, *, is_async: bool, owner: type) -> None:
@@ -243,6 +252,80 @@ def _is_resource(value: object) -> bool:
     answers any name doesn't count.
     """
     return hasattr(type(value), "__clientx_prefix__")
+
+
+# --- Declared resources -------------------------------------------------------
+def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[Resource | AsyncResource]]:
+    """Return the resources ``cls``'s own annotations declare, by name.
+
+    An annotation that's a resource class, such as ``dns: Dns``, declares that
+    ``cls`` uses the resource the client mounts under that name. Other
+    annotations are left alone.
+
+    Raises:
+        DefinitionError: If an annotation can't be evaluated, such as a class
+            imported only under ``TYPE_CHECKING``, or a declared resource has a
+            value or is of the other kind.
+    """
+    try:
+        annotations = inspect.get_annotations(cls, eval_str=True)
+    except NameError as error:
+        raise DefinitionError(
+            f"'{cls.__qualname__}' has an annotation that can't be evaluated: {error}. A resource's annotations "
+            "are read when it's defined, to find the resources it declares, so import their classes at runtime, "
+            "not only under TYPE_CHECKING."
+        ) from error
+    declared: dict[str, type[Resource | AsyncResource]] = {}
+    for name, annotation in annotations.items():
+        if not (isinstance(annotation, type) and hasattr(annotation, "__clientx_prefix__")):
+            continue
+        where, resource = f"'{cls.__qualname__}.{name}'", cast("type[Resource | AsyncResource]", annotation)
+        if name in vars(cls):
+            raise DefinitionError(
+                f"{where} declares the resource {resource.__qualname__}, so it can't have a value: the client "
+                f"mounts it. To use the client's, write `{name}: {resource.__qualname__}` alone; to mount one "
+                f"here, write `{name} = {resource.__qualname__}()`."
+            )
+        if resource.__clientx_is_async__ != cls.__clientx_is_async__:
+            kind = ("a Resource", "an AsyncResource")
+            raise DefinitionError(
+                f"{where} declares {resource.__qualname__}, {kind[resource.__clientx_is_async__]}, but "
+                f"'{cls.__qualname__}' is {kind[cls.__clientx_is_async__]}: declare {kind[cls.__clientx_is_async__]}."
+            )
+        declared[name] = resource
+    return declared
+
+
+def _check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
+    """Raise ``DefinitionError`` unless ``cls`` mounts what its resources need.
+
+    Each resource mounted on ``cls``, directly or through other resources,
+    needs each resource it declares mounted on ``cls`` under the same name, as
+    an instance of the declared class or a subclass.
+    """
+    for path, resource in _mounted_resources(cls, cls.__qualname__):
+        for name, declared in type(resource).__clientx_declared__.items():
+            mounted = getattr(cls, name, None)
+            if isinstance(mounted, declared):
+                continue
+            found = f"it mounts {type(mounted).__qualname__}" if _is_resource(mounted) else "it doesn't"
+            raise DefinitionError(
+                f"'{path}' declares the resource {declared.__qualname__} as '{name}', so '{cls.__qualname__}' "
+                f"must mount one there, but {found}. Add `{name} = {declared.__qualname__}()` to "
+                f"'{cls.__qualname__}'."
+            )
+
+
+def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | AsyncResource]]:
+    """Yield each resource mounted on ``cls``, nested ones too, and its path."""
+    members: dict[str, object] = {}
+    for class_ in reversed(cls.__mro__):
+        members.update(vars(class_))
+    for name, value in members.items():
+        if _is_resource(value):
+            resource = cast("Resource | AsyncResource", value)
+            yield f"{path}.{name}", resource
+            yield from _mounted_resources(type(resource), f"{path}.{name}")
 
 
 # --- Claiming endpoints -------------------------------------------------------

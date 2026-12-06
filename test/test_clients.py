@@ -434,6 +434,102 @@ def test_a_resource_class_defined_in_a_body_can_be_mounted_there(mock_transport:
     assert only_request(sent).url.path == "/users/1"
 
 
+# Declared resources
+
+
+class Dns(Resource, prefix="/dns"):
+    @method.get("/blocking")
+    def blocking(self) -> None: ...
+
+
+class Insights(Resource, prefix="/insights"):
+    dns: Dns
+    title: str = "not a resource, so not declared"
+
+    def explain(self) -> None:
+        self.dns.blocking()
+
+
+def test_a_resource_uses_the_resources_it_declares_from_its_client(mock_transport: MockTransport) -> None:
+    class Reports(Resource):
+        insights = Insights()
+
+    class API(ClientX):
+        dns = Dns()
+        insights = Insights()
+        reports = Reports()
+
+    sent: list[httpx2.Request] = []
+    api = API(BASE_URL, transport=mock_transport(sent))
+    api.insights.explain()
+    api.reports.insights.explain()
+    assert [request.url.path for request in sent] == ["/dns/blocking", "/dns/blocking"]
+    assert api.insights.title == "not a resource, so not declared"
+    assert not isinstance(Insights.dns, Dns)  # Only a mounted resource reaches the client's.
+
+
+@pytest.mark.anyio
+async def test_an_async_resource_uses_the_resources_it_declares(mock_transport: MockTransport) -> None:
+    class AsyncDns(AsyncResource, prefix="/dns"):
+        @method.get("/blocking")
+        async def blocking(self) -> None: ...
+
+    class AsyncInsights(AsyncResource):
+        dns: AsyncDns
+
+    class API(AsyncClientX):
+        dns = AsyncDns()
+        insights = AsyncInsights()
+
+    sent: list[httpx2.Request] = []
+    async with API(BASE_URL, transport=mock_transport(sent)) as api:
+        await api.insights.dns.blocking()
+    assert only_request(sent).url.path == "/dns/blocking"
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            {"insights": Insights()},
+            "'API.insights' declares the resource Dns as 'dns', so 'API' must mount one there, but it doesn't. "
+            "Add `dns = Dns()` to 'API'.",
+        ),
+        (
+            {
+                "dns": type("Other", (Resource,), {})(),
+                "reports": type("Reports", (Resource,), {"insights": Insights()})(),
+            },
+            "'API.reports.insights' declares the resource Dns as 'dns', so 'API' must mount one there, "
+            "but it mounts Other.",
+        ),
+    ],
+    ids=["missing", "another class, nested"],
+)
+def test_a_client_mounts_each_resource_its_resources_declare(body: dict[str, object], message: str) -> None:
+    with pytest.raises(DefinitionError, match=re.escape(message)):
+        type("API", (ClientX,), body)
+
+
+def test_a_declared_resource_has_no_value_and_is_its_resources_kind() -> None:
+    with pytest.raises(
+        DefinitionError, match=re.escape("Clash.dns' declares the resource Dns, so it can't have a value")
+    ):
+
+        class Clash(Resource):
+            dns: Dns = Dns()
+
+    with pytest.raises(DefinitionError, match=r"declares Dns, a Resource, but '.*Other' is an AsyncResource"):
+
+        class Other(AsyncResource):
+            dns: Dns
+
+
+def test_a_resources_annotations_must_evaluate() -> None:
+    with pytest.raises(DefinitionError, match="'Late' has an annotation that can't be evaluated: name 'Undefined'"):
+        type("Late", (Resource,), {"__annotations__": {"dns": "Undefined"}})
+
+
 # Tags: nothing reads them yet, so the tests read each endpoint's directly.
 
 

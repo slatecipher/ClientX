@@ -59,8 +59,16 @@ class Users(Resource, prefix="/users", headers={"X-Group": "users"}):
     def get(self, user_id: int) -> User: ...
 
 
+class UserNames(Resource):
+    users: Users  # Declared: the client's `users`.
+
+    def first(self) -> str:
+        return self.users.get(1).name
+
+
 class API(ClientX):
     users = Users()
+    names = UserNames()
 
     @method.get("/users", tool_options=ToolOptions(idempotent=True))
     def list_users(self, page: Annotated[int, Query(ge=1)] = 1) -> list[User]: ...
@@ -131,6 +139,12 @@ def test_resource_endpoints_keep_their_signatures() -> None:
     assert_type(api.users.get(1), User)
     with pytest.raises(TypeError):
         api.users.get()  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]
+
+
+def test_a_declared_resource_keeps_its_type() -> None:
+    api = API("https://api.example.com", transport=answering(json={"id": 1, "name": "Ada"}))
+    assert_type(api.names.users, Users)
+    assert_type(api.names.first(), str)
 
 
 def test_streaming_endpoints_return_an_iterator() -> None:

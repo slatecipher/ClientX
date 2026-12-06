@@ -120,9 +120,85 @@ Mount resources on other resources to nest them, for example `api.repos.issues.r
 
 A `Resource` mounts on a `ClientX` or another `Resource`, and an `AsyncResource` on an `AsyncClientX` or another `AsyncResource`. Mounting one on the other kind raises `DefinitionError` when the class is defined.
 
-A resource doesn't refer to the client class, so resources can live in their own modules.
+A resource doesn't refer to the client class, so resources can live in their own modules. To use the client's other resources from one, see [Using the client's other resources](#using-the-clients-other-resources).
 
 Names that a client reserves, such as `get` or `headers`, are free for endpoints on a resource (see [Endpoint names](endpoints.md#endpoint-names)).
+
+## Using the client's other resources
+
+A resource can use the resources its client mounts. It's an advanced pattern, for work that combines several of them, such as a method or a [`@tool`](tools.md) that gathers several endpoints in one call. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
+
+<!-- docs_src/resources/declared.py -->
+```python
+from clientx import ClientX, Resource, method
+from pydantic import BaseModel
+
+
+class NamedLink(BaseModel):
+    name: str
+    url: str
+
+
+class Pokemon(BaseModel):
+    id: int
+    name: str
+
+
+class Species(BaseModel):
+    color: NamedLink
+    is_legendary: bool
+
+
+class Entry(BaseModel):
+    id: int
+    name: str
+    color: str
+    is_legendary: bool
+
+
+class PokemonResource(Resource, prefix="/pokemon"):
+    @method.get("/{name}")
+    def retrieve(self, name: str) -> Pokemon:
+        """Fetch one Pokémon by its lowercase name."""
+        ...
+
+
+class SpeciesResource(Resource, prefix="/pokemon-species"):
+    @method.get("/{name}")
+    def retrieve(self, name: str) -> Species:
+        """Fetch one Pokémon species by its lowercase name."""
+        ...
+
+
+class Pokedex(Resource):
+    # The client's resources this one uses, declared by name and class.
+    pokemon: PokemonResource
+    species: SpeciesResource
+
+    def entry(self, name: str) -> Entry:
+        """Combine a Pokémon and its species into one Pokédex entry."""
+        pokemon = self.pokemon.retrieve(name)
+        species = self.species.retrieve(name)
+        return Entry(id=pokemon.id, name=pokemon.name, color=species.color.name, is_legendary=species.is_legendary)
+
+
+class PokeAPI(ClientX):
+    pokemon = PokemonResource()
+    species = SpeciesResource()
+    pokedex = Pokedex()
+
+
+with PokeAPI("https://pokeapi.co/api/v2") as api:
+    entry = api.pokedex.entry("pikachu")
+```
+
+`self.pokemon` on `api.pokedex` is `api.pokemon`, and type checkers see it as a `PokemonResource`. The resource still imports only the resources, never the client class, so it can live in its own module.
+
+- When a client class is defined, each resource mounted on it, nested ones included, is checked: the client must mount each resource it declares under the same name, as an instance of that class or a subclass. One that doesn't raises `DefinitionError`, which names the declaration and the mount to add.
+- Only an annotation that's a resource class declares one. Others, such as `title: str = "Pokédex"`, are left alone. The annotations are read when the class is defined, so import the classes they name at runtime, not only under `TYPE_CHECKING`: one that can't be evaluated raises `DefinitionError`.
+- A declaration can't have a value: `pokemon: PokemonResource = PokemonResource()` raises `DefinitionError`. To mount a resource on this one instead, write `pokemon = PokemonResource()`.
+- A `Resource` declares `Resource` classes, and an `AsyncResource` `AsyncResource` classes. A subclass keeps its parent's declarations.
+- A declared resource isn't mounted on this one, so it adds no tools: `list_tools` lists `pokemon_retrieve`, not `pokedex_pokemon_retrieve` too.
 
 ## Plain methods
 
