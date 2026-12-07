@@ -88,7 +88,7 @@ with ExampleAPI("https://api.example.com") as api:
 - A 4xx or 5xx response raises `httpx2.HTTPStatusError`.
 - The `with` block closes the client's connections when it ends. It's optional: a long-lived client is created once and closed with `close()` at shutdown, as [Closing a client](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#closing-a-client) explains.
 - For async code, subclass `AsyncClientX` and `AsyncResource`, write the endpoints as `async def` methods, and `await` them, as [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md) explains.
-- Using mypy? Turn off its `empty-body` check for your client modules, as [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#empty-method-bodies-and-mypy) explains.
+- Using mypy or Ruff? Turn off mypy's `empty-body` check for your client modules, and Ruff's PIE790, whose fix deletes the `...`, as [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#empty-method-bodies-mypy-and-ruff) explains.
 
 ## Why ClientX
 

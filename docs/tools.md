@@ -181,6 +181,7 @@ def list_orders(
 - A model's fields are named as in Python too, in the arguments and in the result, and both schemas list them that way. ClientX still sends and reads the API's names: with `pet_id: int = Field(alias="petId")`, the model sees `pet_id` and the API `petId`.
 - They're validated leniently, as every call is: `"7"` fits an `int` (see [Validating arguments](requests.md#validating-arguments)). An endpoint's tool validates them with the endpoint's own request model, so a helper's `strict=True` applies, and an argument the endpoint doesn't have is rejected.
 - Only the arguments the model gave are passed, so the rest keep their defaults, as in a Python call: a JSON field left at `None` isn't sent as `null`.
+- A result's `None` fields come back as `null`, which costs the model tokens for each optional field the API left out. Mark such a field `Field(exclude_if=lambda v: v is None)` on the response model to leave it out of the result. It's left out of the model's own `model_dump()` too.
 
 On an `AsyncClientX`, call tools with `await tool.acall(arguments)`. `call()` on an async tool, or `acall()` on a sync one, raises `TypeError`.
 
