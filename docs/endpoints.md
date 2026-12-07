@@ -74,7 +74,7 @@ class FilesAPI(ClientX):
 
 A mistake in an endpoint, such as a missing return annotation or a placeholder that names no parameter, raises `DefinitionError` when the class is defined, so it fails when its module is imported, not on its first call (see [Errors](errors.md)).
 
-## Empty method bodies and mypy
+## Empty method bodies, mypy and Ruff
 
 Pyright accepts a body of `...`, but not a body that's only a docstring: for an endpoint whose return type isn't `None`, it reports `Function with declared return type "User" must return value on all code paths`. Mypy reports `Missing return statement  [empty-body]` for every endpoint whose return type isn't `None`, even with `...`. Turn that one check off for your client modules, either at the top of the file:
 
@@ -91,6 +91,13 @@ disable_error_code = ["empty-body"]
 ```
 
 Mypy still checks everything else in those modules, including the return types of calls to your endpoints.
+
+Ruff's default rules include PIE790, which reports a `...` after a docstring as unnecessary, and its fix deletes it, leaving the body pyright rejects. Turn that rule off in `pyproject.toml`:
+
+```toml
+[tool.ruff.lint]
+extend-ignore = ["PIE790"]
+```
 
 ## Deprecating endpoints
 
