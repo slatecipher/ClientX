@@ -48,7 +48,7 @@ builds its error next to it.
   case-insensitively, and must be ASCII. A key is the alias, or else the
   name, a header's ``_`` sent as ``-``; a spread model or dataclass sends each
   field under its own. A spread mapping's keys, and those of a model with its
-  own model serializer, exist only at the call, so they aren't checked.
+  own model serializer, exist only at the call, so the builder checks them.
 
 The rules read each field's serialization schema, from ``request_schema``, and
 its keys through the helpers in ``_request_schema``, which the routes share.

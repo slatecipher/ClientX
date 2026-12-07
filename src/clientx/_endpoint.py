@@ -381,7 +381,9 @@ class Endpoint:
             )
         passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
         validated = validate_call(self.request_model, passed, self.signature.qualname)
-        url, request_arguments = build_request(self.request_path, self.request_routes, validated, self.dump_options)
+        url, request_arguments = build_request(
+            self.request_path, self.request_routes, validated, self.dump_options, self.headers.keys()
+        )
         if self.headers:
             request_arguments["headers"] = merge_headers(self.headers, Headers(request_arguments.get("headers")))
         request_arguments["timeout"] = self.timeout

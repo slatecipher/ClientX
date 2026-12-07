@@ -105,7 +105,7 @@ Each request takes its headers from four places, and the most specific wins, nam
 1. The client's: its class's `headers=`, and the `headers=` it's created with (see [Class defaults](configuration.md#class-defaults)).
 2. The resource's `headers=`.
 3. The decorator's `headers=`.
-4. A [`Header()`](requests.md#headers) argument passed on the call. One that isn't passed, or is `None`, is left out, so the fixed header is sent.
+4. A [`Header()`](requests.md#headers) argument passed on the call. One that isn't passed, or is `None`, is left out, so the fixed header is sent. A key of a spread mapping can't replace a resource's or decorator's header: it raises `ArgumentError`, since the caller chooses it.
 
 - A resource's and an endpoint's headers are added to each request when it's built, not set on the client, so they win over the client's, including the `headers=` it's created with.
 - Like tags, a subclass's headers are merged over its parent's, and they're fixed when the class is defined: a resource mounted on another doesn't get its headers.

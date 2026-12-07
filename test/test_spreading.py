@@ -138,14 +138,31 @@ def test_a_models_fields_become_form_fields(mock_transport: MockTransport) -> No
     assert b'name="username"\r\n\r\nada' in multipart.read()
 
 
-def test_the_later_parameter_wins_when_keys_clash(mock_transport: MockTransport) -> None:
+def test_a_key_known_only_at_the_call_cant_replace_another(mock_transport: MockTransport) -> None:
     class API(ClientX):
-        @method.get("/clash")
-        def clash(self, a: Annotated[dict[str, str], Query()], b: Annotated[dict[str, str], Query()]) -> None: ...
+        @method.get("/last")
+        def last(self, tenant: Annotated[str, Query()], filters: Annotated[dict[str, str], Query()]) -> None: ...
+
+        @method.get("/first")
+        def first(self, filters: Annotated[dict[str, str], Query()], tenant: Annotated[str, Query()]) -> None: ...
+
+        @method.get("/headers", headers={"X-Role": "user"})
+        def tagged(self, x_tenant: Annotated[str, Header()], filters: Annotated[dict[str, str], Header()]) -> None: ...
 
     sent: list[httpx2.Request] = []
-    API(BASE_URL, transport=mock_transport(sent)).clash({"k": "from a", "only_a": "1"}, {"k": "from b"})
-    assert only_request(sent).url.query.decode() == "k=from+b&only_a=1"
+    api = API(BASE_URL, transport=mock_transport(sent))
+    # Whatever the parameters' order, and a header's case.
+    calls: list[tuple[Callable[[], None], str]] = [
+        (lambda: api.last("t1", {"tenant": "t2"}), "Can't send 'filters': the key 'tenant' is sent by 'tenant' too"),
+        (lambda: api.first({"tenant": "t2"}, "t1"), "Can't send 'filters': the key 'tenant' is sent by 'tenant' too"),
+        (lambda: api.tagged("t1", {"X-Tenant": "t2"}), "the key 'X-Tenant' is sent by 'x_tenant' too, ignoring case"),
+        (lambda: api.tagged("t1", {"x-role": "admin"}), "the header 'x-role' is one of the endpoint's fixed headers="),
+    ]
+    for call, message in calls:
+        with pytest.raises(ArgumentError, match=re.escape(message)) as caught:
+            call()
+        assert caught.value.parameter == "filters"
+    assert sent == []
 
 
 def test_an_optional_model_thats_none_sends_nothing(mock_transport: MockTransport) -> None:

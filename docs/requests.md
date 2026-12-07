@@ -143,7 +143,7 @@ class ItemsAPI(ClientX):
 - **Names.** A value is sent under its helper's `alias`, or else under the parameter's name.
 - **`None`.** A value of `None` is left out, and so is an empty list and a `None` in one, so an optional parameter defaults to `None`.
 - **Defaults.** A default that isn't `None` is sent, like any other value. To let the server apply its own default, make yours `None`.
-- **One key, one value.** Two values sent under one key, such as two parameters with the same alias, or a parameter and a field of a spread model, raise `DefinitionError` when the class is defined, since one would be lost. A spread mapping's keys are known only at the call, so avoiding a clash with them is up to you.
+- **One key, one value.** Two values sent under one key, such as two parameters with the same alias, or a parameter and a field of a spread model, raise `DefinitionError` when the class is defined, since one would be lost. A spread mapping's keys are known only at the call, so one that clashes raises `ArgumentError` before anything is sent, whatever the parameters' order. So does one that's a fixed header of the endpoint (see [Fixed headers](resources.md#headers)): a key the caller chooses can't replace a value you set.
 - **The client's own.** Values set with the client's `params=` and `headers=` are sent too. An endpoint's value under the same name replaces the client's.
 
 ### Values as text
@@ -174,7 +174,7 @@ A `Literal` or `NewType` of these types is sent as the value it holds, and a typ
 - **Names.** Underscores become hyphens, so `request_id` is sent as `request-id`. An alias is used exactly as given.
 - **Case.** Header names are compared ignoring case, so `Request-ID` and `request-id` are one key, and clash.
 - **One value each.** A header takes a plain value, not a list: join several yourself, as in `", ".join(tags)`.
-- **Fixed headers.** A header that's the same on every call goes in the decorator's or the resource's `headers=` instead (see [Headers](resources.md#headers)). A `Header()` parameter with the same name overrides it when the call passes a value.
+- **Fixed headers.** A header that's the same on every call goes in the decorator's or the resource's `headers=` instead (see [Headers](resources.md#headers)). A `Header()` parameter with the same name overrides it when the call passes a value; a spread mapping's key with that name raises `ArgumentError`.
 - **ASCII only.** A header name that isn't ASCII raises `DefinitionError` when the class is defined, or `ArgumentError` for a key of a spread mapping, known only at the call. A header value that isn't ASCII raises `ArgumentError` before anything is sent: encode other text as the API expects.
 
 ## Bodies
