@@ -175,6 +175,7 @@ A `Literal` or `NewType` of these types is sent as the value it holds, and a typ
 - **Case.** Header names are compared ignoring case, so `Request-ID` and `request-id` are one key, and clash.
 - **One value each.** A header takes a plain value, not a list: join several yourself, as in `", ".join(tags)`.
 - **Fixed headers.** A header that's the same on every call goes in the decorator's or the resource's `headers=` instead (see [Headers](resources.md#headers)). A `Header()` parameter with the same name overrides it when the call passes a value; a spread mapping's key with that name raises `ArgumentError`.
+- **Names a spread mapping can't set.** A spread mapping's keys come from the caller, so one can't be a header that `headers=` can't set (`User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`), or one httpx2 sets from the request: `Host`, `Content-Length` or `Transfer-Encoding`. Such a key raises `ArgumentError` before anything is sent. A name you declare, as a parameter, alias or model field, isn't limited.
 - **ASCII only.** A header name that isn't ASCII raises `DefinitionError` when the class is defined, or `ArgumentError` for a key of a spread mapping, known only at the call. A header value that isn't ASCII raises `ArgumentError` before anything is sent: encode other text as the API expects.
 
 ## Bodies
