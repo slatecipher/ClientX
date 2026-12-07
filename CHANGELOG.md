@@ -14,9 +14,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `ArgumentError` and `ToolError` messages no longer show the value of an argument that doesn't fit, which could be a credential, such as an API key that fails a length check: they give its type, as in `limit: Input should be less than or equal to 100 (got int)`. A header value that isn't ASCII isn't shown either. The value is still on the `ValidationError` that's the error's cause.
-
-### Fixed
-
 - A client's `repr` hides the username in its base URL too, not only the password: a token is often passed as the username alone, as in `https://ghp_token@api.example.com`, and it used to be shown in full. The repr shows `https://[redacted]@api.example.com`.
 
 ## [0.11.0] - 2026-12-06
