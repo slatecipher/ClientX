@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A key of a spread mapping, such as `filters: Annotated[dict[str, str], Query()]`, can't equal another key the call sends to the same part, or a fixed header of the endpoint (a resource's or decorator's `headers=`): it raises `ArgumentError` before anything is sent. It used to replace the other value when the mapping was declared later, and be replaced when declared earlier, so a caller-chosen key could override a value the app pinned, such as `tenant=`. Header names are compared ignoring case: a mapping's `X-Tenant` used to be sent as well as an `x_tenant` parameter, as two headers. **Breaking:** a call that relied on a mapping's key replacing another raises; pass that value in one place.
 
+### Fixed
+
+- A client's `repr` hides the username in its base URL too, not only the password: a token is often passed as the username alone, as in `https://ghp_token@api.example.com`, and it used to be shown in full. The repr shows `https://[redacted]@api.example.com`.
+
 ## [0.11.0] - 2026-12-06
 
 ### Added
