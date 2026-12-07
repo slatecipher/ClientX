@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A key of a spread mapping, such as `filters: Annotated[dict[str, str], Query()]`, can't equal another key the call sends to the same part, or a fixed header of the endpoint (a resource's or decorator's `headers=`): it raises `ArgumentError` before anything is sent. It used to replace the other value when the mapping was declared later, and be replaced when declared earlier, so a caller-chosen key could override a value the app pinned, such as `tenant=`. Header names are compared ignoring case: a mapping's `X-Tenant` used to be sent as well as an `x_tenant` parameter, as two headers. **Breaking:** a call that relied on a mapping's key replacing another raises; pass that value in one place.
+- A spread mapping's header key, known only at the call, can't be a header that `headers=` can't set (`User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`) or one httpx2 sets from the request (`Host`, `Content-Length`, `Transfer-Encoding`): it raises `ArgumentError` before anything is sent. A caller could otherwise send the request to another virtual host, replace the client's cookies, or send conflicting body framing. Header names you declare aren't limited. **Breaking:** a call that sent one of these through a mapping raises; set it on the client, or declare a `Header()` parameter for it.
 
 ## [0.11.0] - 2026-12-06
 

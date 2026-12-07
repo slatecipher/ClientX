@@ -30,7 +30,9 @@ dump isn't sent at all.
   another key of the same part, a header's ignoring case, whatever the
   parameters' order, nor one of the endpoint's fixed headers, which only a
   declared ``Header()`` overrides. A header's name and value must be ASCII, as
-  httpx2 sends them.
+  httpx2 sends them, and a header name known only at the call can't be one
+  fixed headers can't be, ``Host``, ``Content-Length`` or
+  ``Transfer-Encoding``.
 - Files: each file is passed as it is, read from the model, never dumped; a
   list of them repeats the field. A ``None`` in the list is left out. A form
   field with ``Send(json_part=True)`` is sent among them, as its own part: its
@@ -55,6 +57,7 @@ from urllib.parse import quote
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 
+from clientx._headers import call_header_fix
 from clientx._paths import PathPlaceholder
 from clientx._request_routes import FieldRoute
 from clientx._types import BuildRequestKwargs, DumpOptions, HttpxArgument
@@ -372,12 +375,19 @@ def _text_value(value: object, *, many: bool) -> str | list[str] | None:
 
 
 def _check_header(route: FieldRoute, key: str, text: str) -> None:
-    """Raise ``ArgumentError`` if a header's name or value isn't ASCII.
+    """Raise ``ArgumentError`` if a header can't be sent.
 
-    httpx2 sends both as ASCII, and would raise ``UnicodeEncodeError`` without
-    naming the parameter. The rules checked every name they could see; a
-    spread mapping's keys exist only at the call.
+    httpx2 sends a name and value as ASCII, and would raise
+    ``UnicodeEncodeError`` without naming the parameter. The rules checked
+    every name they could see; a spread mapping's keys exist only at the call,
+    and come from the caller, so they can't be a credential, ``Cookie``,
+    ``Host`` or a header that frames the body either.
     """
+    if route.spread_keys == () and (fix := call_header_fix(key)) is not None:
+        raise ArgumentError(
+            f"Can't send {route.name!r}: a spread mapping can't set the header {key!r}: {fix}. No request was sent.",
+            parameter=route.name,
+        )
     if not key.isascii():
         raise ArgumentError(
             f"Can't send {route.name!r}: the header name {key!r} isn't ASCII, and header names must be. No request "

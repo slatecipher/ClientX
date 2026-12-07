@@ -486,6 +486,24 @@ def test_a_header_that_isnt_ascii_raises_before_sending(
     assert sent == []
 
 
+@pytest.mark.parametrize(
+    ("name", "fix"),
+    [("Host", "httpx2 sets it from the URL"), ("authorization", "pass credentials with auth=")],
+)
+def test_a_spread_mapping_cant_set_a_header_the_request_or_client_sets(
+    mock_transport: MockTransport, name: str, fix: str
+) -> None:
+    class API(ClientX):
+        @method.get("/items")
+        def search(self, extra: Annotated[dict[str, str], Header()]) -> None: ...
+
+    sent: list[httpx2.Request] = []
+    message = f"Can't send 'extra': a spread mapping can't set the header {name!r}: {fix}."
+    with pytest.raises(ArgumentError, match=re.escape(message)):
+        API(BASE_URL, transport=mock_transport(sent)).search({name: "x"})
+    assert sent == []
+
+
 def test_a_header_name_that_isnt_ascii_fails() -> None:
     with pytest.raises(DefinitionError, match=re.escape("Parameter 'note' is sent by Header() as 'x-é', which isn't")):
 
