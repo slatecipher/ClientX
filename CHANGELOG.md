@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-07
+
 ### Changed
 
 - A key of a spread mapping, such as `filters: Annotated[dict[str, str], Query()]`, can't equal another key the call sends to the same part, or a fixed header of the endpoint (a resource's or decorator's `headers=`): it raises `ArgumentError` before anything is sent. It used to replace the other value when the mapping was declared later, and be replaced when declared earlier, so a caller-chosen key could override a value the app pinned, such as `tenant=`. Header names are compared ignoring case: a mapping's `X-Tenant` used to be sent as well as an `x_tenant` parameter, as two headers. **Breaking:** a call that relied on a mapping's key replacing another raises; pass that value in one place.
@@ -160,7 +162,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/slatecipher/ClientX/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/slatecipher/ClientX/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/slatecipher/ClientX/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/slatecipher/ClientX/compare/v0.8.0...v0.9.0
