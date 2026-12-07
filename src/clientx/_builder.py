@@ -6,7 +6,8 @@ path and the routes ``_request_routes`` made when the class was defined. The
 builder only follows the routes: it never reads annotations or ``Send``, and
 the only error it raises is ``ArgumentError``, before anything is sent, for a
 path value that would call a different path, a value that can't become text or
-JSON, or a header name or value that isn't ASCII.
+JSON, a key known only at the call that clashes, or a header name or value
+that isn't ASCII.
 
 Values are the model's, so serializers and the model's conversions apply, and
 a model is sent as its annotated type. Each field is dumped on its own, so an
@@ -25,9 +26,11 @@ dump isn't sent at all.
   and a ``None`` item in one. A list repeats the key, but in a header, which
   takes one value. A spread model or dataclass sends each field under its
   routed key; what a spread mapping, or a model with its own model serializer,
-  dumps is sent under its own keys. A key known only at the call that equals
-  another replaces it. A header's name and value must be ASCII, as httpx2
-  sends them.
+  dumps is sent under its own keys. A key known only at the call can't equal
+  another key of the same part, a header's ignoring case, whatever the
+  parameters' order, nor one of the endpoint's fixed headers, which only a
+  declared ``Header()`` overrides. A header's name and value must be ASCII, as
+  httpx2 sends them.
 - Files: each file is passed as it is, read from the model, never dumped; a
   list of them repeats the field. A ``None`` in the list is left out. A form
   field with ``Send(json_part=True)`` is sent among them, as its own part: its
@@ -67,6 +70,7 @@ def build_request(
     routes: Sequence[FieldRoute],
     validated: BaseModel,
     dump_options: DumpOptions,
+    fixed_headers: Collection[str] = (),
 ) -> tuple[str, BuildRequestKwargs]:
     """Return the URL path and the ``build_request`` arguments for one call.
 
@@ -76,11 +80,13 @@ def build_request(
         validated: The request model, validated from the arguments the caller
             passed, so its ``model_fields_set`` is what was passed.
         dump_options: The endpoint's options, passed to every ``model_dump``.
+        fixed_headers: The names of the endpoint's fixed headers, which a key
+            known only at the call can't replace.
 
     Raises:
         ArgumentError: If a path value would change which path is called, a
-            value can't become text or JSON, or a header name or value isn't
-            ASCII.
+            value can't become text or JSON, a key known only at the call
+            clashes, or a header name or value isn't ASCII.
     """
     in_path = {
         route.name: _dump_text(validated, route, dump_options)
@@ -91,11 +97,15 @@ def build_request(
     # Each argument's keyed values: params, headers, data and json. Files are a
     # list of pairs instead, so one field can repeat.
     keyed: dict[HttpxArgument, dict[str, object]] = {}
+    # Each text key sent so far, as compared, to the parameter that sends it.
+    senders: dict[tuple[HttpxArgument, str], str] = {}
+    fixed = {name.lower() for name in fixed_headers}
     files: list[tuple[str, object]] = []
     request_arguments: dict[str, object] = {}
     for route in routes:
         if route.argument in _TEXT_ARGUMENTS and not route.send.json_part:
-            keyed.setdefault(route.argument, {}).update(_text_values(route, _dump_text(validated, route, dump_options)))
+            texts = _text_values(route, _dump_text(validated, route, dump_options))
+            _add_texts(route, texts, keyed.setdefault(route.argument, {}), senders, fixed)
         elif route.argument is HttpxArgument.JSON:
             _add_json(validated, route, keyed, request_arguments, dump_options)
         elif route.argument is HttpxArgument.DATA:  # A form's JSON part.
@@ -306,6 +316,45 @@ def _text_values(route: FieldRoute, value: object) -> dict[str, str | list[str]]
             _check_header(route, key, cast("str", text))
         texts[key] = text
     return texts
+
+
+def _add_texts(
+    route: FieldRoute,
+    texts: dict[str, str | list[str]],
+    values: dict[str, object],
+    senders: dict[tuple[HttpxArgument, str], str],
+    fixed_headers: Collection[str],
+) -> None:
+    """Add a route's texts to ``values``; raise ``ArgumentError`` on a clash.
+
+    The rules checked each key known when the class was defined, so a clash
+    here involves a key known only at the call, from a spread mapping or a
+    model with its own model serializer: one value would be lost, and which
+    one would hang on the parameters' order. Such a key can't replace a fixed
+    header either, which only a declared ``Header()`` overrides.
+    """
+    is_header = route.argument is HttpxArgument.HEADERS
+    from_call = route.spread_keys == ()
+    for key, text in texts.items():
+        compared = key.lower() if is_header else key
+        earlier = senders.get((route.argument, compared))
+        if earlier is not None:
+            # Name the parameter whose key is known only at the call.
+            culprit, other = (route.name, earlier) if from_call else (earlier, route.name)
+            ignoring_case = ", ignoring case" if is_header else ""
+            raise ArgumentError(
+                f"Can't send {culprit!r}: the key {key!r} is sent by {other!r} too{ignoring_case}, so one value "
+                "would be lost. No request was sent.",
+                parameter=culprit,
+            )
+        if from_call and is_header and compared in fixed_headers:
+            raise ArgumentError(
+                f"Can't send {route.name!r}: the header {key!r} is one of the endpoint's fixed headers=, which a key "
+                "known only at the call can't replace. No request was sent.",
+                parameter=route.name,
+            )
+        senders[route.argument, compared] = route.name
+        values[key] = text
 
 
 def _text_value(value: object, *, many: bool) -> str | list[str] | None:
