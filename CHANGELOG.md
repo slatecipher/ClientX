@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Support for Python 3.15.
+
 ## [0.12.0] - 2026-12-07
 
 ### Changed

@@ -23,7 +23,7 @@ uv run pytest test/test_paths.py::test_name --no-cov   # one test, without cover
 
 - Ruff wraps code at 120 columns, and docstrings and comments at 80 (W505). `make lint` doesn't fix W505: rewrap by hand.
 - Pyright is strict on `src`: complete annotations, and explicit types on empty containers and dataclass default factories.
-- CI runs the tests on Python 3.12 to 3.14, and on the lowest dependency versions `pyproject.toml` allows.
+- CI runs the tests on Python 3.12 to 3.15, and on the lowest dependency versions `pyproject.toml` allows.
 
 ## Architecture
 
