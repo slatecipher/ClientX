@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx2
 from clientx import AsyncClientX, method
@@ -39,7 +40,11 @@ class CurrentUserAuth(httpx2.Auth):
         yield request
 
 
-api = ShopAPI(auth=CurrentUserAuth())  # one client and one connection pool, for every user
+# One client and one connection pool, for every user. A client keeps the
+# cookies responses set and sends them on later requests, whoever makes them,
+# so this jar refuses every cookie.
+no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+api = ShopAPI(auth=CurrentUserAuth(), cookies=no_cookies)
 server = FastMCP(
     "shop",
     auth=JWTVerifier(

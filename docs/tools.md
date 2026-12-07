@@ -531,6 +531,7 @@ Never send the shop's API the token the user's app sent you. It was issued for y
 <!-- docs_src/tools/many_users.py -->
 ```python
 from collections.abc import Generator
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 import httpx2
 from clientx import AsyncClientX, method
@@ -571,7 +572,11 @@ class CurrentUserAuth(httpx2.Auth):
         yield request
 
 
-api = ShopAPI(auth=CurrentUserAuth())  # one client and one connection pool, for every user
+# One client and one connection pool, for every user. A client keeps the
+# cookies responses set and sends them on later requests, whoever makes them,
+# so this jar refuses every cookie.
+no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+api = ShopAPI(auth=CurrentUserAuth(), cookies=no_cookies)
 server = FastMCP(
     "shop",
     auth=JWTVerifier(
@@ -586,6 +591,7 @@ if __name__ == "__main__":
     server.run(transport="http")
 ```
 
+- **Keep no cookies.** A client has one cookie jar: it stores the cookies an API's responses set, such as a session cookie, and sends them with every later request, whichever user it's for. Give a shared client a jar that refuses them all, as in the sample. If the API needs cookies, such as a session it starts at sign-in, it needs a client per user.
 - **Concurrent calls don't mix users.** FastMCP keeps each request's validated token in that request's context, so `get_access_token()` returns the caller of the tool call that's running. Two users calling at once each send their own token, through the same client and its connection pool.
 - **Prefer an `AsyncClientX`.** Its calls run on the server's event loop. A sync client works too: `fastmcp_tool` runs its calls in worker threads that keep the request's context.
 - **Choose how the server checks tokens in FastMCP.** `JWTVerifier` checks tokens from an identity provider you already use. FastMCP's [docs](https://gofastmcp.com) cover its other ways, such as running the OAuth flow itself.
