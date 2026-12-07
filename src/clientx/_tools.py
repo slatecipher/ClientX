@@ -60,7 +60,8 @@ framework can build on it.
   destructive.
 - Errors: a failed call raises ``ToolError``, with a message written for a
   model and the original error as its cause. HTTP errors name the method and
-  path template, never the host or query string, which can hold credentials.
+  path template, never the host or query string, which can hold credentials,
+  and an argument's problems give its type, never its value.
   A tool method's HTTP errors name the endpoint that sent the failing request,
   from the label each endpoint puts in its request's extensions, or else only
   the HTTP method, as for a request the method sends with ``self.get``.
@@ -247,7 +248,8 @@ class _Call:
             validated = self.validate(given)
         except ValidationError as error:
             raise ToolError(
-                f"The arguments don't fit {name}: {describe_errors(error, values=True)}. Nothing was sent.", tool=name
+                f"The arguments don't fit {name}: {describe_errors(error, input_types=True)}. Nothing was sent.",
+                tool=name,
             ) from error
         last = max((index for index, parameter in enumerate(self.positional) if parameter.name in given), default=-1)
         args = [validated.get(parameter.name, parameter.default) for parameter in self.positional[: last + 1]]
@@ -285,7 +287,7 @@ class _Call:
                 if self.request
                 else "an answer from the API doesn't fit the type it was read into"
             )
-            raise ToolError(f"{name}: {what}: {describe_errors(error, values=False)}.", tool=name) from error
+            raise ToolError(f"{name}: {what}: {describe_errors(error, input_types=False)}.", tool=name) from error
 
     def dump(self, result: Any) -> Any:
         """Return the result as JSON-ready data."""

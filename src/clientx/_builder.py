@@ -396,8 +396,8 @@ def _check_header(route: FieldRoute, key: str, text: str) -> None:
         )
     if not text.isascii():
         raise ArgumentError(
-            f"Can't send {route.name!r} as header {key!r}: {text!r} isn't ASCII, and header values must be. Encode "
-            "it as the API expects, such as with urllib.parse.quote(). No request was sent.",
+            f"Can't send {route.name!r} as header {key!r}: its value isn't ASCII, and header values must be. "
+            "Encode it as the API expects, such as with urllib.parse.quote(). No request was sent.",
             parameter=route.name,
         )
 
