@@ -184,10 +184,10 @@ def test_a_clients_repr_shows_its_base_url_user_agent_and_header_names(mock_tran
     transport = mock_transport()
     assert repr(ExampleAPI("https://user:s3cret@api.example.com/v1", transport=transport)) == (
         "test_a_clients_repr_shows_its_base_url_user_agent_and_header_names.<locals>.ExampleAPI("
-        "base_url='https://user:[redacted]@api.example.com/v1/', "
+        "base_url='https://[redacted]@api.example.com/v1/', "
         f"user_agent='ExampleAPI/1.0 ClientX/{clientx.__version__}')"
     )
-    assert "base_url='https://user@api.example.com'" in repr(ExampleAPI("https://user@api.example.com"))
+    assert "base_url='https://[redacted]@api.example.com'" in repr(ExampleAPI("https://ghp_token@api.example.com"))
     assert f"user_agent='ClientX/{clientx.__version__}'" in repr(AsyncAPI(BASE_URL))
     keyed = repr(KeyedAPI(BASE_URL, headers={"X-API-Version": "2"}))
     assert keyed.endswith(", headers=['X-API-Version', 'X-API-Key'])")

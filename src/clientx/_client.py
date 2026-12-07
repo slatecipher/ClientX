@@ -41,13 +41,14 @@ def _header_names(headers: Headers) -> str:
 
 
 def _masked(url: URL) -> str:
-    """Return ``url`` as text with any password masked, for a repr."""
+    """Return ``url`` as text with any userinfo masked, for a repr.
+
+    The username too: a token is often passed as the username alone.
+    """
     text = str(url)
-    if not url.password:
+    if not url.userinfo:
         return text
-    userinfo = url.userinfo.decode("ascii")
-    username = userinfo.split(":", 1)[0]
-    return text.replace(f"//{userinfo}@", f"//{username}:[redacted]@", 1)
+    return text.replace(f"//{url.userinfo.decode('ascii')}@", "//[redacted]@", 1)
 
 
 class ClientX(_BaseClientX, Client):

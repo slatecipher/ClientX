@@ -20,7 +20,7 @@ api = ExampleAPI("https://api.example.com", user_agent="my-app/1.0", timeout=5.0
 
 A `ClientX` is an `httpx2.Client`, so those options, and everything else httpx2 documents for a client, work as they do there. That includes changing `headers`, `params`, `auth` or `timeout` on a client after it's created: the change applies to every endpoint. Each client has its own connections, settings and credentials, so clients for production and staging, or one per account, can be used side by side.
 
-A client's `repr` shows its class, its base URL, its `User-Agent`, and the names of its class's `headers=` but not their values, with any password in the base URL replaced by `[redacted]`: `ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')`.
+A client's `repr` shows its class, its base URL, its `User-Agent`, and the names of its class's `headers=` but not their values, with any username and password in the base URL replaced by `[redacted]`: `ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')`.
 
 For `async def` endpoints, `AsyncClientX` takes the same arguments and class arguments (see [Async clients](async.md)).
 
