@@ -31,8 +31,8 @@ def test_arguments_that_dont_fit_raise_before_sending(mock_transport: MockTransp
     with pytest.raises(ArgumentError) as caught:
         api.users(0, size=500)
     assert caught.value.parameter == "page"
-    assert "page: Input should be greater than or equal to 1 (got 0)" in str(caught.value)
-    assert "size: Input should be less than or equal to 100 (got 500)" in str(caught.value)
+    assert "page: Input should be greater than or equal to 1 (got int)" in str(caught.value)
+    assert "size: Input should be less than or equal to 100 (got int)" in str(caught.value)
     assert isinstance(caught.value.__cause__, ValidationError)
     assert sent == []
 

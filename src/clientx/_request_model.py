@@ -150,18 +150,19 @@ def validate_call(model: type[BaseModel], arguments: Mapping[str, Any], endpoint
     except ValidationError as error:
         parameter = str(error.errors()[0]["loc"][0])
         raise ArgumentError(
-            f"The arguments to '{endpoint}' don't fit their annotations: {describe_errors(error, values=True)}. "
+            f"The arguments to '{endpoint}' don't fit their annotations: {describe_errors(error, input_types=True)}. "
             "No request was sent.",
             parameter=parameter,
         ) from error
 
 
 # --- Error messages -----------------------------------------------------------
-def describe_errors(error: ValidationError, *, values: bool) -> str:
+def describe_errors(error: ValidationError, *, input_types: bool) -> str:
     """Return each of Pydantic's errors as ``where: what``, without its URL.
 
-    With ``values``, a value that's there but doesn't fit is shown too, short:
-    it's the caller's own argument. A response's values aren't.
+    With ``input_types``, the type of a value that's there but doesn't fit is
+    shown too, for an argument. Never the value: it may be a credential, and
+    the message may reach logs or a model.
     """
     problems: list[str] = []
     for problem in error.errors(include_url=False, include_context=False):
@@ -171,8 +172,8 @@ def describe_errors(error: ValidationError, *, values: bool) -> str:
             problems.append(f"{where}: is required")
             continue
         text = f"{where}: {problem['msg']}"
-        if values:
-            text += f" (got {problem['input']!r:.80})"
+        if input_types:
+            text += f" (got {type(problem['input']).__name__})"
         problems.append(text)
     return "; ".join(problems)
 

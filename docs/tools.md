@@ -191,13 +191,13 @@ A call that fails raises `ToolError`, whose message is written for the model, so
 
 | What went wrong | The message |
 |---|---|
-| The arguments don't fit | Each argument and its problem, without Pydantic's links: `The arguments don't fit users_search: limit: Input should be less than or equal to 100 (got 500). Nothing was sent.` |
+| The arguments don't fit | Each argument and its problem, with the type it got but not its value, without Pydantic's links: `The arguments don't fit users_search: limit: Input should be less than or equal to 100 (got int). Nothing was sent.` |
 | An argument can't be sent | The [`ArgumentError`](errors.md#argumenterror)'s message, such as an empty path value. |
 | A 4xx or 5xx response | The status, the method and path template, and the API's own answer, up to 2,000 characters: `users_create: the API answered 409 Conflict to POST /users: {"detail":"name taken"}` |
 | The request failed | The method, the path template and the kind of failure, such as `ConnectTimeout`. |
 | The response doesn't fit the return annotation | Each mismatch, without the response's values. |
 
-A message never holds the host or the query string, which can carry credentials from the client's `params=`. Any other exception, such as a decoder's own, or the `RuntimeError` of a closed client, isn't a tool call's failure, and reaches you unchanged.
+A message never holds the host or the query string, which can carry credentials from the client's `params=`, nor an argument's value, which can be a credential too. Any other exception, such as a decoder's own, or the `RuntimeError` of a closed client, isn't a tool call's failure, and reaches you unchanged.
 
 ## Using a framework
 

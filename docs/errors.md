@@ -59,7 +59,7 @@ At call time:
 
 ## `ArgumentError`
 
-An `ArgumentError` is raised before the request is sent. Its `parameter` attribute names the parameter. It's raised when:
+An `ArgumentError` is raised before the request is sent. Its `parameter` attribute names the parameter. Its message gives an argument's type but never its value, which may be a credential. It's raised when:
 
 - **An argument doesn't fit its annotation**, with Pydantic's `ValidationError` as its `__cause__` (see [Validating arguments](requests.md#validating-arguments)).
 - **A path value would call a different path:** `None`, an empty value, or a `{name:path}` value with a leading, trailing or doubled slash (see [Path parameters](requests.md#path-parameters)).
@@ -92,7 +92,7 @@ A `ToolError` is raised by a tool's `call()` or `acall()`, from [`clientx.tools`
 - The request can't be sent, or fails.
 - The response doesn't fit the endpoint's return annotation.
 
-Its message is written for the model, and never holds the host or the query string. Its `tool` attribute names the tool, and the original error is its `__cause__` (see [Errors](tools.md#errors) on the AI tools page).
+Its message is written for the model, and never holds the host, the query string or an argument's value. Its `tool` attribute names the tool, and the original error is its `__cause__` (see [Errors](tools.md#errors) on the AI tools page).
 
 ## Other errors
 

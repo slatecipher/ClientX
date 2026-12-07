@@ -457,11 +457,13 @@ def test_a_value_that_cant_become_text_raises_before_sending(mock_transport: Moc
 @pytest.mark.parametrize(
     ("annotation", "value", "message"),
     [
-        pytest.param(Annotated[str, Header()], "é", "Can't send 'note' as header 'note': 'é' isn't ASCII", id="value"),
+        pytest.param(
+            Annotated[str, Header()], "é", "Can't send 'note' as header 'note': its value isn't ASCII", id="value"
+        ),
         pytest.param(
             Annotated[dict[str, str], Header()],
             {"x-note": "é"},
-            "Can't send 'note' as header 'x-note': 'é' isn't ASCII",
+            "Can't send 'note' as header 'x-note': its value isn't ASCII",
             id="spread value",
         ),
         pytest.param(
