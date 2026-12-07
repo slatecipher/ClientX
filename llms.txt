@@ -129,6 +129,15 @@ Using clients:
 - Serving many users (such as a public MCP server calling an API for each user): serve the tools with FastMCP (`FastMCP("shop", auth=JWTVerifier(...), tools=[fastmcp_tool(t) for t in list_tools(api)])`) and use one shared `AsyncClientX` whose `auth=` is an `httpx2.Auth` whose `auth_flow` calls FastMCP's `get_access_token()` (from `fastmcp.server.dependencies`) and sends the upstream token stored for its `subject`. FastMCP keeps each request's validated token in that request's context, so concurrent users don't mix; a sync client works too, as `fastmcp_tool` runs its calls in worker threads that keep the context, but prefer `AsyncClientX`. Give the shared client `cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))` (from `http.cookiejar`): its one cookie jar would otherwise send a cookie set in one user's response, such as a session, with every user's later requests; an API that needs cookies needs a client per user. Never pass the token the user's app sent your server through to the upstream API (the MCP specification forbids token passthrough). Refresh tokens inside `auth_flow` on a 401. Users who need a different base URL need separate clients.
 - Logging: ClientX doesn't log. httpx2 logs each request at `INFO` on the `httpx2` logger, with the full URL, query string included. For your own request logging, pass httpx2 `event_hooks`.
 
+## Recommended package layout
+
+Lay out a client package in one of three flavors, by the API's shape; each adds to the one before, with the same module names. In every flavor, `__init__.py` holds only a docstring, imports and `__all__`, and the code lives in private modules; callers import the client from the package and the models from `models`.
+
+- Small (one client, or one per host, with no resources): `__init__.py`, `_client.py` (the client classes), `models.py` (public), `py.typed`.
+- Medium (endpoints grouped into resources): add `_resources/`, one resource per module (`_resources/users.py`), mounted in `_client.py`.
+- Large (too many models for one module): replace `models.py` with a `models/` package, one private module per resource (`models/_users.py`), re-exported from `models/__init__.py`, so callers still write `from my_api.models import User`.
+- Any flavor: put an MCP server in `mcp.py` and install FastMCP with an extra (`[project.optional-dependencies]` `mcp = ["clientx[fastmcp]"]`), never in `dependencies`, so the client depends only on `clientx`; put a command line in `_cli/`, with a `[project.scripts]` entry.
+
 ## Docs
 
 - [README](https://github.com/slatecipher/ClientX/blob/mainline/README.md): overview, install, and a quickstart
@@ -139,6 +148,7 @@ Using clients:
 - [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating and closing a client, the user_agent and headers class arguments, authentication (auth=, with links to httpx2's auth docs), logging and event hooks
 - [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): AsyncClientX and AsyncResource for async def endpoints, concurrent requests, async streaming, testing
 - [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): MockTransport, checking requests, streaming responses
+- [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three flavors by the API's size, and an MCP server behind an extra
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): list_tools, which endpoints become tools, descriptions and writing docstrings for a model, calling a tool, ToolError, provider and MCP tool definitions, choosing tools by tag, serving many users
 - [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): every error ClientX raises, and when
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, its signature, arguments and defaults, and what's internal
