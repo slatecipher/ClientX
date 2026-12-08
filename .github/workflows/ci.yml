@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     # Without this, uv sync/run use .python-version (3.12) whatever the matrix says.
     env:
       UV_PYTHON: ${{ matrix.python-version }}
