@@ -34,6 +34,7 @@ def test_package_exports() -> None:
             "ArgumentError",
             "ClientXError",
             "DefinitionError",
+            "StatusError",
             "method",
         ]
     )
@@ -54,7 +55,13 @@ def test_submodule_exports() -> None:
         "Send",
         "Url",
     ]
-    assert sorted(exceptions.__all__) == ["ArgumentError", "ClientXError", "DefinitionError", "ToolError"]
+    assert sorted(exceptions.__all__) == [
+        "ArgumentError",
+        "ClientXError",
+        "DefinitionError",
+        "StatusError",
+        "ToolError",
+    ]
     assert sorted(tools.__all__) == ["Tool", "ToolError", "ToolOptions", "list_tools", "tool"]
     assert fastmcp.__all__ == ["fastmcp_tool"]
 

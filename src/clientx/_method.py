@@ -5,6 +5,7 @@ from functools import wraps
 from typing import Any, Concatenate, Protocol, cast, overload
 
 from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
+from pydantic import TypeAdapter
 
 from clientx._client import AsyncClientX, AsyncResource, ClientX, EndpointOwner, Resource, client_of
 from clientx._decoding import adecode, araise_status_error, decode, raise_status_error
@@ -92,6 +93,7 @@ class Method:
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
         dump_options: DumpOptions | None = None,
+        error_model: Any = None,
     ) -> EndpointDecorator: ...
     @overload
     def __call__[D](
@@ -108,6 +110,7 @@ class Method:
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
         dump_options: DumpOptions | None = None,
+        error_model: Any = None,
     ) -> DecodedEndpointDecorator[D]: ...
     def __call__(
         self,
@@ -123,6 +126,7 @@ class Method:
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
         dump_options: DumpOptions | None = None,
+        error_model: Any = None,
     ) -> Any:
         """Return the decorator that turns a method into an endpoint.
 
@@ -160,6 +164,9 @@ class Method:
                 ``httpx2.HTTPStatusError``; ``None`` uses the client's setting.
             dump_options: How the endpoint's parameter values are dumped; see
                 ``DumpOptions``.
+            error_model: The type a 4xx or 5xx response's JSON body is
+                decoded into, as ``StatusError.body``, such as a model or a
+                union of models. ``None`` leaves ``body`` as ``None``.
         """
         path = _checked_path(self.method, path)
 
@@ -179,6 +186,7 @@ class Method:
                 tool_options=tool_options,
                 include_in_tools=include_in_tools,
                 dump_options=dump_options or DumpOptions(),
+                error_model=error_model,
             )
 
             @wraps(func)
@@ -193,7 +201,7 @@ class Method:
                 request = client.build_request(endpoint.method, url, **request_arguments)
                 response = client.send(request, stream=endpoint.stream)
                 if response.is_error and _raises_for_status(endpoint, client):
-                    raise_status_error(response)
+                    raise_status_error(response, _error_adapter(endpoint, client))
                 if endpoint.stream_response:
                     return cast(R, response)  # Open and unread: the caller reads and closes it.
                 return cast(R, decode(endpoint.decoder, response, stream=endpoint.stream))
@@ -208,7 +216,7 @@ class Method:
                 request = client.build_request(endpoint.method, url, **request_arguments)
                 response = await client.send(request, stream=endpoint.stream)
                 if response.is_error and _raises_for_status(endpoint, client):
-                    await araise_status_error(response)
+                    await araise_status_error(response, _error_adapter(endpoint, client))
                 if endpoint.stream_response:
                     return response  # Open and unread: the caller reads and closes it.
                 return await adecode(endpoint.decoder, response, stream=endpoint.stream)
@@ -242,3 +250,13 @@ def _raises_for_status(endpoint: Endpoint, client: ClientX | AsyncClientX) -> bo
     endpoint's ``False`` must win over the client's ``True``.
     """
     return client.__clientx_raise_for_status__ if endpoint.raise_for_status is None else endpoint.raise_for_status
+
+
+def _error_adapter(endpoint: Endpoint, client: ClientX | AsyncClientX) -> TypeAdapter[Any] | None:
+    """Return the adapter for ``endpoint``'s error bodies, or ``None``.
+
+    The endpoint's own, or its resource's, wins over the client class's, which
+    is only known at the call: a resource's endpoint can be called on any
+    client that mounts it.
+    """
+    return type(client).__clientx_error_adapter__ if endpoint.error_adapter is None else endpoint.error_adapter

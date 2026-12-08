@@ -19,7 +19,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
-| [`ClientXError`, `DefinitionError`, `ArgumentError`](#errors) | The errors ClientX raises. |
+| [`ClientXError`, `DefinitionError`, `ArgumentError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
@@ -50,6 +50,7 @@ Class arguments, in the class statement:
 | `base_url` | `str` or `httpx2.URL` | none | The base URL a client uses when it's created without one. It must be absolute, with a scheme and a host, or the class raises `DefinitionError`. |
 | `user_agent` | `str` | none | The client class's product, such as `example-client/0.1`, sent in the `User-Agent` after the app's and before `ClientX/<version>`. See [User-Agent](configuration.md#user-agent). |
 | `headers` | `Mapping[str, str]` | none | Headers a client sends on every request, under the `headers=` it's created with, name by name. The `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie` (which would replace the client's `cookies=`), or a name or value that isn't ASCII, raises `DefinitionError`. See [Class defaults](configuration.md#class-defaults). |
+| `error_model` | any type Pydantic validates | none | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, for each endpoint without one of its own or from its resource. See [Error bodies](responses.md#error-bodies). |
 
 A subclass keeps its parent's class arguments unless it sets its own, and its `headers` are merged over its parent's. Any other keyword in the class statement raises `TypeError`.
 
@@ -59,7 +60,7 @@ Arguments when creating a client:
 |---|---|---|---|
 | `base_url` | `str` or `httpx2.URL` | the class's | The URL every endpoint's path is relative to. With none here or on the class, creating the client raises `TypeError`, and one that isn't absolute raises `ValueError`. |
 | `user_agent` | `str` | a `User-Agent` in `headers=` | The app's product, such as `my-app/1.0`, sent first in the `User-Agent`, before the class's and `ClientX/<version>`. For one exact value, set `client.headers["User-Agent"]` after creating the client. |
-| `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `httpx2.HTTPStatusError`. An endpoint's own `raise_for_status=` wins. |
+| `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `StatusError`. An endpoint's own `raise_for_status=` wins. |
 | `**options` | | | Any [`httpx2.Client` option](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), such as `auth`, `headers`, `params`, `cookies`, `timeout`, `verify`, `proxy`, `transport`, `mounts`, `event_hooks` or `follow_redirects`. |
 
 `ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent` and `raise_for_status` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
@@ -106,6 +107,7 @@ The base class for a group of endpoints, declared as on a client. Mount an insta
 | `prefix` | `str` | the parent's, or `""` | Joined to the path of each endpoint in the class's body when the class is defined, with one slash between them. It doesn't depend on where the resource is mounted. |
 | `tags` | `Sequence[str]` | none | Labels added to the parent's tags, which go before each endpoint's own. |
 | `headers` | `Mapping[str, str]` | none | Headers sent with each request of the endpoints in the class's body, merged over the parent's, over the client's headers and under each endpoint's own. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
+| `error_model` | any type Pydantic validates | the parent's | The `error_model` of each endpoint in the class's body without one of its own, over the client's. See [Error bodies](responses.md#error-bodies). |
 
 Endpoints on a resource can use the names a client reserves, such as `get`. See [Resources](resources.md).
 
@@ -136,6 +138,7 @@ method.get(
     timeout: float | Timeout | None = ...,  # the client's
     raise_for_status: bool | None = None,  # the client's
     dump_options: DumpOptions | None = None,
+    error_model: Any = None,  # the resource's, else the client's
 )
 ```
 
@@ -152,8 +155,9 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `tool_options` | none | A [`ToolOptions`](#clientxtools) with hints about what the endpoint does, for AI tools. Each hint set there is used as it is, and each left out comes from the HTTP method. |
 | `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
-| `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `httpx2.HTTPStatusError`. |
+| `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`. |
 | `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
+| `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
 
 The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns:
 
@@ -222,17 +226,19 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 
 | Error | Bases | Raised for |
 |---|---|---|
-| `ClientXError` | `Exception` | The base of the others, so `except ClientXError` catches any of them. |
+| `ClientXError` | `Exception` | The base of the errors below but `StatusError`, so `except ClientXError` catches anything ClientX rejects. |
 | `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint written in a way ClientX can't use. Almost always raised when the class is defined, so the mistake fails when its module is imported. |
 | `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit its annotation, or whose value can't be sent, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
 | `ToolError` | `ClientXError` | A tool call that failed, from [`clientx.tools`](#clientxtools). Its message is written for a model, and its `tool` attribute names the tool. |
+| `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response, unless `raise_for_status` is off. Its `body` attribute holds the body decoded into the endpoint's `error_model`, or `None`. See [Error bodies](responses.md#error-bodies). |
 
 ```py
 ArgumentError(message: str, *, parameter: str)
 ToolError(message: str, *, tool: str)
+StatusError(message: str, *, request: httpx2.Request, response: httpx2.Response, body: Any = None)
 ```
 
-HTTP errors come from httpx2: `httpx2.HTTPStatusError` for a 4xx or 5xx response, and `httpx2.RequestError` for a failed request. See [Errors](errors.md).
+A failed request raises httpx2's `httpx2.RequestError`, such as a connection error or a timeout. See [Errors](errors.md).
 
 ## `clientx.tools`
 

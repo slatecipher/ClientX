@@ -11,16 +11,19 @@ from __future__ import annotations
 import inspect
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from httpx2 import URL, InvalidURL
 
+from clientx._decoding import error_adapter
 from clientx._endpoint import checked_tags
 from clientx._headers import check_headers, merge_headers
 from clientx._registry import endpoint_for, tool_method_for
 from clientx.exceptions import DefinitionError
 
 if TYPE_CHECKING:
+    from pydantic import TypeAdapter
+
     from clientx._client import AsyncClientX, AsyncResource, ClientX, Resource
     from clientx._endpoint import Endpoint
 
@@ -39,12 +42,15 @@ def set_up_client(
     base_url: URL | str | None,
     user_agent: str | None,
     headers: Mapping[str, str] | None,
+    error_model: Any,
 ) -> None:
     """Set up a new client subclass: check its body and claim its endpoints.
 
     ``base`` is ``ClientX`` or ``AsyncClientX``, whose names the endpoints can't
-    use. A subclass without its own ``base_url`` or ``user_agent`` keeps its
-    parent's, and its ``headers`` are merged over its parent's. Claiming the
+    use. A subclass without its own ``base_url``, ``user_agent`` or
+    ``error_model`` keeps its parent's, and its ``headers`` are merged over its
+    parent's. The ``error_model`` is used at call time, by any endpoint the
+    client calls that has none of its own or from its resource. Claiming the
     endpoints stops a resource from taking one and joining its prefix onto the
     client's path. Each endpoint's request plan is worked out once its path is
     final.
@@ -62,6 +68,8 @@ def set_up_client(
         raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
     if user_agent is not None:
         cls.__clientx_user_agent__ = user_agent
+    if error_model is not None:
+        cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model)
     for endpoint in _claim_endpoints(cls):
         endpoint.set_up_request_plan()
     _check_declared_resources(cls)
@@ -74,6 +82,7 @@ def set_up_resource(
     prefix: str | None,
     tags: Sequence[str] | None,
     headers: Mapping[str, str] | None,
+    error_model: Any,
 ) -> list[str]:
     """Set up a new resource subclass: check it, and apply its prefix and tags.
 
@@ -81,7 +90,9 @@ def set_up_resource(
     can't use. A subclass without its own ``prefix`` keeps its parent's, its
     ``tags`` are added to its parent's, each tag once, and its ``headers`` are
     merged over its parent's. Each endpoint's own headers are merged over the
-    resource's, which don't pass to a resource mounted on it. The prefix is
+    resource's, which don't pass to a resource mounted on it. A subclass
+    without its own ``error_model`` keeps its parent's, and each endpoint
+    without one of its own takes it. The prefix is
     joined to each endpoint's path now, so it's absolute: it doesn't depend on
     where the resource is mounted. Each endpoint's request plan is worked out
     after the join, because the prefix can add placeholders. The tags also go in
@@ -109,7 +120,11 @@ def set_up_resource(
             cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, check_headers(headers))
         except ValueError as error:
             raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
+    if error_model is not None:
+        cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model)
     for endpoint in _claim_endpoints(cls):
+        if endpoint.error_adapter is None:
+            endpoint.error_adapter = cls.__clientx_error_adapter__
         endpoint.raw_path = _join_path(cls.__clientx_prefix__, endpoint.raw_path)
         endpoint.tags = list(dict.fromkeys([*cls.__clientx_tags__, *endpoint.tags]))
         endpoint.headers = merge_headers(cls.__clientx_headers__, endpoint.headers)
@@ -118,6 +133,13 @@ def set_up_resource(
     for tool_method in tool_methods.values():  # Each once, though it has a second name.
         tool_method.tags = list(dict.fromkeys([*cls.__clientx_tags__, *tool_method.tags]))
     return list(declared)
+
+
+def _class_error_adapter(cls: type, error_model: Any) -> TypeAdapter[Any] | None:
+    try:
+        return error_adapter(error_model)
+    except DefinitionError as error:
+        raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
 
 
 def check_mount(resource_name: str, *, is_async: bool, owner: type) -> None:

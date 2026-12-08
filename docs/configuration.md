@@ -64,7 +64,7 @@ pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's win
 - A resource's or an endpoint's `headers=` win over both for that endpoint's requests, and a [`Header()`](requests.md#headers) argument passed on a call wins over all of them. One that isn't passed, or is `None`, is left out, so the next header in that order is sent (see [Headers](resources.md#headers)).
 - A class can't set the `User-Agent`, which its `user_agent=` goes in (see [User-Agent](#user-agent)), or credentials: `Authorization` and `Proxy-Authorization` go in each client's `auth=` (see [Authentication](#authentication)). It can't set `Cookie` either, which would replace the cookies httpx2 sends from the client's cookie jar: pass cookies with `cookies=` when creating the client. Those, and a name or value that isn't ASCII, raise `DefinitionError` when the class is defined.
 
-`base_url`, `user_agent` and `headers` are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.
+`base_url`, `user_agent`, `headers` and `error_model` (see [Error bodies](responses.md#error-bodies)) are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.
 
 ## Constructors of your own
 

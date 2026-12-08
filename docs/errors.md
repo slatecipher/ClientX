@@ -1,6 +1,6 @@
 # Errors
 
-ClientX raises errors of its own, all derived from `ClientXError`, so `except ClientXError` catches any of them. `DefinitionError` and `ArgumentError` also keep a built-in base, so `except TypeError` and `except ValueError` keep working. Import them from `clientx`, and `ToolError` from `clientx.tools`.
+ClientX raises errors of its own for what it rejects, all derived from `ClientXError`, so `except ClientXError` catches any of them. `DefinitionError` and `ArgumentError` also keep a built-in base, so `except TypeError` and `except ValueError` keep working. Import them from `clientx`, and `ToolError` from `clientx.tools`. An error response from the API raises `StatusError` instead (see [Other errors](#other-errors)).
 
 | Error | Base | Raised for |
 |---|---|---|
@@ -19,11 +19,13 @@ When an endpoint is decorated:
 - It has no return annotation, or one ClientX can't decode: a type Pydantic can't validate, `Iterator` on an `async def` endpoint or `AsyncIterator` on a `def` one, or a stream of items other than `str` or `bytes` without a `decoder=`.
 - It has `stream=True` without `-> Response`, or with a `decoder=`.
 - Its `decoder=` can't work: the endpoint is annotated `-> None`, the decoder is `async def`, or it's a generator of the wrong kind, or on an endpoint that isn't annotated as a stream.
+- Its `error_model=` is a type Pydantic can't validate, or comes with `raise_for_status=False`, which never raises the error it decodes.
 
 When the client or resource class is defined:
 
 - The class subclasses both `ClientX` and `AsyncClientX`, or both `Resource` and `AsyncResource`.
 - A client class's `base_url=` isn't an absolute URL, with a scheme and a host.
+- A client's or resource's `error_model=` is a type Pydantic can't validate.
 - An endpoint is the wrong kind for its class: `async def` on a `ClientX` or `Resource`, or `def` on an `AsyncClientX` or `AsyncResource`.
 - An endpoint or mounted resource has a name the client already uses (see [Endpoint names](endpoints.md#endpoint-names)), or the endpoint is already in another class's body.
 - A resource is mounted on the other kind of client or resource, or on a class that isn't one, or a resource class is assigned where an instance should be (`users = Users` rather than `users = Users()`).
@@ -99,7 +101,7 @@ Its message is written for the model, and never holds the host, the query string
 - Calling an endpoint with arguments that don't fit its signature raises `TypeError`, as for any method.
 - Creating a client without a base URL, where its class doesn't set one, raises `TypeError`, and with one that isn't an absolute URL, with a scheme and a host, `ValueError` (see [Class defaults](configuration.md#class-defaults)).
 - A response body that doesn't match the return annotation raises `pydantic.ValidationError`, which is a `ValueError` (see [Typed results](responses.md#typed-results)). A decoder's own exceptions reach the caller unchanged.
-- HTTP errors come from httpx2: `httpx2.HTTPStatusError` for a 4xx or 5xx response (see [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses)), and `httpx2.RequestError` for a failed request, such as a connection error or a timeout. Both are `httpx2.HTTPError`.
+- A 4xx or 5xx response raises `StatusError`, an `httpx2.HTTPStatusError`, with the body decoded into the endpoint's `error_model` as its `body` attribute (see [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses) and [Error bodies](responses.md#error-bodies)). A failed request, such as a connection error or a timeout, raises httpx2's `httpx2.RequestError`. Both are `httpx2.HTTPError`.
 
 ## Annotations
 

@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Support for Python 3.15.
 - `ClientXOptions` and `AsyncClientXOptions` (from `clientx`): the keyword arguments a client takes after `base_url`, as a `TypedDict`, for typing a constructor of your own, such as a classmethod that picks one of an API's regional hosts: `def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self`. See [Constructors of your own](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#constructors-of-your-own).
+- Error bodies: `error_model=` on a client class, a resource class or a verb decodes a 4xx or 5xx response's JSON body into the new `StatusError`'s `body`, as in `class ExampleAPI(ClientX, error_model=Problem)` or `@method.post("/users", error_model=ValidationProblem | Problem)`. The nearest one wins: the verb's, then its resource's, then the client's. A union decodes each body into the model it fits. A body that doesn't fit, such as a proxy's HTML error page, still raises `StatusError`, with `body` as `None` and the `ValidationError` as its `__cause__`. A type Pydantic can't validate raises `DefinitionError` when the class is defined. See [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies).
+
+### Changed
+
+- A 4xx or 5xx response raises `clientx.StatusError`, a subclass of `httpx2.HTTPStatusError` with the same message, so `except httpx2.HTTPStatusError` keeps working. Code that checks `type(error) is httpx2.HTTPStatusError` must use `isinstance` instead.
 
 ## [0.12.0] - 2026-12-07
 

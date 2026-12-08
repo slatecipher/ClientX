@@ -122,6 +122,19 @@ class AsyncRegional(AsyncClientX):
         return cls(REGIONS[region], **options)
 
 
+class Problem(BaseModel):
+    code: str
+
+
+class Groups(Resource, prefix="/groups", error_model=Problem):
+    @method.get("/{group_id}", error_model=Problem | User)
+    def get(self, group_id: int) -> User: ...
+
+
+class WithErrors(ClientX, error_model=Problem):
+    groups = Groups()
+
+
 def answering(**response: Any) -> httpx2.MockTransport:
     """Return a transport that answers ``httpx2.Response(200, **response)``."""
     return httpx2.MockTransport(lambda request: httpx2.Response(200, **response))
@@ -133,6 +146,11 @@ def test_endpoints_keep_their_return_types() -> None:
     assert_type(api.health(), Response)
     assert_type(api.delete_user(1), None)
     assert_type(api.user_names(), list[str])
+
+
+def test_an_error_model_keeps_the_endpoints_signature() -> None:
+    api = WithErrors("https://api.example.com", transport=answering(json={"id": 1, "name": "Ada"}))
+    assert_type(api.groups.get(1), User)
 
 
 def test_a_class_base_url_makes_the_argument_optional() -> None:
