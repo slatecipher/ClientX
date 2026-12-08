@@ -74,6 +74,27 @@ with LogsAPI("https://api.example.com") as api:
 - The response is closed when iteration finishes, when the loop exits early (`break` or an exception), or when you call `.close()` on the iterator. An iterator that's never started, or that you keep partly consumed, holds its connection until it's closed or garbage-collected.
 - To stream anything other than text lines or bytes, such as a model per line, pass a [generator decoder](#your-own-decoder). An annotation such as `-> Iterator[Event]` without one raises `DefinitionError`.
 
+httpx2 2.18 and later limit a line to 1 MiB: a longer one raises `httpx2.DecodingError`. For an endpoint whose lines can be longer, such as one JSON document per line, pass a decoder that reads lines with httpx2's `max_line_length`, `None` for no limit or a number of characters. The annotation stays `-> Iterator[str]`:
+
+<!-- docs_src/responses/long_lines.py -->
+```python
+from collections.abc import Iterator
+
+from clientx import ClientX, method
+
+
+class ExportsAPI(ClientX):
+    @method.get("/exports/{export_id}", decoder=lambda response: response.iter_lines(max_line_length=None))
+    def export_rows(self, export_id: str) -> Iterator[str]: ...
+
+
+with ExportsAPI("https://api.example.com") as api:
+    for row in api.export_rows("2026-12"):
+        print(len(row))
+```
+
+For an `async def` endpoint, use `response.aiter_lines(max_line_length=None)`.
+
 ## The open response
 
 With `stream=True`, an endpoint annotated `-> Response` returns the open, unread response, and you decide how to read it. You own it, so close it when you're done:
