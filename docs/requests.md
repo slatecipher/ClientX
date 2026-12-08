@@ -461,6 +461,7 @@ with ExampleAPI() as api:
 - A `dict` passed for a model is read as the model reads one, by alias, so `{"userId": 2}` fits `user_id: int = Field(alias="userId")`. Keys the model doesn't have are dropped. The model's own `model_config` can change both: `validate_by_name=True` takes `user_id` too, and `extra="allow"` keeps other keys. A tool, though, takes a model's fields by name, as its schema lists them.
 - Pydantic can't validate a binary file or a stream, so a `File()` or `Body()` parameter whose type holds one, or `Any`, needs `SkipValidation` in its annotation, which passes the value on as it is. `str`, `bytes`, and file tuples and lists of them are validated and need none (see [Forms and files](#forms-and-files)).
 - An argument that doesn't fit raises [`ArgumentError`](errors.md#argumenterror). Its `parameter` names the first one that doesn't fit, its message lists every problem, and Pydantic's `ValidationError` is its `__cause__`.
+- For a union, Pydantic tries each type, and the message lists how the value fails as each, under the name Pydantic gives that type: `ref.int: …; ref.str: …` for `ref: int | str`. For a union of models, give it a discriminator, as in `Annotated[Cat | Dog, Field(discriminator="kind")]`: Pydantic then validates only the model the `kind` names, so the message is only about that one, rather than also saying how a cat fails as a `Dog`.
 
 ## In a FastAPI app
 

@@ -191,7 +191,7 @@ A call that fails raises `ToolError`, whose message is written for the model, so
 
 | What went wrong | The message |
 |---|---|
-| The arguments don't fit | Each argument and its problem, with the type it got but not its value, without Pydantic's links: `The arguments don't fit users_search: limit: Input should be less than or equal to 100 (got int). Nothing was sent.` |
+| The arguments don't fit | Each argument and its problem, with the type it got but not its value, without Pydantic's links: `The arguments don't fit users_search: limit: Input should be less than or equal to 100 (got int). Nothing was sent.` For a union of models, a discriminator keeps the message to the model meant (see [Validating arguments](requests.md#validating-arguments)). |
 | An argument can't be sent | The [`ArgumentError`](errors.md#argumenterror)'s message, such as an empty path value. |
 | A 4xx or 5xx response | The status, the method and path template, and the API's own answer, up to 2,000 characters: `users_create: the API answered 409 Conflict to POST /users: {"detail":"name taken"}` |
 | The request failed | The method, the path template and the kind of failure, such as `ConnectTimeout`. |
