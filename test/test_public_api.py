@@ -20,6 +20,8 @@ def test_package_exports() -> None:
             "AsyncResource",
             "ClientX",
             "Resource",
+            "AsyncClientXOptions",
+            "ClientXOptions",
             "Body",
             "DumpOptions",
             "File",

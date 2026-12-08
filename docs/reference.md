@@ -18,6 +18,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
+| [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
@@ -61,6 +62,8 @@ Arguments when creating a client:
 | `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `httpx2.HTTPStatusError`. An endpoint's own `raise_for_status=` wins. |
 | `**options` | | | Any [`httpx2.Client` option](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), such as `auth`, `headers`, `params`, `cookies`, `timeout`, `verify`, `proxy`, `transport`, `mounts`, `event_hooks` or `follow_redirects`. |
 
+`ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent` and `raise_for_status` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
+
 An endpoint or mounted resource on a client can't use a name the client already has, which includes every name of `httpx2.Client`, such as `get` or `send` (see [Endpoint names](endpoints.md#endpoint-names)). The client's own httpx2 methods still send one-off requests. See [Client configuration](configuration.md).
 
 ## `AsyncClientX`
@@ -84,6 +87,8 @@ The base class for an async client, with `async def` endpoints. It takes the sam
 - Close it with `async with` or `await client.aclose()`.
 - Give it async transports.
 - Make its event hooks `async` functions.
+
+Its options are `AsyncClientXOptions`, the async counterpart of `ClientXOptions`.
 
 See [Async clients](async.md).
 

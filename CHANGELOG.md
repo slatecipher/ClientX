@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Support for Python 3.15.
+- `ClientXOptions` and `AsyncClientXOptions` (from `clientx`): the keyword arguments a client takes after `base_url`, as a `TypedDict`, for typing a constructor of your own, such as a classmethod that picks one of an API's regional hosts: `def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self`. See [Constructors of your own](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#constructors-of-your-own).
 
 ## [0.12.0] - 2026-12-07
 

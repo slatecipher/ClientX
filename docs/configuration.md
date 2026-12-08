@@ -66,6 +66,37 @@ pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's win
 
 `base_url`, `user_agent` and `headers` are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.
 
+## Constructors of your own
+
+To create clients in a way of your own, such as for one of an API's regions, each served from its own host, add a classmethod that creates the client. `ExampleAPI(url)` keeps working, and `**options: Unpack[ClientXOptions]` takes every other option a client does, type-checked:
+
+<!-- docs_src/configuration/constructors.py -->
+```python
+from typing import Literal, Self, Unpack
+
+from clientx import ClientX, ClientXOptions
+
+type Region = Literal["us", "eu", "ap"]
+
+REGIONS: dict[Region, str] = {
+    "us": "https://api.example.com",
+    "eu": "https://api.eu.example.com",
+    "ap": "https://api.ap.example.com",
+}
+
+
+class ExampleAPI(ClientX, base_url=REGIONS["us"]):
+    @classmethod
+    def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self:
+        return cls(REGIONS[region], **options)
+
+
+api = ExampleAPI.for_region("eu", user_agent="my-app/1.0", timeout=5.0)
+```
+
+- For an `AsyncClientX`, use `AsyncClientXOptions`, whose transports and event hooks are async.
+- When the constructor picks the base URL, pick it from a fixed set, as `REGIONS` does here, rather than building it from a string the caller passes: the client sends its credentials to that host.
+
 ## User-Agent
 
 A client's `User-Agent` lists up to three products, most significant first, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.5) describes:
