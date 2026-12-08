@@ -61,3 +61,51 @@ def test_an_unknown_user_raises() -> None:
 - An endpoint's mistakes raise `DefinitionError` when its class is defined, so a test that imports your client module catches them.
 - Annotate the handler with types, so the test type-checks in strict mode.
 - `httpx2.MockTransport` serves an `AsyncClientX` too, with the same handler: see [Testing](async.md#testing) on the async page.
+
+## Answering by endpoint
+
+Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. A handler for a test that calls several endpoints can answer by that label, without parsing paths or depending on the IDs in them:
+
+<!-- docs_src/testing/by_endpoint.py -->
+```python
+import httpx2
+from clientx import ClientX, Resource, method
+from pydantic import BaseModel
+
+
+class User(BaseModel):
+    id: int
+    name: str
+
+
+class Users(Resource, prefix="/users"):
+    @method.get("/{user_id}")
+    def retrieve(self, user_id: int) -> User: ...
+
+    @method.delete("/{user_id}")
+    def delete(self, user_id: int) -> None: ...
+
+
+class UsersAPI(ClientX):
+    users = Users()
+
+
+def answer_by_endpoint(request: httpx2.Request) -> httpx2.Response:
+    endpoint = request.extensions["clientx.endpoint"]
+    if endpoint == "GET /users/{user_id}":
+        return httpx2.Response(200, json={"id": 42, "name": "Ada"})
+    if endpoint == "DELETE /users/{user_id}":
+        return httpx2.Response(204)
+    raise AssertionError(f"Unexpected request: {endpoint}")
+
+
+def test_a_user_can_be_fetched_then_deleted() -> None:
+    client = UsersAPI("https://api.example.com", transport=httpx2.MockTransport(answer_by_endpoint))
+
+    assert client.users.retrieve(42) == User(id=42, name="Ada")
+    client.users.delete(42)
+```
+
+- Build a new `httpx2.Response` for each request, rather than returning one kept from before: a response belongs to one request, and a streamed body can be read only once.
+- Raising for a label the handler doesn't expect makes the test fail on a request it didn't mean to send.
+- A request you send yourself, such as `client.get(url)`, isn't an endpoint's and has no label. See [Metrics and tracing by endpoint](configuration.md#metrics-and-tracing-by-endpoint) for other uses of it.
