@@ -202,6 +202,8 @@ api = PaymentsAPI()
 
 `create_payment` isn't sent twice, even after a connection that failed, which a policy retries for any method. An endpoint without `retry=` uses the client's policy, and an endpoint's own `retry=` works without one on the client: `list_payments` is retried even though `PaymentsAPI` has none.
 
+The endpoint's policy wins, then the client's, then none: `PaymentsAPI(retry=Retry(total=10))` or `PaymentsAPI(retry=False)` changes the endpoints without a `retry=` of their own, not `list_payments` or `create_payment`. In a client library, that puts each endpoint's `retry=` beyond your users' reach, so use it for what must hold whatever they choose, such as `False` on a payment, and leave the rest to the client class's `retry=`, which they can replace when creating a client.
+
 ## Closing a client
 
 Close a client when you're done with it, to release its connections:
