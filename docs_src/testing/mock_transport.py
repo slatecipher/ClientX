@@ -2,7 +2,7 @@ from typing import Annotated
 
 import httpx2
 import pytest
-from clientx import ClientX, Query, method
+from clientx import ClientX, Query, StatusError, method
 from pydantic import BaseModel
 
 
@@ -41,7 +41,7 @@ def test_an_unknown_user_raises() -> None:
 
     client = UsersAPI("https://api.example.com", transport=httpx2.MockTransport(not_found))
 
-    with pytest.raises(httpx2.HTTPStatusError) as raised:
+    with pytest.raises(StatusError) as raised:
         client.get_user(7)
 
     assert raised.value.response.status_code == 404

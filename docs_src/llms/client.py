@@ -57,7 +57,7 @@ class ExampleAPI(ClientX, user_agent="example-app/1.0"):
         ...
 
 
-# A 4xx or 5xx response raises httpx2.HTTPStatusError from any endpoint (raise_for_status=False turns it off).
+# A 4xx or 5xx response raises clientx.StatusError from any endpoint (raise_for_status=False turns it off).
 with ExampleAPI("https://api.example.com", auth=("user", "secret"), timeout=10.0) as api:
     user = api.users.retrieve(42)  # GET /users/42 -> User
     matches = api.users.search("Ada")  # GET /users?q=Ada -> list[User] (limit is None, so it's left out)
