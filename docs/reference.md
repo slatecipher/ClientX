@@ -19,7 +19,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
-| [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a urllib3-style policy. |
+| [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
@@ -249,7 +249,7 @@ Retry(
 
 `RetryTransport` is an `httpx2` transport, for a client's `transport=`, that sends each request through `transport` (a new `httpx2.HTTPTransport()` by default) and retries it by `retry` (`Retry()` by default), or by the endpoint's own [`retry=`](#method). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. See [Retries](configuration.md#retries).
 
-`Retry` is the policy, with the names and rules of urllib3's `Retry`. It's immutable, so one can be shared by many transports.
+`Retry` is the policy, inspired by urllib3's `Retry`, whose names and rules it keeps. It's immutable, so one can be shared by many transports.
 
 | Option | Effect |
 |---|---|

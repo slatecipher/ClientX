@@ -153,7 +153,7 @@ api = ExampleAPI(
 )
 ```
 
-`Retry` is the policy: when to retry, how many times, and how long to wait. It keeps the names and rules of urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), which `requests` uses, so if you've configured that, you know this. By default, `RetryTransport()` retries up to 3 times:
+`Retry` is the policy: when to retry, how many times, and how long to wait. It's inspired by urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), the policy `requests` and much of the Python ecosystem use, and keeps its names and rules, so if you've configured that, you know this. By default, `RetryTransport()` retries up to 3 times:
 
 - **A connection that failed** (`ConnectError`, `ConnectTimeout`), for any method: the request never reached the server.
 - **A read or write error** (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for the idempotent methods in `allowed_methods`: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE`. The server may have started on the request, and repeating a `POST` could, say, create an order twice.

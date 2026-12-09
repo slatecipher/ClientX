@@ -1,7 +1,8 @@
-"""Retries: urllib3's ``Retry`` policy, applied by an httpx2 transport.
+"""Retries: a ``Retry`` policy, applied by an httpx2 transport.
 
-``Retry`` keeps urllib3's names and rules, so it reads as ``requests`` users
-know it. ``RetryTransport`` and ``AsyncRetryTransport`` wrap another transport
+``Retry`` is inspired by urllib3's ``Retry``, the policy ``requests`` and
+much of the Python ecosystem use, so its names and rules are familiar.
+``RetryTransport`` and ``AsyncRetryTransport`` wrap another transport
 (``HTTPTransport`` by default) and apply it to each request:
 
 - A connect error is retried for any method: the request never reached the
