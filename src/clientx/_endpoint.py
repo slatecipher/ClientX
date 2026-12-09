@@ -85,7 +85,8 @@ class Endpoint:
         dump_options: The decorator's ``dump_options=``: how the endpoint's
             parameter values are dumped.
         error_model: The decorator's ``error_model=``: the type a 4xx or 5xx
-            response's body is decoded into, or ``None``.
+            response's body is decoded into, ``None`` for the resource's or
+            the client's, or ``False`` for none.
         error_adapter: The ``TypeAdapter`` for ``error_model``, built by
             ``__post_init__``, or ``None`` without one.
         read_only: A hint for tools: calling the endpoint changes nothing.
@@ -169,7 +170,8 @@ class Endpoint:
             self.stream = self.stream_response or is_stream(returns, is_async=is_async)
             if self.decoder is None:
                 self.decoder = default_decoder(returns, is_async=is_async)
-            self.error_adapter = error_adapter(self.error_model)
+            if self.error_model is not False:
+                self.error_adapter = error_adapter(self.error_model)
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{name}': {error}") from error
 
@@ -324,7 +326,7 @@ class Endpoint:
         That's with ``raise_for_status=False``: an error response is then
         decoded as the return annotation says, and nothing is raised.
         """
-        if self.error_model is not None and self.raise_for_status is False:
+        if self.error_model is not None and self.error_model is not False and self.raise_for_status is False:
             raise DefinitionError(
                 f"Endpoint '{self.signature.qualname}' has raise_for_status=False, so it never raises StatusError "
                 "and its error_model= is never used: remove one of them."

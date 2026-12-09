@@ -166,7 +166,8 @@ class Method:
                 ``DumpOptions``.
             error_model: The type a 4xx or 5xx response's JSON body is
                 decoded into, as ``StatusError.body``, such as a model or a
-                union of models. ``None`` leaves ``body`` as ``None``.
+                union of models. ``None`` uses the resource's, else the
+                client's; ``False`` uses none, leaving ``body`` as ``None``.
         """
         path = _checked_path(self.method, path)
 
@@ -257,6 +258,8 @@ def _error_adapter(endpoint: Endpoint, client: ClientX | AsyncClientX) -> TypeAd
 
     The endpoint's own, or its resource's, wins over the client class's, which
     is only known at the call: a resource's endpoint can be called on any
-    client that mounts it.
+    client that mounts it. An endpoint's ``error_model=False`` turns off both.
     """
-    return type(client).__clientx_error_adapter__ if endpoint.error_adapter is None else endpoint.error_adapter
+    if endpoint.error_model is False or endpoint.error_adapter is not None:
+        return endpoint.error_adapter
+    return type(client).__clientx_error_adapter__

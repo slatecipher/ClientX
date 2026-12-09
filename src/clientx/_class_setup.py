@@ -123,7 +123,7 @@ def set_up_resource(
     if error_model is not None:
         cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model)
     for endpoint in _claim_endpoints(cls):
-        if endpoint.error_adapter is None:
+        if endpoint.error_model is None:
             endpoint.error_adapter = cls.__clientx_error_adapter__
         endpoint.raw_path = _join_path(cls.__clientx_prefix__, endpoint.raw_path)
         endpoint.tags = list(dict.fromkeys([*cls.__clientx_tags__, *endpoint.tags]))

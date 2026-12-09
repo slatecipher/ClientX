@@ -138,7 +138,7 @@ method.get(
     timeout: float | Timeout | None = ...,  # the client's
     raise_for_status: bool | None = None,  # the client's
     dump_options: DumpOptions | None = None,
-    error_model: Any = None,  # the resource's, else the client's
+    error_model: Any = None,  # the resource's, else the client's; False for none
 )
 ```
 
@@ -157,7 +157,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`. |
 | `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
-| `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
+| `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. `False` uses none, leaving `body` as `None`. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
 
 The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns:
 

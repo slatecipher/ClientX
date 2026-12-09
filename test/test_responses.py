@@ -298,6 +298,25 @@ def test_the_nearest_error_model_wins(mock_transport: MockTransport) -> None:
     assert type(caught.value.body) is Problem
 
 
+def test_error_model_false_turns_off_the_resource_s_and_the_client_s(mock_transport: MockTransport) -> None:
+    class Users(Resource, prefix="/users", error_model=ResourceProblem):
+        @method.get("/{user_id}", error_model=False)
+        def retrieve(self, user_id: int) -> User: ...
+
+    class API(ClientX, error_model=ClientProblem):
+        users = Users()
+
+        @method.get("/health", error_model=False)
+        def health(self) -> None: ...
+
+    api = API(BASE_URL, transport=mock_transport(status=500, json={"code": "down"}))
+    for call in [api.health, lambda: api.users.retrieve(1)]:
+        with pytest.raises(StatusError) as caught:
+            call()
+        assert caught.value.body is None
+        assert caught.value.__cause__ is None
+
+
 def test_a_streamed_error_is_read_and_closed_before_raising() -> None:
     class API(ClientX):
         @method.get("/logs")
