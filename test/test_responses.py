@@ -8,7 +8,7 @@ import httpx2
 import pytest
 from pydantic import BaseModel, Field, ValidationError
 
-from clientx import AsyncClientX, ClientX, DefinitionError, Response, method
+from clientx import AsyncClientX, ClientX, DefinitionError, Resource, Response, StatusError, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -229,9 +229,92 @@ def test_an_error_status_raises_with_the_body_kept(mock_transport: MockTransport
         @method.get("/users/{user_id}")
         def user(self, user_id: int) -> User: ...
 
-    with pytest.raises(httpx2.HTTPStatusError) as caught:
+    with pytest.raises(StatusError) as caught:
         API(BASE_URL, transport=mock_transport(status=404, json={"detail": "no such user"})).user(1)
+    assert isinstance(caught.value, httpx2.HTTPStatusError)
     assert caught.value.response.json() == {"detail": "no such user"}
+    assert caught.value.body is None
+    assert str(caught.value).startswith("Client error '404 Not Found' for url 'https://api.example.com/users/1'")
+
+
+class Problem(BaseModel):
+    code: str
+
+
+class FieldProblems(BaseModel):
+    fields: list[str]
+
+
+@pytest.mark.parametrize(
+    ("answer", "body"),
+    [
+        pytest.param({"json": {"code": "not_found"}}, Problem(code="not_found"), id="first model"),
+        pytest.param({"json": {"fields": ["name"]}}, FieldProblems(fields=["name"]), id="second model"),
+        pytest.param({"text": "<html>Bad gateway</html>"}, None, id="body that doesn't fit"),
+    ],
+)
+def test_an_error_body_is_decoded_into_the_error_model(
+    answer: dict[str, Any], body: object, mock_transport: MockTransport
+) -> None:
+    class API(ClientX):
+        @method.get("/users/{user_id}", error_model=Problem | FieldProblems)
+        def user(self, user_id: int) -> User: ...
+
+    with pytest.raises(StatusError) as caught:
+        API(BASE_URL, transport=mock_transport(status=422, **answer)).user(1)
+    assert caught.value.body == body
+    assert isinstance(caught.value.__cause__, ValidationError) == (body is None)
+
+
+class ClientProblem(BaseModel):
+    code: str
+
+
+class ResourceProblem(BaseModel):
+    code: str
+
+
+def test_the_nearest_error_model_wins(mock_transport: MockTransport) -> None:
+    class Users(Resource, prefix="/users", error_model=ResourceProblem):
+        @method.get("/{user_id}")
+        def retrieve(self, user_id: int) -> User: ...
+
+        @method.post("/{user_id}/invite", error_model=Problem)
+        def invite(self, user_id: int) -> None: ...
+
+    class API(ClientX, error_model=ClientProblem):
+        users = Users()
+
+        @method.get("/health")
+        def health(self) -> None: ...
+
+    api = API(BASE_URL, transport=mock_transport(status=500, json={"code": "down"}))
+    for call, model in [(api.health, ClientProblem), (lambda: api.users.retrieve(1), ResourceProblem)]:
+        with pytest.raises(StatusError) as caught:
+            call()
+        assert type(caught.value.body) is model
+    with pytest.raises(StatusError) as caught:
+        api.users.invite(1)
+    assert type(caught.value.body) is Problem
+
+
+def test_error_model_false_turns_off_the_resource_s_and_the_client_s(mock_transport: MockTransport) -> None:
+    class Users(Resource, prefix="/users", error_model=ResourceProblem):
+        @method.get("/{user_id}", error_model=False)
+        def retrieve(self, user_id: int) -> User: ...
+
+    class API(ClientX, error_model=ClientProblem):
+        users = Users()
+
+        @method.get("/health", error_model=False)
+        def health(self) -> None: ...
+
+    api = API(BASE_URL, transport=mock_transport(status=500, json={"code": "down"}))
+    for call in [api.health, lambda: api.users.retrieve(1)]:
+        with pytest.raises(StatusError) as caught:
+            call()
+        assert caught.value.body is None
+        assert caught.value.__cause__ is None
 
 
 def test_a_streamed_error_is_read_and_closed_before_raising() -> None:
@@ -281,14 +364,15 @@ def test_raise_for_status_can_be_turned_off(
 @pytest.mark.anyio
 async def test_async_endpoints_raise_for_status_too(mock_transport: MockTransport) -> None:
     class API(AsyncClientX):
-        @method.get("/users")
+        @method.get("/users", error_model=Problem)
         async def users(self) -> list[User]: ...
 
         @method.get("/logs")
         async def logs(self) -> AsyncIterator[str]: ...
 
-    with pytest.raises(httpx2.HTTPStatusError):
-        await API(BASE_URL, transport=mock_transport(status=503)).users()
+    with pytest.raises(StatusError) as caught:
+        await API(BASE_URL, transport=mock_transport(status=503, json={"code": "down"})).users()
+    assert caught.value.body == Problem(code="down")
     stream = TrackedAsyncStream(b"down")
     with pytest.raises(httpx2.HTTPStatusError) as caught:
         await API(BASE_URL, transport=streaming(stream, status=503)).logs()
@@ -316,6 +400,34 @@ def test_a_return_annotation_that_cant_be_decoded_fails_when_the_class_is_define
         class API(ClientX):
             @method.get("/items")
             def items(self) -> returns: ...  # pyright: ignore[reportInvalidTypeForm]
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        pytest.param({"error_model": Opaque}, "Pydantic can't validate the error_model= Opaque", id="no schema"),
+        pytest.param(
+            {"error_model": Problem, "raise_for_status": False}, "its error_model= is never used", id="never raised"
+        ),
+    ],
+)
+def test_an_error_model_that_cant_work_fails_when_the_class_is_defined(options: dict[str, Any], message: str) -> None:
+    with pytest.raises(DefinitionError, match=re.escape(message)):
+
+        class API(ClientX):
+            @method.get("/items", **options)
+            def items(self) -> None: ...
+
+
+def test_an_error_model_class_argument_pydantic_cant_validate_fails() -> None:
+    message = "can't have this class argument: Pydantic can't validate the error_model= Opaque"
+    with pytest.raises(DefinitionError, match=re.escape(f"API' {message}")):
+
+        class API(ClientX, error_model=Opaque): ...
+
+    with pytest.raises(DefinitionError, match=re.escape(f"Users' {message}")):
+
+        class Users(Resource, error_model=Opaque): ...
 
 
 def test_an_iterator_on_an_async_endpoint_fails() -> None:

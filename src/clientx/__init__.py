@@ -7,7 +7,7 @@ from clientx._client import AsyncClientX, AsyncResource, ClientX, Resource
 from clientx._types import AsyncClientXOptions, ClientXOptions
 from clientx._version import __version__
 from clientx.arguments import Body, DumpOptions, File, Form, Header, Json, Query, Send, Url
-from clientx.exceptions import ArgumentError, ClientXError, DefinitionError
+from clientx.exceptions import ArgumentError, ClientXError, DefinitionError, StatusError
 
 __all__ = [
     # clientx._version
@@ -39,6 +39,7 @@ __all__ = [
     "ArgumentError",
     "ClientXError",
     "DefinitionError",
+    "StatusError",
     # submodules
     "method",
 ]

@@ -186,7 +186,7 @@ The response, and the generator, are closed when iteration ends, as for any stre
 
 ## Errors for 4xx and 5xx responses
 
-By default, a 4xx or 5xx response raises `httpx2.HTTPStatusError` from every endpoint, before anything is decoded. A plain httpx2 client leaves that to you, with `response.raise_for_status()`. The error has the request and the response, and the body is already read, so `error.response.json()` works:
+By default, a 4xx or 5xx response raises `StatusError` from every endpoint, before anything is decoded. It's an `httpx2.HTTPStatusError`, so code that catches that keeps working. A plain httpx2 client leaves that to you, with `response.raise_for_status()`. The error has the request and the response, and the body is already read, so `error.response.json()` works:
 
 <!-- docs_src/responses/status_errors.py -->
 ```python
@@ -234,3 +234,67 @@ unchecked = FilesAPI("https://api.example.com", raise_for_status=False)  # no en
 ```
 
 With the check off, an error response is decoded like any other, so annotate the endpoint `-> Response`, or pass a decoder that handles error statuses.
+
+## Error bodies
+
+APIs document what their errors look like. Declare it with `error_model=`, and a 4xx or 5xx response's JSON body is decoded into `StatusError.body`:
+
+<!-- docs_src/responses/error_model.py -->
+```python
+from typing import Annotated, Literal
+
+from clientx import ClientX, Json, StatusError, method
+from pydantic import BaseModel
+
+
+class User(BaseModel):
+    id: int
+    name: str
+
+
+class Problem(BaseModel):
+    """The API's error body, such as {"error": "user_not_found", "message": "..."}."""
+
+    error: str
+    message: str
+
+
+class FieldProblem(BaseModel):
+    field: str
+    issue: str
+
+
+class ValidationProblem(BaseModel):
+    kind: Literal["validation"]
+    problems: list[FieldProblem]
+
+
+class UsersAPI(ClientX, error_model=Problem):
+    @method.get("/users/{user_id}")
+    def get_user(self, user_id: int) -> User: ...
+
+    @method.post("/users", error_model=ValidationProblem | Problem)  # replaces the client's, so Problem is repeated
+    def create_user(self, name: Annotated[str, Json()]) -> User: ...
+
+    @method.get("/users/{user_id}/avatar", error_model=False)  # its errors are plain text, so body is None
+    def get_avatar(self, user_id: int) -> bytes: ...
+
+
+with UsersAPI("https://api.example.com") as api:
+    try:
+        api.create_user("")
+    except StatusError as error:
+        body = error.body
+        if isinstance(body, ValidationProblem):
+            print("Fix:", ", ".join(problem.field for problem in body.problems))
+        elif isinstance(body, Problem):
+            print(error.response.status_code, body.error, body.message)
+        else:  # None: the body didn't fit, such as a proxy's HTML error page
+            print(error.response.status_code, error.response.text[:200])
+```
+
+- Set `error_model=` on the client class, a resource class or a verb. The nearest one wins and replaces the others: the verb's, then its resource's, then the client's. To add a shape to the usual one, repeat it in a union, as `create_user` does. To use none on one endpoint, such as one whose errors come in another shape, set `error_model=False` on its verb, as `get_avatar` does: it still raises `StatusError`, with `body` as `None`. A subclass keeps its parent's unless it sets its own. A resource's applies to the endpoints in its own body, like its prefix.
+- It takes any type Pydantic validates, such as a model or a union of models: an API whose errors come in several shapes needs no status codes, as each body decodes into the model it fits. A type Pydantic can't validate raises `DefinitionError` when the class is defined.
+- A body that doesn't fit, such as a proxy's HTML page for a 502, still raises `StatusError`, with `body` as `None` and Pydantic's `ValidationError` as its `__cause__`. Without an `error_model`, `body` is always `None`.
+- `body` is typed `Any`, since type checkers can't tell which model an `except` gets: check it with `isinstance`, as above, and they narrow it to that model.
+- An endpoint with `raise_for_status=False` never raises `StatusError`, so its own `error_model=` raises `DefinitionError`.

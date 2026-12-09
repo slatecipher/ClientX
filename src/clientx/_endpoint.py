@@ -18,10 +18,10 @@ from types import NoneType
 from typing import Any, get_origin
 
 from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, Timeout
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 from clientx._builder import build_request
-from clientx._decoding import default_decoder, is_stream
+from clientx._decoding import default_decoder, error_adapter, is_stream
 from clientx._headers import check_headers, merge_headers
 from clientx._paths import PathPlaceholder, parse_path
 from clientx._registry import tool_method_for
@@ -84,6 +84,11 @@ class Endpoint:
             keeps the endpoint out of ``list_tools``, whatever its types.
         dump_options: The decorator's ``dump_options=``: how the endpoint's
             parameter values are dumped.
+        error_model: The decorator's ``error_model=``: the type a 4xx or 5xx
+            response's body is decoded into, ``None`` for the resource's or
+            the client's, or ``False`` for none.
+        error_adapter: The ``TypeAdapter`` for ``error_model``, built by
+            ``__post_init__``, or ``None`` without one.
         read_only: A hint for tools: calling the endpoint changes nothing.
             Like ``destructive`` and ``idempotent``, it's the decorator's
             ``tool_options=`` setting, or else what the HTTP method implies.
@@ -122,6 +127,7 @@ class Endpoint:
     stream_response: bool = field(default=False)
     include_in_tools: bool = field(default=True)
     dump_options: DumpOptions = field(default_factory=DumpOptions)
+    error_model: Any = field(default=None)
     owner: type | None = field(default=None)
     tool_options: InitVar[ToolOptions | None] = None
     fixed_headers: InitVar[Mapping[str, str] | None] = None
@@ -134,6 +140,7 @@ class Endpoint:
     request_path: tuple[str | PathPlaceholder, ...] = field(default=(), init=False, repr=False)
     label: str = field(default="", init=False, repr=False)
     stream: bool = field(init=False)
+    error_adapter: TypeAdapter[Any] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self, tool_options: ToolOptions | None, fixed_headers: Mapping[str, str] | None) -> None:
         """Check the signature and work out how to decode the response, once.
@@ -142,10 +149,11 @@ class Endpoint:
 
         Raises:
             DefinitionError: If the parameters, the return annotation,
-                ``stream=True``, the ``decoder=``, the tool hints or the
-                headers can't work, or the method is a ``@tool`` method too;
-                see the ``_check_*`` and ``_set_*`` methods,
-                ``default_decoder`` and ``check_headers``.
+                ``stream=True``, the ``decoder=``, the ``error_model=``, the
+                tool hints or the headers can't work, or the method is a
+                ``@tool`` method too; see the ``_check_*`` and ``_set_*``
+                methods, ``default_decoder``, ``error_adapter`` and
+                ``check_headers``.
         """
         self.tags = list(dict.fromkeys(self.tags))  # Each tag once, in order.
         self._check_definition()
@@ -162,6 +170,8 @@ class Endpoint:
             self.stream = self.stream_response or is_stream(returns, is_async=is_async)
             if self.decoder is None:
                 self.decoder = default_decoder(returns, is_async=is_async)
+            if self.error_model is not False:
+                self.error_adapter = error_adapter(self.error_model)
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{name}': {error}") from error
 
@@ -197,6 +207,7 @@ class Endpoint:
         self._check_return_annotation()
         self._check_stream_response()
         self._check_decoder()
+        self._check_error_model()
 
     def _check_not_a_tool_method(self) -> None:
         """Raise ``DefinitionError`` if ``@tool`` is under the verb.
@@ -308,6 +319,23 @@ class Endpoint:
                 f"Endpoint '{name}': a generator decoder streams the response, so annotate the endpoint "
                 f"-> {iterator}[...]."
             )
+
+    def _check_error_model(self) -> None:
+        """Raise ``DefinitionError`` for ``error_model=`` that's never used.
+
+        That's with ``raise_for_status=False``: an error response is then
+        decoded as the return annotation says, and nothing is raised.
+        """
+        if self._has_own_error_model and self.raise_for_status is False:
+            raise DefinitionError(
+                f"Endpoint '{self.signature.qualname}' has raise_for_status=False, so it never raises StatusError "
+                "and its error_model= is never used: remove one of them."
+            )
+
+    @property
+    def _has_own_error_model(self) -> bool:
+        """Whether the decorator gave a type: not ``None`` or ``False``."""
+        return self.error_model is not None and self.error_model is not False
 
     def bind(self, owner: object, *args: Any, **kwargs: Any) -> BoundCall:
         """Return a call's arguments by name, in order, with defaults filled in.

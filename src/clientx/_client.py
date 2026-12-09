@@ -5,6 +5,7 @@ from copy import copy
 from typing import Any, ClassVar, Self, Unpack, cast
 
 from httpx2 import URL, AsyncClient, Client, Headers
+from pydantic import TypeAdapter
 
 from clientx._class_setup import check_mount, parse_base_url, set_up_client, set_up_resource
 from clientx._types import AsyncHttpxClientOptions, HeaderTypes, HttpxClientOptions
@@ -20,6 +21,7 @@ class _BaseClientX:
     __clientx_base_url__: ClassVar[URL | None] = None
     __clientx_user_agent__: ClassVar[str | None] = None
     __clientx_headers__: ClassVar[Headers] = Headers()
+    __clientx_error_adapter__: ClassVar[TypeAdapter[Any] | None] = None
     __clientx_raise_for_status__: bool = True
 
     def __repr__(self) -> str:
@@ -68,8 +70,9 @@ class ClientX(_BaseClientX, Client):
 
     Class arguments go in the class statement, each by name: ``base_url=``,
     the URL its clients use when created without one; ``user_agent=``, the
-    class's product in the ``User-Agent``; and ``headers=``, sent on every
-    request. A value without a name there is taken as a base class.
+    class's product in the ``User-Agent``; ``headers=``, sent on every
+    request; and ``error_model=``, the type error bodies are decoded into. A
+    value without a name there is taken as a base class.
     """
 
     # Which kind of class this is: `def` endpoints and resources. `_class_setup`
@@ -120,6 +123,7 @@ class ClientX(_BaseClientX, Client):
         base_url: URL | str | None = None,
         user_agent: str | None = None,
         headers: Mapping[str, str] | None = None,
+        error_model: Any = None,
         **kwargs: Any,
     ) -> None:
         """Check the class, store its class arguments, and set up its endpoints.
@@ -132,16 +136,22 @@ class ClientX(_BaseClientX, Client):
         and before ``ClientX/<version>``. A subclass without one keeps its
         parent's, and a direct subclass has neither. The ``headers=`` class
         argument is sent on every request, merged over the parent's, name by
-        name, and under the caller's ``headers=``.
+        name, and under the caller's ``headers=``. The ``error_model=`` class
+        argument decodes the body of a 4xx or 5xx response into
+        ``StatusError.body`` for each endpoint without one of its own or from
+        its resource; a subclass without one keeps its parent's.
 
         Raises:
             DefinitionError: If ``base_url`` isn't an absolute URL, with a
                 scheme and a host, ``headers`` sets the ``User-Agent``, a
-                credential or a name or value that isn't ASCII, or the class
-                breaks a rule for endpoints or resources.
+                credential or a name or value that isn't ASCII,
+                ``error_model`` is a type Pydantic can't validate, or the
+                class breaks a rule for endpoints or resources.
         """
         super().__init_subclass__(**kwargs)
-        set_up_client(cls, base=ClientX, base_url=base_url, user_agent=user_agent, headers=headers)
+        set_up_client(
+            cls, base=ClientX, base_url=base_url, user_agent=user_agent, headers=headers, error_model=error_model
+        )
 
 
 class AsyncClientX(_BaseClientX, AsyncClient):
@@ -185,11 +195,14 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         base_url: URL | str | None = None,
         user_agent: str | None = None,
         headers: Mapping[str, str] | None = None,
+        error_model: Any = None,
         **kwargs: Any,
     ) -> None:
         """Check the class and set up its endpoints, like ``ClientX``."""
         super().__init_subclass__(**kwargs)
-        set_up_client(cls, base=AsyncClientX, base_url=base_url, user_agent=user_agent, headers=headers)
+        set_up_client(
+            cls, base=AsyncClientX, base_url=base_url, user_agent=user_agent, headers=headers, error_model=error_model
+        )
 
 
 def _base_url(cls: type[ClientX | AsyncClientX], base_url: URL | str | None) -> URL:
@@ -246,6 +259,7 @@ class _BaseResource:
     __clientx_prefix__: ClassVar[str] = ""
     __clientx_tags__: ClassVar[tuple[str, ...]] = ()
     __clientx_headers__: ClassVar[Headers] = Headers()
+    __clientx_error_adapter__: ClassVar[TypeAdapter[Any] | None] = None
     # The resources the class's annotations declare, its parents' included.
     __clientx_declared__: ClassVar[dict[str, type[Resource | AsyncResource]]] = {}
     __clientx_parent__: ClientX | AsyncClientX | _BaseResource | None = None
@@ -287,7 +301,7 @@ class Resource(_BaseResource):
     ``ClientX``'s names, such as ``get``, are free for a resource's endpoints.
 
     Class arguments go in the class statement, each by name: ``prefix=``,
-    ``tags=`` and ``headers=``.
+    ``tags=``, ``headers=`` and ``error_model=``.
     """
 
     __clientx_is_async__: ClassVar[bool] = False
@@ -298,6 +312,7 @@ class Resource(_BaseResource):
         prefix: str | None = None,
         tags: Sequence[str] | None = None,
         headers: Mapping[str, str] | None = None,
+        error_model: Any = None,
         **kwargs: Any,
     ) -> None:
         """Check the class, and apply its prefix, tags and headers.
@@ -308,14 +323,20 @@ class Resource(_BaseResource):
         endpoint's own, each tag once. ``headers=`` are merged over the parent
         class's, then each endpoint's own over them, and sent with each request
         the resource's own endpoints send, over the client's headers.
+        ``error_model=`` is used by each of the resource's own endpoints that
+        has none of its own, over the client's; a subclass without one keeps
+        its parent's.
 
         Raises:
             DefinitionError: If ``headers`` sets the ``User-Agent``, a
-                credential, ``Cookie``, or a name or value that isn't ASCII, or
-                the class breaks a rule for endpoints or resources.
+                credential, ``Cookie``, or a name or value that isn't ASCII,
+                ``error_model`` is a type Pydantic can't validate, or the class
+                breaks a rule for endpoints or resources.
         """
         super().__init_subclass__(**kwargs)
-        for name in set_up_resource(cls, base=Resource, prefix=prefix, tags=tags, headers=headers):
+        for name in set_up_resource(
+            cls, base=Resource, prefix=prefix, tags=tags, headers=headers, error_model=error_model
+        ):
             setattr(cls, name, _DeclaredResource(name))
 
 
@@ -333,11 +354,14 @@ class AsyncResource(_BaseResource):
         prefix: str | None = None,
         tags: Sequence[str] | None = None,
         headers: Mapping[str, str] | None = None,
+        error_model: Any = None,
         **kwargs: Any,
     ) -> None:
         """Check the class and apply its class arguments, as ``Resource``."""
         super().__init_subclass__(**kwargs)
-        for name in set_up_resource(cls, base=AsyncResource, prefix=prefix, tags=tags, headers=headers):
+        for name in set_up_resource(
+            cls, base=AsyncResource, prefix=prefix, tags=tags, headers=headers, error_model=error_model
+        ):
             setattr(cls, name, _DeclaredResource(name))
 
 

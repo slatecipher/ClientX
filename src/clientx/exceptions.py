@@ -1,12 +1,17 @@
 """Exceptions raised by ClientX.
 
-Every exception derives from ``ClientXError``, so ``except ClientXError``
-catches them all. Each also keeps a built-in base, so ``except TypeError`` and
-``except ValueError`` handlers keep working.
+Every exception ClientX raises for a mistake derives from ``ClientXError``,
+so ``except ClientXError`` catches them all. Each also keeps a built-in base,
+so ``except TypeError`` and ``except ValueError`` handlers keep working.
 
-HTTP errors aren't wrapped: connection errors, timeouts, and
-``httpx2.HTTPStatusError`` for 4xx and 5xx responses come from httpx2.
+``StatusError``, for a 4xx or 5xx response, is an ``httpx2.HTTPStatusError``
+instead: the API answered with an error, and ClientX didn't reject anything.
+Connection errors and timeouts come from httpx2 unwrapped.
 """
+
+from typing import Any
+
+from httpx2 import HTTPStatusError, Request, Response
 
 
 class ClientXError(Exception):
@@ -58,4 +63,22 @@ class ToolError(ClientXError):
         self.tool = tool
 
 
-__all__ = ["ArgumentError", "ClientXError", "DefinitionError", "ToolError"]
+class StatusError(HTTPStatusError):
+    """Raised for a 4xx or 5xx response, unless ``raise_for_status`` is off.
+
+    It's an ``httpx2.HTTPStatusError``, so ``except httpx2.HTTPStatusError``
+    catches it too, and its response's body is already read.
+
+    Attributes:
+        body: The body decoded into the endpoint's ``error_model``, or ``None``
+            without one, or when the body doesn't fit it, such as a proxy's
+            HTML error page. The ``ValidationError`` is then the
+            ``__cause__``.
+    """
+
+    def __init__(self, message: str, *, request: Request, response: Response, body: Any = None) -> None:
+        super().__init__(message, request=request, response=response)
+        self.body = body
+
+
+__all__ = ["ArgumentError", "ClientXError", "DefinitionError", "StatusError", "ToolError"]
