@@ -18,7 +18,8 @@ builds for it, so its other options still apply:
   ``StatusError`` for it; the last error is raised as is.
 - A streamed body, a generator or a file, is never retried: httpx2 can't send
   one twice. A generator raises ``StreamConsumed``, and a file, already at its
-  end, would go out empty. Bytes, JSON and form bodies are sent again.
+  end, would go out empty. Neither is a multipart body (``files=``), even of
+  bytes. Bytes, JSON and form bodies are sent again.
 - A failed response is closed before the next try, releasing its connection.
 - Each retry is logged at INFO on the ``clientx`` logger, and passed to the
   request's ``trace`` extension, if any, as a ``RETRY_TRACE_EVENT`` event, as

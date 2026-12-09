@@ -159,7 +159,7 @@ def test_a_malformed_retry_after_falls_back_to_the_backoff(waits: list[float]) -
     assert waits == [0.0, 1.0]
 
 
-def test_a_streamed_body_is_never_retried_and_an_in_memory_one_is_sent_again(waits: list[float]) -> None:
+def test_a_streamed_or_multipart_body_is_never_retried_and_an_in_memory_one_is_sent_again(waits: list[float]) -> None:
     def chunks() -> Iterator[bytes]:
         yield b"data"
 
@@ -168,6 +168,9 @@ def test_a_streamed_body_is_never_retried_and_an_in_memory_one_is_sent_again(wai
     assert server.bodies == [b"data"]
     with pytest.raises(ConnectError):
         send(Server(ConnectError("refused"), OK), Retry(), "PUT", content=chunks())
+    server = Server(BUSY_RETRY_AFTER, OK)
+    assert send(server, Retry(), "PUT", files={"upload": b"data"}).status_code == 503  # bytes, but multipart
+    assert len(server.bodies) == 1
     server = Server(BUSY_RETRY_AFTER, OK)
     assert send(server, Retry(), "PUT", json={"a": 1}).status_code == 200
     assert server.bodies == [b'{"a":1}', b'{"a":1}']
