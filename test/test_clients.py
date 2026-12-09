@@ -9,7 +9,16 @@ import httpx2
 import pytest
 
 import clientx
-from clientx import AsyncClientX, AsyncResource, ClientX, DefinitionError, Resource, method
+from clientx import (
+    AsyncClientX,
+    AsyncClientXOptions,
+    AsyncResource,
+    ClientX,
+    ClientXOptions,
+    DefinitionError,
+    Resource,
+    method,
+)
 from clientx._registry import endpoint_for
 from clientx._types import AsyncHttpxClientOptions, BuildRequestKwargs, HttpxClientOptions
 from clientx.tools import tool
@@ -659,3 +668,17 @@ def test_a_typed_dict_lists_every_parameter_of_its_httpx2_function(
     keywords = {p.name for p in parameters if p.kind in {p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY}}
     assert typed_dict.__required_keys__ == frozenset()
     assert typed_dict.__optional_keys__ == keywords - {"self", *passed_separately}
+
+
+@pytest.mark.parametrize(
+    ("typed_dict", "client_class", "httpx_options"),
+    [(ClientXOptions, ClientX, HttpxClientOptions), (AsyncClientXOptions, AsyncClientX, AsyncHttpxClientOptions)],
+    ids=["ClientX", "AsyncClientX"],
+)
+def test_client_options_list_every_keyword_of_the_client(
+    typed_dict: Any, client_class: type[ClientX | AsyncClientX], httpx_options: Any
+) -> None:
+    parameters = inspect.signature(client_class.__init__).parameters.values()
+    own = {p.name for p in parameters if p.kind is p.KEYWORD_ONLY}
+    assert typed_dict.__required_keys__ == frozenset()
+    assert typed_dict.__optional_keys__ == own | httpx_options.__optional_keys__

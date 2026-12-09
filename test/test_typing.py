@@ -29,7 +29,7 @@ The tests also run under pytest, against a transport of their own:
 """
 
 from collections.abc import AsyncIterator, Iterator
-from typing import Annotated, Any, assert_type
+from typing import Annotated, Any, Literal, Self, Unpack, assert_type
 
 import httpx2
 import pytest
@@ -37,8 +37,10 @@ from pydantic import BaseModel
 
 from clientx import (
     AsyncClientX,
+    AsyncClientXOptions,
     AsyncResource,
     ClientX,
+    ClientXOptions,
     DefinitionError,
     DumpOptions,
     Query,
@@ -103,6 +105,23 @@ class AsyncAPI(AsyncClientX):
 class Configured(ClientX, base_url="https://api.example.com", headers={"X-API-Version": "1"}): ...
 
 
+type Region = Literal["us", "eu"]
+
+REGIONS: dict[Region, str] = {"us": "https://api.example.com", "eu": "https://api.eu.example.com"}
+
+
+class Regional(ClientX):
+    @classmethod
+    def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self:
+        return cls(REGIONS[region], **options)
+
+
+class AsyncRegional(AsyncClientX):
+    @classmethod
+    def for_region(cls, region: Region, **options: Unpack[AsyncClientXOptions]) -> Self:
+        return cls(REGIONS[region], **options)
+
+
 def answering(**response: Any) -> httpx2.MockTransport:
     """Return a transport that answers ``httpx2.Response(200, **response)``."""
     return httpx2.MockTransport(lambda request: httpx2.Response(200, **response))
@@ -118,6 +137,14 @@ def test_endpoints_keep_their_return_types() -> None:
 
 def test_a_class_base_url_makes_the_argument_optional() -> None:
     assert_type(Configured(transport=answering()), Configured)
+
+
+def test_client_options_pass_through_a_constructor_of_your_own() -> None:
+    client = Regional.for_region("eu", user_agent="my-app/1.0", transport=answering())
+    assert_type(client, Regional)
+    assert_type(AsyncRegional.for_region("eu", raise_for_status=False, transport=answering()), AsyncRegional)
+    with pytest.raises(TypeError):
+        Regional.for_region("eu", timout=5.0)  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]
 
 
 def test_endpoints_keep_their_parameters() -> None:

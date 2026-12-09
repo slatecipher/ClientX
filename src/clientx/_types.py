@@ -329,6 +329,36 @@ class BuildRequestKwargs(TypedDict, total=False):
     """
 
 
+# --- Client options -----------------------------------------------------------
+class _ClientXOwnOptions(TypedDict, total=False):
+    """The keyword arguments ``ClientX`` and ``AsyncClientX`` add to httpx2's.
+
+    Each client's ``__init__`` takes them as parameters of its own, so its
+    docstring describes them. A new keyword-only parameter there goes here too:
+    a test in ``test_clients.py`` fails until it does.
+    """
+
+    user_agent: str | None
+    raise_for_status: bool | None
+
+
+class ClientXOptions(HttpxClientOptions, _ClientXOwnOptions, total=False):
+    """Keyword arguments of ``ClientX`` after ``base_url``.
+
+    Use it to pass options through a function of your own that creates a
+    client, so type checkers check them, as in
+    ``def for_region(cls, region: Region, **options: Unpack[ClientXOptions])``.
+    """
+
+
+class AsyncClientXOptions(AsyncHttpxClientOptions, _ClientXOwnOptions, total=False):
+    """Keyword arguments of ``AsyncClientX`` after ``base_url``.
+
+    The same as ``ClientXOptions``, except ``mounts`` and ``transport`` take
+    async transports and event hooks must be ``async`` functions.
+    """
+
+
 # --- Dump options -------------------------------------------------------------
 class DumpOptions(TypedDict, total=False):
     """Options for dumping an endpoint's values, from ``BaseModel.model_dump``.
