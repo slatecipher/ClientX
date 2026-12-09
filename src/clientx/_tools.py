@@ -77,7 +77,7 @@ from dataclasses import dataclass, field
 from types import NoneType
 from typing import TYPE_CHECKING, Any, cast
 
-import httpx2
+from httpx2 import HTTPError, HTTPStatusError, RequestError, Response
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
@@ -269,13 +269,13 @@ class _Call:
             yield
         except ArgumentError as error:
             raise ToolError(f"{name} couldn't send its request: {error}", tool=name) from error
-        except httpx2.HTTPStatusError as error:
+        except HTTPStatusError as error:
             response = error.response
             target = _endpoint_label(error) or f"a {error.request.method} request"
             message = f"{name}: the API answered {response.status_code} {response.reason_phrase} to {target}"
             body = response.text.strip()
             raise ToolError(f"{message}: {_truncated(body)}" if body else f"{message}.", tool=name) from error
-        except httpx2.RequestError as error:
+        except RequestError as error:
             label = _endpoint_label(error)
             target = f"the request to {label}" if label else "a request"
             raise ToolError(
@@ -299,7 +299,7 @@ def _endpoint_tool(name: str, endpoint: Endpoint, function: Callable[..., Any]) 
     """Return the tool for an endpoint, or ``None`` if a model can't use it."""
     if not endpoint.include_in_tools or endpoint.stream:
         return None
-    if endpoint.signature.returns.base_type in (httpx2.Response, bytes):
+    if endpoint.signature.returns.base_type in (Response, bytes):
         return None
     try:
         return _tool(name, endpoint, function, request=endpoint.label, deprecated=endpoint.deprecated)
@@ -532,7 +532,7 @@ def _truncated(text: str) -> str:
     return f"{text[:_BODY_LIMIT]}... ({len(text) - _BODY_LIMIT} more characters)"
 
 
-def _endpoint_label(error: httpx2.HTTPError) -> str | None:
+def _endpoint_label(error: HTTPError) -> str | None:
     """Return the label of the endpoint that sent the failing request."""
     try:
         return error.request.extensions.get(ENDPOINT_EXTENSION)
