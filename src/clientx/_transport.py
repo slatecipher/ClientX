@@ -13,6 +13,7 @@ builds for it, so its other options still apply:
   ``status_forcelist``, or is 413, 429 or 503 with ``Retry-After``.
 - The wait is the server's ``Retry-After`` (seconds or an HTTP date, at most
   ``retry_after_max``), else exponential backoff, none before the first retry.
+  No retry is made whose wait would end past ``max_duration``, if set.
 - When retries run out, the last response is returned, and ClientX raises its
   ``StatusError`` for it; the last error is raised as is.
 - A streamed body, a generator or a file, is never retried: httpx2 can't send
@@ -22,7 +23,8 @@ builds for it, so its other options still apply:
 - A request whose extensions hold a ``Retry`` under ``RETRY_EXTENSION`` is
   retried by that policy instead of the transport's.
 
-Where it differs from urllib3: no redirect options, since httpx2 follows
+Where it differs from urllib3: ``max_duration``, which urllib3 doesn't have; no
+redirect options, since httpx2 follows
 redirects in the client, above the transport; no ``raise_on_status``, ``other``
 or ``history``; a malformed ``Retry-After`` falls back to the backoff rather
 than raising; and defaults that don't hammer a server: ``total=3`` (urllib3:
@@ -108,6 +110,10 @@ class Retry:
             the backoff count.
         retry_after_max: The longest wait in seconds ``Retry-After`` can ask
             for.
+        max_duration: The most seconds a request may take, its tries and
+            waits together, or ``None`` for no limit. A retry whose wait would
+            go past it isn't made; a try in progress isn't cut short, so it
+            can run over by one try's timeout.
         retries_made: Counted by ``increment``.
     """
 
@@ -122,6 +128,7 @@ class Retry:
     backoff_jitter: float = 0.0
     respect_retry_after_header: bool = True
     retry_after_max: float = 60.0
+    max_duration: float | None = None
     retries_made: int = 0
 
     def __post_init__(self) -> None:
@@ -201,20 +208,39 @@ class Retry:
 # --- The transports -----------------------------------------------------------
 
 
-def _after_error(retry: Retry, request: Request, error: TransportError) -> Retry | None:
-    """Return the policy for the next try, or ``None`` to raise ``error``."""
+def _after_error(retry: Retry, request: Request, error: TransportError, started: float) -> tuple[Retry, float] | None:
+    """Return the next try's policy and wait, or ``None`` to raise ``error``."""
     if not _should_retry_error(retry, request, error):
         return None
-    retry = retry.increment(error=error)
-    return None if retry.is_exhausted() else retry
+    return _next_try(retry.increment(error=error), None, started)
 
 
-def _after_response(retry: Retry, request: Request, response: Response) -> Retry | None:
-    """Return the policy for the next try, or ``None`` to return it."""
+def _after_response(retry: Retry, request: Request, response: Response, started: float) -> tuple[Retry, float] | None:
+    """Return the next try's policy and wait, or ``None`` to return it."""
     if not _should_retry_response(retry, request, response):
         return None
-    retry = retry.increment()
-    return None if retry.is_exhausted() else retry
+    return _next_try(retry.increment(), response, started)
+
+
+def _next_try(retry: Retry, response: Response | None, started: float) -> tuple[Retry, float] | None:
+    """Return ``retry`` and its wait, or ``None`` if retries are used up.
+
+    They are when a counter is below zero, or when the wait would end past
+    ``max_duration``, counted from ``started``, the first try's
+    ``time.monotonic()``.
+    """
+    if retry.is_exhausted():
+        return None
+    wait = retry.get_wait(response)
+    if _ends_past_max_duration(retry, started, wait):
+        return None
+    return retry, wait
+
+
+def _ends_past_max_duration(retry: Retry, started: float, wait: float) -> bool:
+    if retry.max_duration is None:
+        return False
+    return time.monotonic() - started + wait > retry.max_duration
 
 
 def _should_retry_error(retry: Retry, request: Request, error: TransportError) -> bool:
@@ -252,22 +278,21 @@ class RetryTransport(BaseTransport):
 
     def handle_request(self, request: Request) -> Response:
         """Send ``request``, retrying it while the policy allows."""
-        retry = _policy_for(request, self.retry)
+        retry, started = _policy_for(request, self.retry), time.monotonic()
         while True:
             try:
                 response = self.transport.handle_request(request)
             except TransportError as error:
-                next_retry = _after_error(retry, request, error)
-                if next_retry is None:
+                next_try = _after_error(retry, request, error, started)
+                if next_try is None:
                     raise
-                time.sleep(next_retry.get_wait(None))
             else:
-                next_retry = _after_response(retry, request, response)
-                if next_retry is None:
+                next_try = _after_response(retry, request, response, started)
+                if next_try is None:
                     return response
                 response.close()
-                time.sleep(next_retry.get_wait(response))
-            retry = next_retry
+            retry, wait = next_try
+            time.sleep(wait)
 
     def close(self) -> None:
         """Close the wrapped transport."""
@@ -292,22 +317,21 @@ class AsyncRetryTransport(AsyncBaseTransport):
         # where importing clientx must still work.
         import anyio
 
-        retry = _policy_for(request, self.retry)
+        retry, started = _policy_for(request, self.retry), time.monotonic()
         while True:
             try:
                 response = await self.transport.handle_async_request(request)
             except TransportError as error:
-                next_retry = _after_error(retry, request, error)
-                if next_retry is None:
+                next_try = _after_error(retry, request, error, started)
+                if next_try is None:
                     raise
-                await anyio.sleep(next_retry.get_wait(None))
             else:
-                next_retry = _after_response(retry, request, response)
-                if next_retry is None:
+                next_try = _after_response(retry, request, response, started)
+                if next_try is None:
                     return response
                 await response.aclose()
-                await anyio.sleep(next_retry.get_wait(response))
-            retry = next_retry
+            retry, wait = next_try
+            await anyio.sleep(wait)
 
     async def aclose(self) -> None:
         """Close the wrapped transport."""

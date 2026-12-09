@@ -131,6 +131,17 @@ def test_the_backoff_doubles_after_an_immediate_first_retry_up_to_backoff_max(wa
     assert waits == [0.0, 1.0, 1.5, 1.5]
 
 
+def test_no_retry_is_made_whose_wait_would_end_past_max_duration(
+    waits: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(time, "monotonic", lambda: sum(waits))  # the clock moves only by the waits
+    server = Server(BUSY)
+    response = send(server, Retry(total=10, backoff_factor=1, status_forcelist=[503], max_duration=5))
+    assert response.status_code == 503
+    assert waits == [0.0, 2.0]  # waiting 4 more would end at 6 seconds
+    assert len(server.bodies) == 3
+
+
 def test_retry_after_is_read_as_seconds_or_a_date_and_capped() -> None:
     retry = Retry(retry_after_max=60)
     assert retry.parse_retry_after(" 5 ") == 5.0

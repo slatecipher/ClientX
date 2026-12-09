@@ -163,7 +163,7 @@ Between tries it waits `Retry-After`, or else backs off exponentially: no wait b
 - To retry a `POST` too, when your API makes it safe, such as with an idempotency key, add it: `Retry(allowed_methods={"GET", "PUT", "POST"})`. `allowed_methods` and `status_forcelist` replace the defaults, so list every method or status you want.
 - A body that streams, from a generator or a file, is never retried: httpx2 can't send one twice. Bytes, JSON and form bodies are sent again.
 - Only the standard `Retry-After` header sets the wait. For an API that sends its own, such as `X-RateLimit-Reset`, subclass `Retry` and override `get_wait(response)`.
-- `timeout` applies to each try, and there's no limit on all of them together: with `Retry-After: 60`, `total=3` can wait three minutes. Lower `retry_after_max` or `total` for a call that must return sooner.
+- `timeout` applies to each try, not to all of them together: with `Retry-After: 60`, `total=3` can wait three minutes. For a call that must return sooner, set `max_duration`, the most seconds a request may take, its tries and waits together: `Retry(max_duration=30)` makes no retry whose wait would end past it. A try in progress isn't cut short, so a request can run over by one try's `timeout`.
 - A connection that drops while the body is being read, after the status and headers arrived, isn't retried: httpx2 reads the body after the transport returns.
 - Event hooks run once per call, not once per try: they see the request and the final response. httpx2's `httpcore2` logger logs every try.
 - `retry=False` when creating a client turns off the class's policy, and an `AsyncClientX` takes the same `retry=`, waiting with `anyio.sleep`.

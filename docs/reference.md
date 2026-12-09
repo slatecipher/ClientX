@@ -246,6 +246,7 @@ Retry(
     backoff_jitter: float = 0.0,
     respect_retry_after_header: bool = True,
     retry_after_max: float = 60.0,
+    max_duration: float | None = None,
 )
 ```
 
@@ -266,8 +267,9 @@ Retry(
 | `backoff_jitter` | Up to this many seconds added to each backoff, at random. |
 | `respect_retry_after_header` | Whether `Retry-After` makes 413, 429 and 503 retried and sets the wait. |
 | `retry_after_max` | The longest wait, in seconds, a `Retry-After` can ask for. |
+| `max_duration` | The most seconds a request may take, its tries and waits together; `None`, the default, for no limit. A retry whose wait would end past it isn't made, and the last response is returned, or the last error raised. A try in progress isn't cut short. |
 
-Where it differs from urllib3: no redirect options, because httpx2 follows redirects above the transport; no `raise_on_status`, `other` or `history`; a malformed `Retry-After` falls back to the backoff instead of raising; and the defaults `total=3` (urllib3: 10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3: 21600). A body that streams, from a generator or a file, is never retried.
+Where it differs from urllib3: `max_duration`, which urllib3 doesn't have; no redirect options, because httpx2 follows redirects above the transport; no `raise_on_status`, `other` or `history`; a malformed `Retry-After` falls back to the backoff instead of raising; and the defaults `total=3` (urllib3: 10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3: 21600). A body that streams, from a generator or a file, is never retried.
 
 To compute the wait from another header, subclass `Retry` and override `get_wait(response: httpx2.Response | None) -> float`, which returns `Retry-After`'s seconds, or else `get_backoff_time()`. `response` is `None` after an error.
 
