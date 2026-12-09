@@ -276,6 +276,9 @@ class UsersAPI(ClientX, error_model=Problem):
     @method.post("/users", error_model=ValidationProblem | Problem)  # replaces the client's, so Problem is repeated
     def create_user(self, name: Annotated[str, Json()]) -> User: ...
 
+    @method.get("/users/{user_id}/avatar", error_model=False)  # its errors are plain text, so body is None
+    def get_avatar(self, user_id: int) -> bytes: ...
+
 
 with UsersAPI("https://api.example.com") as api:
     try:
@@ -290,7 +293,7 @@ with UsersAPI("https://api.example.com") as api:
             print(error.response.status_code, error.response.text[:200])
 ```
 
-- Set `error_model=` on the client class, a resource class or a verb. The nearest one wins and replaces the others: the verb's, then its resource's, then the client's. To add a shape to the usual one, repeat it in a union, as `create_user` does. To use none on one endpoint, such as one whose errors come in another shape, set `error_model=False` on its verb: it still raises `StatusError`, with `body` as `None`. A subclass keeps its parent's unless it sets its own. A resource's applies to the endpoints in its own body, like its prefix.
+- Set `error_model=` on the client class, a resource class or a verb. The nearest one wins and replaces the others: the verb's, then its resource's, then the client's. To add a shape to the usual one, repeat it in a union, as `create_user` does. To use none on one endpoint, such as one whose errors come in another shape, set `error_model=False` on its verb, as `get_avatar` does: it still raises `StatusError`, with `body` as `None`. A subclass keeps its parent's unless it sets its own. A resource's applies to the endpoints in its own body, like its prefix.
 - It takes any type Pydantic validates, such as a model or a union of models: an API whose errors come in several shapes needs no status codes, as each body decodes into the model it fits. A type Pydantic can't validate raises `DefinitionError` when the class is defined.
 - A body that doesn't fit, such as a proxy's HTML page for a 502, still raises `StatusError`, with `body` as `None` and Pydantic's `ValidationError` as its `__cause__`. Without an `error_model`, `body` is always `None`.
 - `body` is typed `Any`, since type checkers can't tell which model an `except` gets: check it with `isinstance`, as above, and they narrow it to that model.

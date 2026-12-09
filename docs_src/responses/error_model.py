@@ -33,6 +33,9 @@ class UsersAPI(ClientX, error_model=Problem):
     @method.post("/users", error_model=ValidationProblem | Problem)  # replaces the client's, so Problem is repeated
     def create_user(self, name: Annotated[str, Json()]) -> User: ...
 
+    @method.get("/users/{user_id}/avatar", error_model=False)  # its errors are plain text, so body is None
+    def get_avatar(self, user_id: int) -> bytes: ...
+
 
 with UsersAPI("https://api.example.com") as api:
     try:
