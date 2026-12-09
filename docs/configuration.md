@@ -153,7 +153,48 @@ api = ExampleAPI(
 )
 ```
 
-- Request hooks receive the `httpx2.Request` just before it's sent. A request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Response hooks receive the `httpx2.Response` once its headers arrive, before the body is read.
+- Request hooks receive the `httpx2.Request` just before it's sent. A request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]` (see [Metrics and tracing by endpoint](#metrics-and-tracing-by-endpoint)). Response hooks receive the `httpx2.Response` once its headers arrive, before the body is read.
 - Hooks run for every request, including streamed ones. Don't read the body in a response hook: for a streaming endpoint, that would load the whole stream.
 - Hooks see everything, including header values and query strings, so redact anything sensitive yourself.
 - An `AsyncClientX`'s hooks must be `async` functions. See httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) documentation for more.
+
+## Metrics and tracing by endpoint
+
+Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Use it to report requests by endpoint rather than by URL: a metrics backend needs a small, fixed set of labels, and each user ID in a URL would add one. This hook logs each request's endpoint, status and time until the response's headers arrived:
+
+<!-- docs_src/configuration/endpoint_metrics.py -->
+```python
+import logging
+import time
+
+import httpx2
+from clientx import ClientX
+
+log = logging.getLogger("myapp.metrics")
+
+
+def start_timer(request: httpx2.Request) -> None:
+    request.extensions["myapp.started"] = time.perf_counter()
+
+
+def record(response: httpx2.Response) -> None:
+    request = response.request
+    # "GET /users/{user_id}"; a one-off request, such as api.get(url), has none.
+    endpoint = request.extensions.get("clientx.endpoint", request.method)
+    seconds = time.perf_counter() - request.extensions["myapp.started"]
+    log.info("%s %s %.3fs", endpoint, response.status_code, seconds)
+
+
+class ExampleAPI(ClientX): ...
+
+
+api = ExampleAPI(
+    "https://api.example.com",
+    event_hooks={"request": [start_timer], "response": [record]},
+)
+```
+
+- The label holds the path template, never the values in it, the query string or the headers, so it's safe to send to a metrics or tracing backend.
+- A request you send yourself, such as `api.get(url)`, isn't an endpoint's and has no label.
+- For OpenTelemetry, the label suits a span name, and the template after the method suits the `url.template` attribute of its [HTTP client conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
+- A [transport](https://pydantic.dev/docs/httpx2/advanced/transports/) can read it too, for example to keep a rate limit per endpoint, or to answer by endpoint in a test's `MockTransport`.
