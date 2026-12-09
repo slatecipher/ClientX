@@ -46,6 +46,7 @@ from clientx import (
     Query,
     Resource,
     Response,
+    Retry,
     method,
 )
 from clientx.tools import ToolOptions, tool
@@ -75,13 +76,15 @@ class API(ClientX):
     @method.get("/users", tool_options=ToolOptions(idempotent=True))
     def list_users(self, page: Annotated[int, Query(ge=1)] = 1) -> list[User]: ...
 
-    @method.get("/health", include_in_tools=False)
+    @method.get("/health", include_in_tools=False, retry=Retry(total=5))
     def health(self) -> Response: ...
 
     @method.get("/logs", headers={"Accept": "text/plain"})
     def logs(self) -> Iterator[str]: ...
 
-    @method.delete("/users/{user_id}", tags=("users", "write"), dump_options=DumpOptions(exclude_none=True))
+    @method.delete(
+        "/users/{user_id}", tags=("users", "write"), dump_options=DumpOptions(exclude_none=True), retry=False
+    )
     def delete_user(self, user_id: int, /) -> None: ...
 
     @tool(read_only=True, tags=("users",))
@@ -171,6 +174,12 @@ def test_endpoints_keep_their_parameters() -> None:
     api.list_users(page="2")  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
     with pytest.raises(TypeError):
         api.delete_user(user_id=1)  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]
+
+
+def test_retry_takes_a_policy_or_false_but_not_true() -> None:
+    class Payments(ClientX):
+        @method.post("/payments", retry=True)  # type: ignore[call-overload, untyped-decorator]  # pyright: ignore[reportArgumentType]
+        def create(self) -> None: ...
 
 
 def test_dump_options_takes_only_the_options_clientx_leaves_open() -> None:

@@ -12,7 +12,7 @@ know it. ``RetryTransport`` and ``AsyncRetryTransport`` wrap another transport
 - The wait is the server's ``Retry-After`` (seconds or an HTTP date, at most
   ``retry_after_max``), else exponential backoff, none before the first retry.
 - When retries run out, the last response is returned, and ClientX raises its
-  ``HTTPStatusError`` for it; the last error is raised as is.
+  ``StatusError`` for it; the last error is raised as is.
 - A streamed body, a generator or a file, is never retried: httpx2 can't send
   one twice. A generator raises ``StreamConsumed``, and a file, already at its
   end, would go out empty. Bytes, JSON and form bodies are sent again.

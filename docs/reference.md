@@ -138,6 +138,7 @@ method.get(
     include_in_tools: bool = True,
     timeout: float | Timeout | None = ...,  # the client's
     raise_for_status: bool | None = None,  # the client's
+    retry: Retry | Literal[False] | None = None,  # the client's
     dump_options: DumpOptions | None = None,
     error_model: Any = None,  # the resource's, else the client's; False for none
 )
@@ -157,6 +158,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`. |
+| `retry` | the client's | A [`Retry`](#retry) for this endpoint's requests, in place of the client's `RetryTransport` policy, or `False` for no retries. Without a `RetryTransport` it does nothing. |
 | `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
 | `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. `False` uses none, leaving `body` as `None`. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
 
@@ -245,7 +247,7 @@ Retry(
 )
 ```
 
-`RetryTransport` is an `httpx2` transport, for a client's `transport=`, that sends each request through `transport` (a new `httpx2.HTTPTransport()` by default) and retries it by `retry` (`Retry()` by default). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. See [Retries](configuration.md#retries).
+`RetryTransport` is an `httpx2` transport, for a client's `transport=`, that sends each request through `transport` (a new `httpx2.HTTPTransport()` by default) and retries it by `retry` (`Retry()` by default), or by the endpoint's own [`retry=`](#method). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. See [Retries](configuration.md#retries).
 
 `Retry` is the policy, with the names and rules of urllib3's `Retry`. It's immutable, so one can be shared by many transports.
 

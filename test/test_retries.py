@@ -20,7 +20,6 @@ from httpx2 import (
 )
 
 from clientx import AsyncClientX, AsyncRetryTransport, ClientX, Retry, RetryTransport, method
-from clientx._transport import RETRY_EXTENSION
 
 BASE_URL = "https://api.example.com"
 
@@ -169,10 +168,23 @@ def test_a_failed_response_is_closed_before_the_retry(waits: list[float]) -> Non
     assert [response.stream.closed for response in server.responses] == [True, False]  # pyright: ignore[reportAttributeAccessIssue]
 
 
-def test_a_request_s_own_policy_replaces_the_transport_s(waits: list[float]) -> None:
-    server = Server(BUSY_RETRY_AFTER, OK)
-    assert send(server, Retry(), extensions={RETRY_EXTENSION: Retry(total=0)}).status_code == 503
-    assert len(server.bodies) == 1
+def test_an_endpoint_s_retry_replaces_the_client_s_and_false_sends_once(waits: list[float]) -> None:
+    class PaymentsAPI(ClientX):
+        @method.get("/payments", retry=Retry(total=1, status_forcelist=[503]))
+        def list_payments(self) -> str: ...
+
+        @method.post("/payments", retry=False, raise_for_status=False)
+        def create_payment(self) -> Response: ...
+
+    server = Server(BUSY)
+    transport = RetryTransport(server, retry=Retry(allowed_methods=["POST"], status_forcelist=[503]))
+    with PaymentsAPI(BASE_URL, transport=transport) as api:
+        with pytest.raises(HTTPStatusError):
+            api.list_payments()
+        assert len(server.bodies) == 2
+        server.bodies.clear()
+        assert api.create_payment().status_code == 503
+        assert len(server.bodies) == 1
 
 
 def test_the_transport_defaults_to_httpx2_s_and_closes_it() -> None:

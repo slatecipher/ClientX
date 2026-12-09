@@ -30,6 +30,7 @@ from clientx._request_routes import FieldRoute, plan_routes
 from clientx._request_rules import check_request_model
 from clientx._request_schema import request_schema
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
+from clientx._transport import RETRY_EXTENSION, Retry
 from clientx._types import BuildRequestKwargs, Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault
 from clientx.exceptions import DefinitionError
 
@@ -77,6 +78,9 @@ class Endpoint:
             default) uses the client's, and ``None`` turns the timeout off.
         raise_for_status: Whether a 4xx or 5xx response raises
             ``httpx2.HTTPStatusError``; ``None`` uses the client's setting.
+        retry: The endpoint's own retry policy, carried in each request's
+            extensions under ``RETRY_EXTENSION`` for a ``RetryTransport`` to
+            use in place of its own; ``None`` leaves it to the transport.
         stream_response: The decorator's ``stream=True``: the endpoint returns
             the open, unread response, which the caller reads and closes. Only
             with ``-> Response``, and without a ``decoder=``.
@@ -124,6 +128,7 @@ class Endpoint:
     deprecated: str | None = field(default=None)
     timeout: Timeout | float | None | UseClientDefault = field(default=USE_CLIENT_DEFAULT)
     raise_for_status: bool | None = field(default=None)
+    retry: Retry | None = field(default=None)
     stream_response: bool = field(default=False)
     include_in_tools: bool = field(default=True)
     dump_options: DumpOptions = field(default_factory=DumpOptions)
@@ -391,7 +396,7 @@ class Endpoint:
         The arguments the caller passed are validated with the request model,
         and the request is built from the validated model by the routes; the
         endpoint adds its fixed headers under the ``Header()`` arguments, its
-        ``timeout``, and its ``label`` in the extensions.
+        ``timeout``, and its ``label`` and ``retry`` in the extensions.
 
         Args:
             bound: The call's arguments, as ``bind`` returns them.
@@ -416,6 +421,8 @@ class Endpoint:
             request_arguments["headers"] = merge_headers(self.headers, Headers(request_arguments.get("headers")))
         request_arguments["timeout"] = self.timeout
         request_arguments["extensions"] = {ENDPOINT_EXTENSION: self.label}
+        if self.retry is not None:
+            request_arguments["extensions"][RETRY_EXTENSION] = self.retry
         return url, request_arguments
 
 
