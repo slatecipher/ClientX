@@ -216,11 +216,14 @@ Close a client when you're done with it, to release its connections:
 
 ## Logging and event hooks
 
-ClientX doesn't log anything itself. httpx2 logs every request at `INFO` level on the `httpx2` logger:
+httpx2 logs every request at `INFO` level on the `httpx2` logger, and ClientX logs each [retry](#retries) at `INFO` on the `clientx` logger:
 
 ```
+INFO:clientx:Retry 1 of GET https://api.example.com/users/42 after 503, in 0.0s
 INFO:httpx2:HTTP Request: GET https://api.example.com/users/42 "HTTP/1.1 200 OK"
 ```
+
+ClientX logs nothing else, and leaves the query and credentials out of the URLs it logs. Neither logger shows at `INFO` until you turn it on, as with `logging.basicConfig(level=logging.INFO)`.
 
 The message includes the full URL, query string included, so values in `params=` appear in your logs whenever that logger is on. That's one more reason to keep credentials in `auth=`. To hide these records, use `logging.getLogger("httpx2").setLevel(logging.WARNING)`.
 
