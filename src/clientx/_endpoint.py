@@ -326,11 +326,16 @@ class Endpoint:
         That's with ``raise_for_status=False``: an error response is then
         decoded as the return annotation says, and nothing is raised.
         """
-        if self.error_model is not None and self.error_model is not False and self.raise_for_status is False:
+        if self._has_own_error_model and self.raise_for_status is False:
             raise DefinitionError(
                 f"Endpoint '{self.signature.qualname}' has raise_for_status=False, so it never raises StatusError "
                 "and its error_model= is never used: remove one of them."
             )
+
+    @property
+    def _has_own_error_model(self) -> bool:
+        """Whether the decorator gave a type: not ``None`` or ``False``."""
+        return self.error_model is not None and self.error_model is not False
 
     def bind(self, owner: object, *args: Any, **kwargs: Any) -> BoundCall:
         """Return a call's arguments by name, in order, with defaults filled in.
