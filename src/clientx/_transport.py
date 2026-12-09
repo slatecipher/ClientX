@@ -20,6 +20,9 @@ builds for it, so its other options still apply:
   one twice. A generator raises ``StreamConsumed``, and a file, already at its
   end, would go out empty. Bytes, JSON and form bodies are sent again.
 - A failed response is closed before the next try, releasing its connection.
+- Each retry is logged at INFO on the ``clientx`` logger, and passed to the
+  request's ``trace`` extension, if any, as a ``RETRY_TRACE_EVENT`` event, as
+  httpcore2 passes its own connection events.
 - A request whose extensions hold a ``Retry`` under ``RETRY_EXTENSION`` is
   retried by that policy instead of the transport's.
 
@@ -34,6 +37,7 @@ six hours).
 
 import dataclasses
 import email.utils
+import logging
 import random
 import re
 import time
@@ -64,6 +68,10 @@ RETRY_AFTER_STATUS_CODES = frozenset({413, 429, 503})
 # The key of a request's own policy in its extensions, which the transports
 # use in place of theirs.
 RETRY_EXTENSION = "clientx.retry"
+# The name of the `trace` extension's event for a retry about to be made.
+RETRY_TRACE_EVENT = "clientx.retry"
+
+_logger = logging.getLogger("clientx")
 
 # The request never reached the server.
 _CONNECT_ERRORS = (ConnectError, ConnectTimeout)
@@ -243,6 +251,34 @@ def _ends_past_max_duration(retry: Retry, started: float, wait: float) -> bool:
     return time.monotonic() - started + wait > retry.max_duration
 
 
+def _retry_event(request: Request, retry: Retry, wait: float, cause: Response | TransportError) -> dict[str, object]:
+    """Log the retry about to be made, and return its ``trace`` event's details.
+
+    The details are the ``request``, the retry's number (1 for the first), the
+    seconds it will wait, and the failed ``response`` or the ``error``. The
+    log leaves out the URL's query and credentials, which can hold a secret.
+    """
+    url = request.url
+    reason = str(cause.status_code) if isinstance(cause, Response) else type(cause).__name__
+    _logger.info(
+        "Retry %d of %s %s://%s%s after %s, in %.1fs",
+        retry.retries_made,
+        request.method,
+        url.scheme,
+        url.netloc.decode("ascii"),
+        url.path,
+        reason,
+        wait,
+    )
+    return {
+        "request": request,
+        "retry": retry.retries_made,
+        "wait": wait,
+        "response": cause if isinstance(cause, Response) else None,
+        "error": cause if isinstance(cause, TransportError) else None,
+    }
+
+
 def _should_retry_error(retry: Retry, request: Request, error: TransportError) -> bool:
     if not _body_can_be_resent(request):
         return False
@@ -286,12 +322,17 @@ class RetryTransport(BaseTransport):
                 next_try = _after_error(retry, request, error, started)
                 if next_try is None:
                     raise
+                cause: Response | TransportError = error
             else:
                 next_try = _after_response(retry, request, response, started)
                 if next_try is None:
                     return response
                 response.close()
+                cause = response
             retry, wait = next_try
+            event = _retry_event(request, retry, wait, cause)
+            if (trace := request.extensions.get("trace")) is not None:
+                trace(RETRY_TRACE_EVENT, event)
             time.sleep(wait)
 
     def close(self) -> None:
@@ -325,12 +366,17 @@ class AsyncRetryTransport(AsyncBaseTransport):
                 next_try = _after_error(retry, request, error, started)
                 if next_try is None:
                     raise
+                cause: Response | TransportError = error
             else:
                 next_try = _after_response(retry, request, response, started)
                 if next_try is None:
                     return response
                 await response.aclose()
+                cause = response
             retry, wait = next_try
+            event = _retry_event(request, retry, wait, cause)
+            if (trace := request.extensions.get("trace")) is not None:
+                await trace(RETRY_TRACE_EVENT, event)  # async, as httpcore2 awaits it too
             await anyio.sleep(wait)
 
     async def aclose(self) -> None:

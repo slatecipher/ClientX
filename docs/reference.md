@@ -271,6 +271,8 @@ Retry(
 
 Where it differs from urllib3: `max_duration`, which urllib3 doesn't have; no redirect options, because httpx2 follows redirects above the transport; no `raise_on_status`, `other` or `history`; a malformed `Retry-After` falls back to the backoff instead of raising; and the defaults `total=3` (urllib3: 10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3: 21600). A body that streams, from a generator or a file, is never retried.
 
+Each retry is logged at `INFO` on the `clientx` logger, without the URL's query or credentials, and passed to the request's `trace` extension, if set, as the event `"clientx.retry"` with `request`, `retry` (1 for the first), `wait`, and the failed `response` or the `error`.
+
 To compute the wait from another header, subclass `Retry` and override `get_wait(response: httpx2.Response | None) -> float`, which returns `Retry-After`'s seconds, or else `get_backoff_time()`. `response` is `None` after an error.
 
 ## Errors

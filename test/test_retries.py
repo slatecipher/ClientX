@@ -1,6 +1,7 @@
 """Retries: the ``Retry`` policy and the transports that apply it."""
 
 import email.utils
+import logging
 import time
 from collections.abc import Callable, Iterator
 
@@ -80,8 +81,8 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return recorded
 
 
-def send(server: Server, retry: Retry, method: str = "GET", **request: object) -> Response:
-    return RetryTransport(server, retry=retry).handle_request(Request(method, BASE_URL, **request))  # pyright: ignore[reportArgumentType]
+def send(server: Server, retry: Retry, method: str = "GET", url: str = BASE_URL, **request: object) -> Response:
+    return RetryTransport(server, retry=retry).handle_request(Request(method, url, **request))  # pyright: ignore[reportArgumentType]
 
 
 class StatusAPI(ClientX):
@@ -170,6 +171,22 @@ def test_a_streamed_body_is_never_retried_and_an_in_memory_one_is_sent_again(wai
     server = Server(BUSY_RETRY_AFTER, OK)
     assert send(server, Retry(), "PUT", json={"a": 1}).status_code == 200
     assert server.bodies == [b'{"a":1}', b'{"a":1}']
+
+
+def test_each_retry_is_logged_and_traced(waits: list[float], caplog: pytest.LogCaptureFixture) -> None:
+    events: list[tuple[str, dict[str, object]]] = []
+    server = Server(ConnectError("refused"), BUSY_RETRY_AFTER, OK)
+    url = "https://user:pass@api.example.com/users?api_key=secret"
+    with caplog.at_level(logging.INFO, logger="clientx"):
+        send(server, Retry(), url=url, extensions={"trace": lambda name, info: events.append((name, info))})
+    assert caplog.messages == [
+        "Retry 1 of GET https://api.example.com/users after ConnectError, in 0.0s",  # no query or credentials
+        "Retry 2 of GET https://api.example.com/users after 503, in 2.0s",
+    ]
+    assert [name for name, _ in events] == ["clientx.retry", "clientx.retry"]
+    assert [(info["retry"], info["wait"]) for _, info in events] == [(1, 0.0), (2, 2.0)]
+    assert isinstance(events[0][1]["error"], ConnectError) and events[0][1]["response"] is None
+    assert events[1][1]["response"].status_code == 503  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_a_failed_response_is_closed_before_the_retry(waits: list[float]) -> None:
@@ -276,7 +293,19 @@ async def test_the_async_transport_retries_errors_and_statuses(
         status, headers = step
         return Response(status, headers=headers, text="ok")
 
-    async with AsyncStatusAPI(BASE_URL, transport=mock_transport(sent, answer), retry=Retry()) as api:
+    traced: list[str] = []
+
+    async def trace(name: str, info: dict[str, object]) -> None:
+        traced.append(name)
+
+    async def attach_trace(request: Request) -> None:
+        request.extensions["trace"] = trace
+
+    hooks = {"request": [attach_trace]}
+    async with AsyncStatusAPI(
+        BASE_URL, transport=mock_transport(sent, answer), retry=Retry(), event_hooks=hooks
+    ) as api:
         assert await api.status() == "ok"
     assert len(sent) == 3
     assert waits == [0.0, 2.0]
+    assert traced == ["clientx.retry", "clientx.retry"]
