@@ -19,6 +19,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
+| [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a urllib3-style policy. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
@@ -221,6 +222,50 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 | `json_part` | Sends a `Form()` parameter's value as a JSON part of a multipart form. |
 
 `embed` works with `Json()`, and `json_part` with `Form()`; on another helper, an option does nothing. A `Send` on a path parameter raises `DefinitionError` when the class is defined. To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
+
+## `Retry`
+
+```py
+RetryTransport(transport: httpx2.BaseTransport | None = None, *, retry: Retry | None = None)
+AsyncRetryTransport(transport: httpx2.AsyncBaseTransport | None = None, *, retry: Retry | None = None)
+
+Retry(
+    *,
+    total: int = 3,
+    connect: int | None = None,
+    read: int | None = None,
+    status: int | None = None,
+    allowed_methods: Collection[str] = {"DELETE", "GET", "HEAD", "OPTIONS", "PUT", "TRACE"},
+    status_forcelist: Collection[int] = (),
+    backoff_factor: float = 0.5,
+    backoff_max: float = 120.0,
+    backoff_jitter: float = 0.0,
+    respect_retry_after_header: bool = True,
+    retry_after_max: float = 60.0,
+)
+```
+
+`RetryTransport` is an `httpx2` transport, for a client's `transport=`, that sends each request through `transport` (a new `httpx2.HTTPTransport()` by default) and retries it by `retry` (`Retry()` by default). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. See [Retries](configuration.md#retries).
+
+`Retry` is the policy, with the names and rules of urllib3's `Retry`. It's immutable, so one can be shared by many transports.
+
+| Option | Effect |
+|---|---|
+| `total` | Retries of any kind. When any count goes below zero, the last response is returned, or the last error raised. |
+| `connect` | Retries after a connect error (`ConnectError`, `ConnectTimeout`), which is retried for any method. `None` leaves them to `total`, as for `read` and `status`. |
+| `read` | Retries after a read or write error (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for `allowed_methods`. `read=0` never retries one. |
+| `status` | Retries for a status. |
+| `allowed_methods` | The methods retried after a read error or for a status. It replaces the default. |
+| `status_forcelist` | Statuses always retried for `allowed_methods`. 413, 429 and 503 are also retried when they carry `Retry-After`. |
+| `backoff_factor` | Seconds. Retry n waits `backoff_factor * 2 ** (n - 1)`; the first doesn't wait. |
+| `backoff_max` | The longest backoff, in seconds. |
+| `backoff_jitter` | Up to this many seconds added to each backoff, at random. |
+| `respect_retry_after_header` | Whether `Retry-After` makes 413, 429 and 503 retried and sets the wait. |
+| `retry_after_max` | The longest wait, in seconds, a `Retry-After` can ask for. |
+
+Where it differs from urllib3: no redirect options, because httpx2 follows redirects above the transport; no `raise_on_status`, `other` or `history`; a malformed `Retry-After` falls back to the backoff instead of raising; and the defaults `total=3` (urllib3: 10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3: 21600). A body that streams, from a generator or a file, is never retried.
+
+To compute the wait from another header, subclass `Retry` and override `get_wait(response: httpx2.Response | None) -> float`, which returns `Retry-After`'s seconds, or else `get_backoff_time()`. `response` is `None` after an error.
 
 ## Errors
 

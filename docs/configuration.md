@@ -135,6 +135,40 @@ Don't add credentials in a request [event hook](#logging-and-event-hooks). httpx
 
 For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/httpx2/community/third_party_packages/) page lists libraries that support it. Use a library's `Auth` class as `auth=`, not its client class.
 
+## Retries
+
+To retry a request that failed for a reason that may pass, such as a server that's busy or a connection that dropped, give the client a `RetryTransport`:
+
+<!-- docs_src/configuration/retries.py -->
+```python
+from clientx import ClientX, Retry, RetryTransport
+
+
+class ExampleAPI(ClientX): ...
+
+
+api = ExampleAPI(
+    "https://api.example.com",
+    transport=RetryTransport(retry=Retry(total=5, status_forcelist={502, 503, 504})),
+)
+```
+
+`Retry` is the policy: when to retry, how many times, and how long to wait. It keeps the names and rules of urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), which `requests` uses, so if you've configured that, you know this. By default, `RetryTransport()` retries up to 3 times:
+
+- **A connection that failed** (`ConnectError`, `ConnectTimeout`), for any method: the request never reached the server.
+- **A read or write error** (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for the idempotent methods in `allowed_methods`: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE`. The server may have started on the request, and repeating a `POST` could, say, create an order twice.
+- **A 413, 429 or 503 with a `Retry-After` header**, for those same methods, after the wait it asks for, in seconds or as an HTTP date, at most `retry_after_max` (60 seconds). Add statuses to retry without one, such as 502 and 504, with `status_forcelist`.
+
+Between tries it waits `Retry-After`, or else backs off exponentially: no wait before the first retry, then `backoff_factor` (0.5 seconds) times 2, 4, 8... up to `backoff_max`. When the retries run out, the last response is returned, so a 503 still raises `httpx2.HTTPStatusError` as usual, and the last error is raised.
+
+- To retry a `POST` too, when your API makes it safe, such as with an idempotency key, add it: `Retry(allowed_methods={"GET", "PUT", "POST"})`. `allowed_methods` and `status_forcelist` replace the defaults, so list every method or status you want.
+- A body that streams, from a generator or a file, is never retried: httpx2 can't send one twice. Bytes, JSON and form bodies are sent again.
+- `RetryTransport` wraps a new `httpx2.HTTPTransport()`. To configure that one, such as its connection limits, pass your own: `RetryTransport(httpx2.HTTPTransport(limits=...), retry=...)`. Leave its own `retries=` at 0, or connection failures are retried twice over. See httpx2's [Transports](https://pydantic.dev/docs/httpx2/advanced/transports/).
+- Only the standard `Retry-After` header sets the wait. For an API that sends its own, such as `X-RateLimit-Reset`, subclass `Retry` and override `get_wait(response)`.
+- The policy is the client's, for every endpoint. For an `AsyncClientX`, use `AsyncRetryTransport`, which takes the same arguments and waits with `anyio.sleep`.
+
+See [`Retry`](reference.md#retry) for every option.
+
 ## Closing a client
 
 Close a client when you're done with it, to release its connections:
