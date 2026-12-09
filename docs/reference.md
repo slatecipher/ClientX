@@ -19,6 +19,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
+| [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
@@ -51,6 +52,7 @@ Class arguments, in the class statement:
 | `user_agent` | `str` | none | The client class's product, such as `example-client/0.1`, sent in the `User-Agent` after the app's and before `ClientX/<version>`. See [User-Agent](configuration.md#user-agent). |
 | `headers` | `Mapping[str, str]` | none | Headers a client sends on every request, under the `headers=` it's created with, name by name. The `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie` (which would replace the client's `cookies=`), or a name or value that isn't ASCII, raises `DefinitionError`. See [Class defaults](configuration.md#class-defaults). |
 | `error_model` | any type Pydantic validates | none | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, for each endpoint without one of its own or from its resource. See [Error bodies](responses.md#error-bodies). |
+| `retry` | [`Retry`](#retry) | none | The policy a client's requests are retried by. A value that isn't a `Retry` raises `DefinitionError`. See [Retries](configuration.md#retries). |
 
 A subclass keeps its parent's class arguments unless it sets its own, and its `headers` are merged over its parent's. Any other keyword in the class statement raises `TypeError`.
 
@@ -61,9 +63,10 @@ Arguments when creating a client:
 | `base_url` | `str` or `httpx2.URL` | the class's | The URL every endpoint's path is relative to. With none here or on the class, creating the client raises `TypeError`, and one that isn't absolute raises `ValueError`. |
 | `user_agent` | `str` | a `User-Agent` in `headers=` | The app's product, such as `my-app/1.0`, sent first in the `User-Agent`, before the class's and `ClientX/<version>`. For one exact value, set `client.headers["User-Agent"]` after creating the client. |
 | `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `StatusError`. An endpoint's own `raise_for_status=` wins. |
+| `retry` | `Retry` or `False` | the class's | The policy requests are retried by; `False` for none. The client wraps each of its transports in a `RetryTransport`, and raises `TypeError` if it has a policy and `transport` is a `RetryTransport`. An endpoint's own `retry=` wins. |
 | `**options` | | | Any [`httpx2.Client` option](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), such as `auth`, `headers`, `params`, `cookies`, `timeout`, `verify`, `proxy`, `transport`, `mounts`, `event_hooks` or `follow_redirects`. |
 
-`ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent` and `raise_for_status` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
+`ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent`, `raise_for_status` and `retry` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
 
 An endpoint or mounted resource on a client can't use a name the client already has, which includes every name of `httpx2.Client`, such as `get` or `send` (see [Endpoint names](endpoints.md#endpoint-names)). The client's own httpx2 methods still send one-off requests. See [Client configuration](configuration.md).
 
@@ -137,6 +140,7 @@ method.get(
     include_in_tools: bool = True,
     timeout: float | Timeout | None = ...,  # the client's
     raise_for_status: bool | None = None,  # the client's
+    retry: Retry | Literal[False] | None = None,  # the client's
     dump_options: DumpOptions | None = None,
     error_model: Any = None,  # the resource's, else the client's; False for none
 )
@@ -156,6 +160,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`. |
+| `retry` | the client's | A [`Retry`](#retry) for this endpoint's requests, in place of the client's `retry=`, or `False` for no retries. It works without a policy on the client. |
 | `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
 | `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. `False` uses none, leaving `body` as `None`. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
 
@@ -221,6 +226,54 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 | `json_part` | Sends a `Form()` parameter's value as a JSON part of a multipart form. |
 
 `embed` works with `Json()`, and `json_part` with `Form()`; on another helper, an option does nothing. A `Send` on a path parameter raises `DefinitionError` when the class is defined. To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
+
+## `Retry`
+
+```py
+RetryTransport(transport: httpx2.BaseTransport, *, retry: Retry | None = None)
+AsyncRetryTransport(transport: httpx2.AsyncBaseTransport, *, retry: Retry | None = None)
+
+Retry(
+    *,
+    total: int = 3,
+    connect: int | None = None,
+    read: int | None = None,
+    status: int | None = None,
+    allowed_methods: Collection[str] = {"DELETE", "GET", "HEAD", "OPTIONS", "PUT", "TRACE"},
+    status_forcelist: Collection[int] = (),
+    backoff_factor: float = 0.5,
+    backoff_max: float = 120.0,
+    backoff_jitter: float = 0.0,
+    respect_retry_after_header: bool = True,
+    retry_after_max: float = 60.0,
+    max_duration: float | None = None,
+)
+```
+
+`RetryTransport` is the `httpx2` transport a client's `retry=` wraps its transports in. It sends each request through `transport` and retries it by `retry` (`Retry()` by default), or by the endpoint's own [`retry=`](#method). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. Pass one as `transport=` only to arrange transports yourself, such as retries under a cache: the client then leaves it as it is. See [Retries](configuration.md#retries).
+
+`Retry` is the policy, inspired by urllib3's `Retry`, whose names and rules it keeps. It's immutable, so one can be shared by many transports.
+
+| Option | Effect |
+|---|---|
+| `total` | Retries of any kind. When any count goes below zero, the last response is returned, or the last error raised. |
+| `connect` | Retries after a connect error (`ConnectError`, `ConnectTimeout`), which is retried for any method. `None` leaves them to `total`, as for `read` and `status`. |
+| `read` | Retries after a read or write error (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for `allowed_methods`. `read=0` never retries one. |
+| `status` | Retries for a status. |
+| `allowed_methods` | The methods retried after a read error or for a status. It replaces the default. |
+| `status_forcelist` | Statuses always retried for `allowed_methods`. 413, 429 and 503 are also retried when they carry `Retry-After`. |
+| `backoff_factor` | Seconds. Retry n waits `backoff_factor * 2 ** (n - 1)`; the first doesn't wait. |
+| `backoff_max` | The longest backoff, in seconds. |
+| `backoff_jitter` | Up to this many seconds added to each backoff, at random. |
+| `respect_retry_after_header` | Whether `Retry-After` makes 413, 429 and 503 retried and sets the wait. |
+| `retry_after_max` | The longest wait, in seconds, a `Retry-After` can ask for. |
+| `max_duration` | The most seconds a request may take, its tries and waits together; `None`, the default, for no limit. A retry whose wait would end past it isn't made, and the last response is returned, or the last error raised. A try in progress isn't cut short. |
+
+Where it differs from urllib3: `max_duration`, which urllib3 doesn't have; no redirect options, because httpx2 follows redirects above the transport; no `raise_on_status`, `other` or `history`; a malformed `Retry-After` falls back to the backoff instead of raising; and the defaults `total=3` (urllib3: 10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3: 21600). A body that streams, from a generator or a file, is never retried.
+
+Each retry is logged at `INFO` on the `clientx` logger, without the URL's query or credentials, and passed to the request's `trace` extension, if set, as the event `"clientx.retry"` with `request`, `retry` (1 for the first), `wait`, and the failed `response` or the `error`.
+
+To compute the wait from another header, subclass `Retry` and override `get_wait(response: httpx2.Response | None) -> float`, which returns `Retry-After`'s seconds, or else `get_backoff_time()`. `response` is `None` after an error.
 
 ## Errors
 

@@ -2,9 +2,9 @@ import ssl
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, overload
 
-from httpx2 import AsyncBaseTransport, BaseTransport, Limits, Request, Response
+from httpx2 import AsyncBaseTransport, AsyncClient, BaseTransport, Client, Limits, Request, Response
 
 # httpx2 exports the `USE_CLIENT_DEFAULT` value but not its class, so this is
 # the one place that imports the class from httpx2's private module. Other
@@ -26,6 +26,8 @@ from httpx2._types import (
     RequestFiles,
     TimeoutTypes,
 )
+
+from clientx._transport import Retry
 
 
 # --- Request parts and Send ---------------------------------------------------
@@ -340,6 +342,7 @@ class _ClientXOwnOptions(TypedDict, total=False):
 
     user_agent: str | None
     raise_for_status: bool | None
+    retry: Retry | Literal[False] | None
 
 
 class ClientXOptions(HttpxClientOptions, _ClientXOwnOptions, total=False):
@@ -384,3 +387,28 @@ class DumpOptions(TypedDict, total=False):
 
     context: Any | None
     """Extra context passed to serializers."""
+
+
+# --- httpx2's internals -------------------------------------------------------
+# httpx2 builds a client's transport, and a transport for each mount and proxy,
+# in `__init__`, and has no public way to reach them. These are the one place
+# that touches its private attributes, so a rename upstream is a fix here.
+def client_transport(client: Client | AsyncClient) -> object:
+    """Return the transport ``client`` sends through when no mount matches."""
+    return client._transport  # pyright: ignore[reportPrivateUsage]
+
+
+@overload
+def wrap_transports(client: Client, wrapper: Callable[[BaseTransport], BaseTransport]) -> None: ...
+@overload
+def wrap_transports(client: AsyncClient, wrapper: Callable[[AsyncBaseTransport], AsyncBaseTransport]) -> None: ...
+def wrap_transports(client: Client | AsyncClient, wrapper: Callable[[Any], Any]) -> None:
+    """Replace ``client``'s transport and each mounted one with ``wrapper(it)``.
+
+    A mount of ``None``, which sends through the client's transport, stays.
+    """
+    client._transport = wrapper(client._transport)  # pyright: ignore[reportPrivateUsage]
+    client._mounts = {  # pyright: ignore[reportPrivateUsage]
+        pattern: None if transport is None else wrapper(transport)
+        for pattern, transport in client._mounts.items()  # pyright: ignore[reportPrivateUsage]
+    }

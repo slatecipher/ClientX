@@ -2,7 +2,7 @@ import warnings
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from functools import wraps
-from typing import Any, Concatenate, Protocol, cast, overload
+from typing import Any, Concatenate, Literal, Protocol, cast, overload
 
 from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
 from pydantic import TypeAdapter
@@ -12,6 +12,7 @@ from clientx._decoding import adecode, araise_status_error, decode, raise_status
 from clientx._endpoint import Endpoint, checked_tags
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
+from clientx._transport import Retry
 from clientx._types import Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault
 from clientx.exceptions import DefinitionError
 
@@ -92,6 +93,7 @@ class Method:
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
+        retry: Retry | Literal[False] | None = None,
         dump_options: DumpOptions | None = None,
         error_model: Any = None,
     ) -> EndpointDecorator: ...
@@ -109,6 +111,7 @@ class Method:
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
+        retry: Retry | Literal[False] | None = None,
         dump_options: DumpOptions | None = None,
         error_model: Any = None,
     ) -> DecodedEndpointDecorator[D]: ...
@@ -125,6 +128,7 @@ class Method:
         include_in_tools: bool = True,
         timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
         raise_for_status: bool | None = None,
+        retry: Retry | Literal[False] | None = None,
         dump_options: DumpOptions | None = None,
         error_model: Any = None,
     ) -> Any:
@@ -162,6 +166,9 @@ class Method:
                 the client's, and ``None`` turns it off.
             raise_for_status: Whether a 4xx or 5xx response raises
                 ``httpx2.HTTPStatusError``; ``None`` uses the client's setting.
+            retry: The endpoint's own retry policy, in place of the client's
+                ``retry=``, or ``False`` for no retries. It works without a
+                policy on the client.
             dump_options: How the endpoint's parameter values are dumped; see
                 ``DumpOptions``.
             error_model: The type a 4xx or 5xx response's JSON body is
@@ -181,6 +188,7 @@ class Method:
                 fixed_headers=headers,
                 timeout=timeout,
                 raise_for_status=raise_for_status,
+                retry=Retry(total=0) if retry is False else retry,
                 decoder=decoder,
                 stream_response=stream,
                 deprecated=deprecated,
