@@ -10,7 +10,6 @@ from httpx2 import (
     BaseTransport,
     ConnectError,
     HTTPStatusError,
-    HTTPTransport,
     MockTransport,
     ReadTimeout,
     Request,
@@ -19,7 +18,7 @@ from httpx2 import (
     TransportError,
 )
 
-from clientx import AsyncClientX, AsyncRetryTransport, ClientX, Retry, RetryTransport, method
+from clientx import AsyncClientX, ClientX, DefinitionError, Retry, RetryTransport, method
 
 BASE_URL = "https://api.example.com"
 
@@ -187,11 +186,65 @@ def test_an_endpoint_s_retry_replaces_the_client_s_and_false_sends_once(waits: l
         assert len(server.bodies) == 1
 
 
-def test_the_transport_defaults_to_httpx2_s_and_closes_it() -> None:
-    transport = RetryTransport()
-    assert isinstance(transport.transport, HTTPTransport)
+def test_the_policy_defaults_to_retry_and_closing_closes_the_wrapped_transport() -> None:
+    closed: list[bool] = []
+
+    class Wrapped(MockTransport):
+        def close(self) -> None:
+            closed.append(True)
+
+    transport = RetryTransport(Wrapped(lambda request: Response(200)))
     assert transport.retry == Retry()
     transport.close()
+    assert closed == [True]
+
+
+def test_a_client_s_retry_wraps_its_transport_and_its_mounts(waits: list[float]) -> None:
+    class RetryingAPI(StatusAPI, retry=Retry(status_forcelist=[503])):
+        pass
+
+    server, other = Server(BUSY, OK), Server(BUSY, OK)
+    with RetryingAPI(BASE_URL, transport=server, mounts={"https://other.example": other}) as api:
+        assert api.status() == "body"
+        assert api.get("https://other.example/status").status_code == 200  # as through a proxy
+    assert (len(server.bodies), len(other.bodies)) == (2, 2)
+
+
+def test_retry_when_creating_a_client_replaces_the_class_s_and_false_turns_it_off(waits: list[float]) -> None:
+    class RetryingAPI(StatusAPI, retry=Retry(status_forcelist=[503])):
+        pass
+
+    for retry, tries in [(Retry(total=1, status_forcelist=[503]), 2), (False, 1)]:
+        server = Server(BUSY)
+        with RetryingAPI(BASE_URL, transport=server, retry=retry) as api, pytest.raises(HTTPStatusError):
+            api.status()
+        assert len(server.bodies) == tries
+
+
+def test_an_endpoint_s_retry_works_without_one_on_the_client(waits: list[float]) -> None:
+    class FragileAPI(StatusAPI):
+        @method.get("/fragile", retry=Retry(status_forcelist=[503]))
+        def fragile(self) -> str: ...
+
+    server = Server(BUSY)
+    with FragileAPI(BASE_URL, transport=server) as api:
+        for call, tries in [(api.status, 1), (api.fragile, 4)]:
+            server.bodies.clear()
+            with pytest.raises(HTTPStatusError):
+                call()
+            assert len(server.bodies) == tries
+
+
+def test_a_client_s_retry_with_a_retry_transport_raises() -> None:
+    with pytest.raises(TypeError, match="would multiply their retries"):
+        StatusAPI(BASE_URL, transport=RetryTransport(Server(OK)), retry=Retry())
+
+
+def test_a_retry_class_argument_must_be_a_retry() -> None:
+    with pytest.raises(DefinitionError, match="retry= takes a Retry, not 3"):
+
+        class RetryingAPI(ClientX, retry=3):  # pyright: ignore[reportArgumentType]
+            pass
 
 
 @pytest.mark.anyio
@@ -212,8 +265,7 @@ async def test_the_async_transport_retries_errors_and_statuses(
         status, headers = step
         return Response(status, headers=headers, text="ok")
 
-    transport = AsyncRetryTransport(mock_transport(sent, answer))
-    async with AsyncStatusAPI(BASE_URL, transport=transport) as api:
+    async with AsyncStatusAPI(BASE_URL, transport=mock_transport(sent, answer), retry=Retry()) as api:
         assert await api.status() == "ok"
     assert len(sent) == 3
     assert waits == [0.0, 2.0]

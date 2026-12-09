@@ -27,6 +27,8 @@ from httpx2._types import (
     TimeoutTypes,
 )
 
+from clientx._transport import Retry
+
 
 # --- Request parts and Send ---------------------------------------------------
 class HttpxArgument(StrEnum):
@@ -340,6 +342,7 @@ class _ClientXOwnOptions(TypedDict, total=False):
 
     user_agent: str | None
     raise_for_status: bool | None
+    retry: Retry | Literal[False] | None
 
 
 class ClientXOptions(HttpxClientOptions, _ClientXOwnOptions, total=False):

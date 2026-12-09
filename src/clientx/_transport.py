@@ -2,8 +2,9 @@
 
 ``Retry`` is inspired by urllib3's ``Retry``, the policy ``requests`` and
 much of the Python ecosystem use, so its names and rules are familiar.
-``RetryTransport`` and ``AsyncRetryTransport`` wrap another transport
-(``HTTPTransport`` by default) and apply it to each request:
+``RetryTransport`` and ``AsyncRetryTransport`` wrap another transport and
+apply it to each request. A client's ``retry=`` wraps the transports httpx2
+builds for it, so its other options still apply:
 
 - A connect error is retried for any method: the request never reached the
   server. A read or write error is retried only for ``allowed_methods``, the
@@ -39,12 +40,10 @@ from dataclasses import dataclass
 
 from httpx2 import (
     AsyncBaseTransport,
-    AsyncHTTPTransport,
     BaseTransport,
     ByteStream,
     ConnectError,
     ConnectTimeout,
-    HTTPTransport,
     ReadError,
     ReadTimeout,
     RemoteProtocolError,
@@ -243,13 +242,12 @@ def _body_can_be_resent(request: Request) -> bool:
 class RetryTransport(BaseTransport):
     """Send requests through ``transport``, retrying by ``retry``.
 
-    ``transport`` defaults to a new ``HTTPTransport()``, and ``retry``
-    to ``Retry()``, which a request's ``RETRY_EXTENSION`` replaces. Closing
-    this transport closes ``transport``.
+    ``retry`` defaults to ``Retry()``, and a request's ``RETRY_EXTENSION``
+    replaces it. Closing this transport closes ``transport``.
     """
 
-    def __init__(self, transport: BaseTransport | None = None, *, retry: Retry | None = None) -> None:
-        self.transport = transport if transport is not None else HTTPTransport()
+    def __init__(self, transport: BaseTransport, *, retry: Retry | None = None) -> None:
+        self.transport = transport
         self.retry = retry if retry is not None else Retry()
 
     def handle_request(self, request: Request) -> Response:
@@ -279,14 +277,13 @@ class RetryTransport(BaseTransport):
 class AsyncRetryTransport(AsyncBaseTransport):
     """Send requests through ``transport``, retrying by ``retry``.
 
-    ``transport`` defaults to a new ``AsyncHTTPTransport()``, and
-    ``retry`` to ``Retry()``. It waits with ``anyio.sleep``, so it works under
-    asyncio and trio. A request's ``RETRY_EXTENSION`` replaces ``retry``.
-    Closing this transport closes ``transport``.
+    ``retry`` defaults to ``Retry()``. It waits with ``anyio.sleep``, so it
+    works under asyncio and trio. A request's ``RETRY_EXTENSION`` replaces
+    ``retry``. Closing this transport closes ``transport``.
     """
 
-    def __init__(self, transport: AsyncBaseTransport | None = None, *, retry: Retry | None = None) -> None:
-        self.transport = transport if transport is not None else AsyncHTTPTransport()
+    def __init__(self, transport: AsyncBaseTransport, *, retry: Retry | None = None) -> None:
+        self.transport = transport
         self.retry = retry if retry is not None else Retry()
 
     async def handle_async_request(self, request: Request) -> Response:

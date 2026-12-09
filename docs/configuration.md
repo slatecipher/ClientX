@@ -141,16 +141,15 @@ To retry a request that failed for a reason that may pass, such as a server that
 
 <!-- docs_src/configuration/retries.py -->
 ```python
-from clientx import ClientX, Retry, RetryTransport
+from clientx import ClientX, Retry
 
 
-class ExampleAPI(ClientX): ...
+class ExampleAPI(
+    ClientX, base_url="https://api.example.com", retry=Retry(total=5, status_forcelist={502, 503, 504})
+): ...
 
 
-api = ExampleAPI(
-    "https://api.example.com",
-    transport=RetryTransport(retry=Retry(total=5, status_forcelist={502, 503, 504})),
-)
+api = ExampleAPI()
 ```
 
 `Retry` is the policy: when to retry, how many times, and how long to wait. It's inspired by urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), the policy `requests` and much of the Python ecosystem use, and keeps its names and rules, so if you've configured that, you know this. By default, `RetryTransport()` retries up to 3 times:
@@ -178,7 +177,7 @@ An endpoint can set its own policy with `retry=`, in place of the client's: a `R
 ```python
 from typing import Annotated
 
-from clientx import ClientX, Json, Retry, RetryTransport, method
+from clientx import ClientX, Json, Retry, method
 from pydantic import BaseModel
 
 
@@ -187,7 +186,7 @@ class Payment(BaseModel):
     amount: int
 
 
-class PaymentsAPI(ClientX):
+class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry()):
     @method.get("/payments", retry=Retry(total=5, status_forcelist={502, 503, 504}))
     def list_payments(self) -> list[Payment]: ...
 
@@ -195,7 +194,7 @@ class PaymentsAPI(ClientX):
     def create_payment(self, amount: Annotated[int, Json()]) -> Payment: ...
 
 
-api = PaymentsAPI("https://api.example.com", transport=RetryTransport())
+api = PaymentsAPI()
 ```
 
 `create_payment` still isn't sent twice if the client's policy allows `POST`, nor after a connection that failed, which the default policy retries for any method.

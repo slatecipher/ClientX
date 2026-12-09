@@ -19,6 +19,7 @@ from clientx._decoding import error_adapter
 from clientx._endpoint import checked_tags
 from clientx._headers import check_headers, merge_headers
 from clientx._registry import endpoint_for, tool_method_for
+from clientx._transport import Retry
 from clientx.exceptions import DefinitionError
 
 if TYPE_CHECKING:
@@ -43,17 +44,18 @@ def set_up_client(
     user_agent: str | None,
     headers: Mapping[str, str] | None,
     error_model: Any,
+    retry: Retry | None,
 ) -> None:
     """Set up a new client subclass: check its body and claim its endpoints.
 
     ``base`` is ``ClientX`` or ``AsyncClientX``, whose names the endpoints can't
-    use. A subclass without its own ``base_url``, ``user_agent`` or
-    ``error_model`` keeps its parent's, and its ``headers`` are merged over its
-    parent's. The ``error_model`` is used at call time, by any endpoint the
-    client calls that has none of its own or from its resource. Claiming the
-    endpoints stops a resource from taking one and joining its prefix onto the
-    client's path. Each endpoint's request plan is worked out once its path is
-    final.
+    use. A subclass without its own ``base_url``, ``user_agent``,
+    ``error_model`` or ``retry`` keeps its parent's, and its ``headers`` are
+    merged over its parent's. The ``error_model`` is used at call time, by any
+    endpoint the client calls that has none of its own or from its resource.
+    The ``retry`` is used when a client is created. Claiming the endpoints
+    stops a resource from taking one and joining its prefix onto the client's
+    path. Each endpoint's request plan is worked out once its path is final.
     """
     _check_one_kind(cls, _CLIENT_BASES)
     _check_member_names(cls, base, fix="Rename it, or put it on a Resource mounted on the client.")
@@ -70,6 +72,12 @@ def set_up_client(
         cls.__clientx_user_agent__ = user_agent
     if error_model is not None:
         cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model)
+    if retry is not None:
+        if not isinstance(retry, Retry):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise DefinitionError(
+                f"'{cls.__qualname__}' can't have this class argument: retry= takes a Retry, not {retry!r}."
+            )
+        cls.__clientx_retry__ = retry
     for endpoint in _claim_endpoints(cls):
         endpoint.set_up_request_plan()
     _check_declared_resources(cls)

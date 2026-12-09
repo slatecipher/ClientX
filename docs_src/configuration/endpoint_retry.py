@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from clientx import ClientX, Json, Retry, RetryTransport, method
+from clientx import ClientX, Json, Retry, method
 from pydantic import BaseModel
 
 
@@ -9,7 +9,7 @@ class Payment(BaseModel):
     amount: int
 
 
-class PaymentsAPI(ClientX):
+class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry()):
     @method.get("/payments", retry=Retry(total=5, status_forcelist={502, 503, 504}))
     def list_payments(self) -> list[Payment]: ...
 
@@ -17,4 +17,4 @@ class PaymentsAPI(ClientX):
     def create_payment(self, amount: Annotated[int, Json()]) -> Payment: ...
 
 
-api = PaymentsAPI("https://api.example.com", transport=RetryTransport())
+api = PaymentsAPI()

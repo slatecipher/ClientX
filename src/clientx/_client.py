@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import copy
-from typing import Any, ClassVar, Self, Unpack, cast
+from typing import Any, ClassVar, Literal, Self, Unpack, cast
 
 from httpx2 import URL, AsyncClient, Client, Headers
 from pydantic import TypeAdapter
 
 from clientx._class_setup import check_mount, parse_base_url, set_up_client, set_up_resource
+from clientx._transport import AsyncRetryTransport, Retry, RetryTransport
 from clientx._types import AsyncHttpxClientOptions, HeaderTypes, HttpxClientOptions
 from clientx._version import __version__
 from clientx.exceptions import DefinitionError
@@ -22,6 +23,7 @@ class _BaseClientX:
     __clientx_user_agent__: ClassVar[str | None] = None
     __clientx_headers__: ClassVar[Headers] = Headers()
     __clientx_error_adapter__: ClassVar[TypeAdapter[Any] | None] = None
+    __clientx_retry__: ClassVar[Retry | None] = None
     __clientx_raise_for_status__: bool = True
 
     def __repr__(self) -> str:
@@ -71,8 +73,9 @@ class ClientX(_BaseClientX, Client):
     Class arguments go in the class statement, each by name: ``base_url=``,
     the URL its clients use when created without one; ``user_agent=``, the
     class's product in the ``User-Agent``; ``headers=``, sent on every
-    request; and ``error_model=``, the type error bodies are decoded into. A
-    value without a name there is taken as a base class.
+    request; ``error_model=``, the type error bodies are decoded into; and
+    ``retry=``, the ``Retry`` policy its requests are retried by. A value
+    without a name there is taken as a base class.
     """
 
     # Which kind of class this is: `def` endpoints and resources. `_class_setup`
@@ -85,6 +88,7 @@ class ClientX(_BaseClientX, Client):
         *,
         user_agent: str | None = None,
         raise_for_status: bool | None = None,
+        retry: Retry | Literal[False] | None = None,
         **kwargs: Unpack[HttpxClientOptions],
     ) -> None:
         """Initialize with a base URL and ``httpx2.Client`` options.
@@ -101,15 +105,30 @@ class ClientX(_BaseClientX, Client):
             raise_for_status: Raise ``httpx2.HTTPStatusError`` when an endpoint
                 gets a 4xx or 5xx response, before any decoder runs. On when
                 ``None``. An endpoint's own ``raise_for_status=`` overrides it.
+            retry: The ``Retry`` policy requests are retried by, in place of
+                the class's ``retry=``. With ``False``, or neither, only
+                endpoints with a ``retry=`` of their own are retried. The
+                transports httpx2 builds from the other options, proxies
+                included, are each wrapped in a ``RetryTransport``, unless
+                ``transport`` is one.
             **kwargs: Additional keyword arguments passed directly to
                 ``httpx2.Client``.
 
         Raises:
-            TypeError: If there's no base URL, here or on the class.
+            TypeError: If there's no base URL, here or on the class, or there
+                is a ``retry`` here or on the class and ``transport`` is a
+                ``RetryTransport``.
             ValueError: If ``base_url`` isn't an absolute URL, with a scheme and
                 a host.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
+        if (policy := _retry_policy(type(self), retry, self._transport)) is not None:  # pyright: ignore[reportPrivateUsage]
+            # httpx2 has built its transports: wrap each, its proxies' too.
+            self._transport = RetryTransport(self._transport, retry=policy)  # pyright: ignore[reportPrivateUsage]
+            self._mounts = {  # pyright: ignore[reportPrivateUsage]
+                pattern: None if transport is None else RetryTransport(transport, retry=policy)
+                for pattern, transport in self._mounts.items()  # pyright: ignore[reportPrivateUsage]
+            }
         _configure(
             self,
             user_agent=user_agent,
@@ -124,6 +143,7 @@ class ClientX(_BaseClientX, Client):
         user_agent: str | None = None,
         headers: Mapping[str, str] | None = None,
         error_model: Any = None,
+        retry: Retry | None = None,
         **kwargs: Any,
     ) -> None:
         """Check the class, store its class arguments, and set up its endpoints.
@@ -139,18 +159,27 @@ class ClientX(_BaseClientX, Client):
         name, and under the caller's ``headers=``. The ``error_model=`` class
         argument decodes the body of a 4xx or 5xx response into
         ``StatusError.body`` for each endpoint without one of its own or from
-        its resource; a subclass without one keeps its parent's.
+        its resource; a subclass without one keeps its parent's. The ``retry=``
+        class argument is the ``Retry`` policy its clients' requests are
+        retried by, unless the caller gives another or ``False``.
 
         Raises:
             DefinitionError: If ``base_url`` isn't an absolute URL, with a
                 scheme and a host, ``headers`` sets the ``User-Agent``, a
                 credential or a name or value that isn't ASCII,
-                ``error_model`` is a type Pydantic can't validate, or the
-                class breaks a rule for endpoints or resources.
+                ``error_model`` is a type Pydantic can't validate, ``retry``
+                isn't a ``Retry``, or the class breaks a rule for endpoints or
+                resources.
         """
         super().__init_subclass__(**kwargs)
         set_up_client(
-            cls, base=ClientX, base_url=base_url, user_agent=user_agent, headers=headers, error_model=error_model
+            cls,
+            base=ClientX,
+            base_url=base_url,
+            user_agent=user_agent,
+            headers=headers,
+            error_model=error_model,
+            retry=retry,
         )
 
 
@@ -173,6 +202,7 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         *,
         user_agent: str | None = None,
         raise_for_status: bool | None = None,
+        retry: Retry | Literal[False] | None = None,
         **kwargs: Unpack[AsyncHttpxClientOptions],
     ) -> None:
         """Initialize with a base URL and ``httpx2.AsyncClient`` options.
@@ -182,6 +212,12 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         functions.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
+        if (policy := _retry_policy(type(self), retry, self._transport)) is not None:  # pyright: ignore[reportPrivateUsage]
+            self._transport = AsyncRetryTransport(self._transport, retry=policy)  # pyright: ignore[reportPrivateUsage]
+            self._mounts = {  # pyright: ignore[reportPrivateUsage]
+                pattern: None if transport is None else AsyncRetryTransport(transport, retry=policy)
+                for pattern, transport in self._mounts.items()  # pyright: ignore[reportPrivateUsage]
+            }
         _configure(
             self,
             user_agent=user_agent,
@@ -196,12 +232,19 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         user_agent: str | None = None,
         headers: Mapping[str, str] | None = None,
         error_model: Any = None,
+        retry: Retry | None = None,
         **kwargs: Any,
     ) -> None:
         """Check the class and set up its endpoints, like ``ClientX``."""
         super().__init_subclass__(**kwargs)
         set_up_client(
-            cls, base=AsyncClientX, base_url=base_url, user_agent=user_agent, headers=headers, error_model=error_model
+            cls,
+            base=AsyncClientX,
+            base_url=base_url,
+            user_agent=user_agent,
+            headers=headers,
+            error_model=error_model,
+            retry=retry,
         )
 
 
@@ -221,6 +264,35 @@ def _base_url(cls: type[ClientX | AsyncClientX], base_url: URL | str | None) -> 
         f'{name} needs a base URL: pass one, as in {name}("https://api.example.com"), or set it in the class '
         f'statement, as in class {name}({base}, base_url="https://api.example.com").'
     )
+
+
+# What a client without a policy wraps its transports in: nothing is retried
+# but an endpoint with a `retry=` of its own.
+_NO_RETRIES = Retry(total=0)
+
+
+def _retry_policy(
+    cls: type[ClientX | AsyncClientX], retry: Retry | Literal[False] | None, transport: object
+) -> Retry | None:
+    """Return the policy to wrap a client's transports in, or ``None`` not to.
+
+    The one given, else the class's, else none: ``_NO_RETRIES``, so an
+    endpoint's own ``retry=`` still works. A ``RetryTransport`` given as
+    ``transport`` is left as it is.
+
+    Raises:
+        TypeError: If there's a policy and ``transport`` is a
+            ``RetryTransport`` too, as their retries would multiply.
+    """
+    policy = cls.__clientx_retry__ if retry is None else (retry or None)
+    if not isinstance(transport, RetryTransport | AsyncRetryTransport):
+        return policy or _NO_RETRIES
+    if policy is not None:
+        raise TypeError(
+            "This client has retry= set, and its transport= is a RetryTransport too, so the two would multiply "
+            "their retries: pass retry=False, or give the RetryTransport's transport instead."
+        )
+    return None
 
 
 def _configure(

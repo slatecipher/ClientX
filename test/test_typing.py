@@ -181,6 +181,11 @@ def test_retry_takes_a_policy_or_false_but_not_true() -> None:
         @method.post("/payments", retry=True)  # type: ignore[call-overload, untyped-decorator]  # pyright: ignore[reportArgumentType]
         def create(self) -> None: ...
 
+    class Retrying(ClientX, base_url="https://api.example.com", retry=Retry(total=5)): ...
+
+    assert_type(Retrying(retry=False, transport=answering()), Retrying)
+    Retrying(retry=True, transport=answering())  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+
 
 def test_dump_options_takes_only_the_options_clientx_leaves_open() -> None:
     # ClientX sets mode, include, by_alias and fallback itself: passing one
