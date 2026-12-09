@@ -1,7 +1,7 @@
 # Responses
 
 > [!IMPORTANT]
-> By default, every endpoint raises `httpx2.HTTPStatusError` for a 4xx or 5xx response, before anything is decoded. See [Errors for 4xx and 5xx responses](#errors-for-4xx-and-5xx-responses) for what the error holds, and how to turn the check off for a client or an endpoint.
+> By default, every endpoint raises `clientx.StatusError`, a subclass of `httpx2.HTTPStatusError`, for a 4xx or 5xx response, before anything is decoded. See [Errors for 4xx and 5xx responses](#errors-for-4xx-and-5xx-responses) for what the error holds, and how to turn the check off for a client or an endpoint.
 
 An endpoint's return annotation decides what it returns:
 
