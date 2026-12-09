@@ -45,7 +45,7 @@ Where the rules are written down:
 - `_headers.py`: fixed headers, the `headers=` of a client class, a resource or a decorator: one check for all three (no `User-Agent`, credentials or `Cookie`, ASCII only) and the merge, name by name. A client's go on the client; a resource's and an endpoint's are merged under the `Header()` arguments in `Endpoint.request_arguments`.
 - `_paths.py` parses a path template; `_annotations.py` tells what a type is (plain value, file, model, helper metadata) for the rules and routes.
 - `_signature.py`: one `ParameterInfo` per parameter, with `Annotated` kept and PEP 695 `type` aliases expanded. A parameter's helper is the last `clientx.arguments` mark in its outermost `Annotated`. The helpers wrap `pydantic.Field` and append their `HttpxArgument` to its metadata (`_arguments.py`).
-- `_types.py`: shared types: `HttpxArgument`, `Send`, the type aliases, and TypedDicts that mirror httpx2's signatures (`HttpxClientOptions`, `AsyncHttpxClientOptions`, `BuildRequestKwargs`); a test in `test_clients.py` fails when httpx2's parameters change. It's the only module that imports httpx2's private modules.
+- `_types.py`: shared types: `HttpxArgument`, `Send`, the type aliases, and TypedDicts that mirror httpx2's signatures (`HttpxClientOptions`, `AsyncHttpxClientOptions`, `BuildRequestKwargs`); a test in `test_clients.py` fails when httpx2's parameters change. It's the only module that imports httpx2's private modules or touches a client's private attributes (`client_transport` and `wrap_transports`, which `retry=` uses).
 
 Rules that span modules:
 

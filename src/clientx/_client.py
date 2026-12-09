@@ -9,7 +9,13 @@ from pydantic import TypeAdapter
 
 from clientx._class_setup import check_mount, parse_base_url, set_up_client, set_up_resource
 from clientx._transport import AsyncRetryTransport, Retry, RetryTransport
-from clientx._types import AsyncHttpxClientOptions, HeaderTypes, HttpxClientOptions
+from clientx._types import (
+    AsyncHttpxClientOptions,
+    HeaderTypes,
+    HttpxClientOptions,
+    client_transport,
+    wrap_transports,
+)
 from clientx._version import __version__
 from clientx.exceptions import DefinitionError
 
@@ -122,13 +128,9 @@ class ClientX(_BaseClientX, Client):
                 a host.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
-        if (policy := _retry_policy(type(self), retry, self._transport)) is not None:  # pyright: ignore[reportPrivateUsage]
+        if (policy := _retry_policy(type(self), retry, client_transport(self))) is not None:
             # httpx2 has built its transports: wrap each, its proxies' too.
-            self._transport = RetryTransport(self._transport, retry=policy)  # pyright: ignore[reportPrivateUsage]
-            self._mounts = {  # pyright: ignore[reportPrivateUsage]
-                pattern: None if transport is None else RetryTransport(transport, retry=policy)
-                for pattern, transport in self._mounts.items()  # pyright: ignore[reportPrivateUsage]
-            }
+            wrap_transports(self, lambda transport: RetryTransport(transport, retry=policy))
         _configure(
             self,
             user_agent=user_agent,
@@ -212,12 +214,8 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         functions.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
-        if (policy := _retry_policy(type(self), retry, self._transport)) is not None:  # pyright: ignore[reportPrivateUsage]
-            self._transport = AsyncRetryTransport(self._transport, retry=policy)  # pyright: ignore[reportPrivateUsage]
-            self._mounts = {  # pyright: ignore[reportPrivateUsage]
-                pattern: None if transport is None else AsyncRetryTransport(transport, retry=policy)
-                for pattern, transport in self._mounts.items()  # pyright: ignore[reportPrivateUsage]
-            }
+        if (policy := _retry_policy(type(self), retry, client_transport(self))) is not None:
+            wrap_transports(self, lambda transport: AsyncRetryTransport(transport, retry=policy))
         _configure(
             self,
             user_agent=user_agent,
