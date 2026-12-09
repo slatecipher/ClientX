@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
 ### Added
 
 - Support for Python 3.15.
@@ -173,7 +175,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/slatecipher/ClientX/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/slatecipher/ClientX/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/slatecipher/ClientX/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/slatecipher/ClientX/compare/v0.9.0...v0.10.0
