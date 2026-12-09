@@ -198,13 +198,22 @@ def _raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | No
         message, request = str(error), error.request
     else:
         return
+    body, cause = _error_body(response, error_adapter)
+    raise StatusError(message, request=request, response=response, body=body) from cause
+
+
+def _error_body(response: Response, error_adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
+    """Return ``response``'s body decoded by ``error_adapter``, and why not.
+
+    The body is ``None`` without an adapter, and with the ``ValidationError``
+    when it doesn't fit, which becomes the ``StatusError``'s ``__cause__``.
+    """
     if error_adapter is None:
-        raise StatusError(message, request=request, response=response)
+        return None, None
     try:
-        body = error_adapter.validate_json(response.content)
+        return error_adapter.validate_json(response.content), None
     except ValidationError as error:
-        raise StatusError(message, request=request, response=response) from error
-    raise StatusError(message, request=request, response=response, body=body)
+        return None, error
 
 
 # --- Decoding a response ------------------------------------------------------
