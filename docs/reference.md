@@ -52,6 +52,7 @@ Class arguments, in the class statement:
 | `user_agent` | `str` | none | The client class's product, such as `example-client/0.1`, sent in the `User-Agent` after the app's and before `ClientX/<version>`. See [User-Agent](configuration.md#user-agent). |
 | `headers` | `Mapping[str, str]` | none | Headers a client sends on every request, under the `headers=` it's created with, name by name. The `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie` (which would replace the client's `cookies=`), or a name or value that isn't ASCII, raises `DefinitionError`. See [Class defaults](configuration.md#class-defaults). |
 | `error_model` | any type Pydantic validates | none | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, for each endpoint without one of its own or from its resource. See [Error bodies](responses.md#error-bodies). |
+| `retry` | [`Retry`](#retry) | none | The policy a client's requests are retried by. A value that isn't a `Retry` raises `DefinitionError`. See [Retries](configuration.md#retries). |
 
 A subclass keeps its parent's class arguments unless it sets its own, and its `headers` are merged over its parent's. Any other keyword in the class statement raises `TypeError`.
 
@@ -62,9 +63,10 @@ Arguments when creating a client:
 | `base_url` | `str` or `httpx2.URL` | the class's | The URL every endpoint's path is relative to. With none here or on the class, creating the client raises `TypeError`, and one that isn't absolute raises `ValueError`. |
 | `user_agent` | `str` | a `User-Agent` in `headers=` | The app's product, such as `my-app/1.0`, sent first in the `User-Agent`, before the class's and `ClientX/<version>`. For one exact value, set `client.headers["User-Agent"]` after creating the client. |
 | `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `StatusError`. An endpoint's own `raise_for_status=` wins. |
+| `retry` | `Retry` or `False` | the class's | The policy requests are retried by; `False` for none. The client wraps each of its transports in a `RetryTransport`, and raises `TypeError` if it has a policy and `transport` is a `RetryTransport`. An endpoint's own `retry=` wins. |
 | `**options` | | | Any [`httpx2.Client` option](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), such as `auth`, `headers`, `params`, `cookies`, `timeout`, `verify`, `proxy`, `transport`, `mounts`, `event_hooks` or `follow_redirects`. |
 
-`ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent` and `raise_for_status` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
+`ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent`, `raise_for_status` and `retry` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
 
 An endpoint or mounted resource on a client can't use a name the client already has, which includes every name of `httpx2.Client`, such as `get` or `send` (see [Endpoint names](endpoints.md#endpoint-names)). The client's own httpx2 methods still send one-off requests. See [Client configuration](configuration.md).
 
@@ -158,7 +160,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
 | `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`. |
-| `retry` | the client's | A [`Retry`](#retry) for this endpoint's requests, in place of the client's `RetryTransport` policy, or `False` for no retries. Without a `RetryTransport` it does nothing. |
+| `retry` | the client's | A [`Retry`](#retry) for this endpoint's requests, in place of the client's `retry=`, or `False` for no retries. It works without a policy on the client. |
 | `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
 | `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. `False` uses none, leaving `body` as `None`. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
 
@@ -228,8 +230,8 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 ## `Retry`
 
 ```py
-RetryTransport(transport: httpx2.BaseTransport | None = None, *, retry: Retry | None = None)
-AsyncRetryTransport(transport: httpx2.AsyncBaseTransport | None = None, *, retry: Retry | None = None)
+RetryTransport(transport: httpx2.BaseTransport, *, retry: Retry | None = None)
+AsyncRetryTransport(transport: httpx2.AsyncBaseTransport, *, retry: Retry | None = None)
 
 Retry(
     *,
@@ -247,7 +249,7 @@ Retry(
 )
 ```
 
-`RetryTransport` is an `httpx2` transport, for a client's `transport=`, that sends each request through `transport` (a new `httpx2.HTTPTransport()` by default) and retries it by `retry` (`Retry()` by default), or by the endpoint's own [`retry=`](#method). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. See [Retries](configuration.md#retries).
+`RetryTransport` is the `httpx2` transport a client's `retry=` wraps its transports in. It sends each request through `transport` and retries it by `retry` (`Retry()` by default), or by the endpoint's own [`retry=`](#method). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. Pass one as `transport=` only to arrange transports yourself, such as retries under a cache: the client then leaves it as it is. See [Retries](configuration.md#retries).
 
 `Retry` is the policy, inspired by urllib3's `Retry`, whose names and rules it keeps. It's immutable, so one can be shared by many transports.
 

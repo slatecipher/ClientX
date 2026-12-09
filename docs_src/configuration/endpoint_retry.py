@@ -9,7 +9,7 @@ class Payment(BaseModel):
     amount: int
 
 
-class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry()):
+class PaymentsAPI(ClientX, base_url="https://api.example.com"):
     @method.get("/payments", retry=Retry(total=5, status_forcelist={502, 503, 504}))
     def list_payments(self) -> list[Payment]: ...
 

@@ -137,7 +137,7 @@ For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/htt
 
 ## Retries
 
-To retry a request that failed for a reason that may pass, such as a server that's busy or a connection that dropped, give the client a `RetryTransport`:
+To retry a request that failed for a reason that may pass, such as a server that's busy or a connection that dropped, give the client class `retry=`, or pass it when creating a client, where it replaces the class's:
 
 <!-- docs_src/configuration/retries.py -->
 ```python
@@ -152,7 +152,7 @@ class ExampleAPI(
 api = ExampleAPI()
 ```
 
-`Retry` is the policy: when to retry, how many times, and how long to wait. It's inspired by urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), the policy `requests` and much of the Python ecosystem use, and keeps its names and rules, so if you've configured that, you know this. By default, `RetryTransport()` retries up to 3 times:
+`Retry` is the policy: when to retry, how many times, and how long to wait. It's inspired by urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), the policy `requests` and much of the Python ecosystem use, and keeps its names and rules, so if you've configured that, you know this. By default, `Retry()` retries up to 3 times:
 
 - **A connection that failed** (`ConnectError`, `ConnectTimeout`), for any method: the request never reached the server.
 - **A read or write error** (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for the idempotent methods in `allowed_methods`: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE`. The server may have started on the request, and repeating a `POST` could, say, create an order twice.
@@ -162,10 +162,13 @@ Between tries it waits `Retry-After`, or else backs off exponentially: no wait b
 
 - To retry a `POST` too, when your API makes it safe, such as with an idempotency key, add it: `Retry(allowed_methods={"GET", "PUT", "POST"})`. `allowed_methods` and `status_forcelist` replace the defaults, so list every method or status you want.
 - A body that streams, from a generator or a file, is never retried: httpx2 can't send one twice. Bytes, JSON and form bodies are sent again.
-- `RetryTransport` wraps a new `httpx2.HTTPTransport()`. To configure that one, pass your own: `RetryTransport(httpx2.HTTPTransport(limits=...), retry=...)`. Leave its own `retries=` at 0, or connection failures are retried twice over.
-- A client given `transport=` doesn't build a transport of its own, so it ignores its `verify`, `cert`, `http1`, `http2` and `limits` options, sends a `proxy=` through a transport that isn't retried, and doesn't use a proxy from the environment, such as `HTTPS_PROXY`, at all. Give those to the wrapped transport instead: `RetryTransport(httpx2.HTTPTransport(verify=..., proxy=...))`. See httpx2's [Transports](https://pydantic.dev/docs/httpx2/advanced/transports/).
 - Only the standard `Retry-After` header sets the wait. For an API that sends its own, such as `X-RateLimit-Reset`, subclass `Retry` and override `get_wait(response)`.
-- For an `AsyncClientX`, use `AsyncRetryTransport`, which takes the same arguments and waits with `anyio.sleep`.
+- `timeout` applies to each try, and there's no limit on all of them together: with `Retry-After: 60`, `total=3` can wait three minutes. Lower `retry_after_max` or `total` for a call that must return sooner.
+- A connection that drops while the body is being read, after the status and headers arrived, isn't retried: httpx2 reads the body after the transport returns.
+- Event hooks run once per call, not once per try: they see the request and the final response. httpx2's `httpcore2` logger logs every try.
+- `retry=False` when creating a client turns off the class's policy, and an `AsyncClientX` takes the same `retry=`, waiting with `anyio.sleep`.
+
+ClientX applies the policy by wrapping each transport the client has in a `RetryTransport` (an `AsyncRetryTransport` for an `AsyncClientX`), after httpx2 builds them, so `verify`, `limits`, `proxy`, `mounts` and proxies from the environment, such as `HTTPS_PROXY`, work as usual, and requests through a proxy are retried too. A transport you pass is wrapped as well; without a policy, the wrapper sends each request once and changes nothing. To arrange transports yourself, such as retries under a cache, pass `transport=RetryTransport(your_transport, retry=...)`: the client leaves a `RetryTransport` as it is, and raises `TypeError` if it has a `retry=` too, as the two would multiply their retries. Leave an `httpx2.HTTPTransport`'s own `retries=` at 0, or connection failures are retried twice over. A transport of your own that retries isn't detected, so don't give its endpoints `retry=`. See httpx2's [Transports](https://pydantic.dev/docs/httpx2/advanced/transports/).
 
 See [`Retry`](reference.md#retry) for every option.
 
@@ -186,7 +189,7 @@ class Payment(BaseModel):
     amount: int
 
 
-class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry()):
+class PaymentsAPI(ClientX, base_url="https://api.example.com"):
     @method.get("/payments", retry=Retry(total=5, status_forcelist={502, 503, 504}))
     def list_payments(self) -> list[Payment]: ...
 
@@ -197,9 +200,7 @@ class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry()):
 api = PaymentsAPI()
 ```
 
-`create_payment` still isn't sent twice if the client's policy allows `POST`, nor after a connection that failed, which the default policy retries for any method.
-
-`retry=` only says how the client's `RetryTransport` retries that endpoint's requests: without a `RetryTransport`, nothing is retried, whatever an endpoint sets. An endpoint without `retry=` uses the client's policy.
+`create_payment` isn't sent twice, even after a connection that failed, which a policy retries for any method. An endpoint without `retry=` uses the client's policy, and an endpoint's own `retry=` works without one on the client: `list_payments` is retried even though `PaymentsAPI` has none.
 
 ## Closing a client
 

@@ -167,8 +167,8 @@ class Method:
             raise_for_status: Whether a 4xx or 5xx response raises
                 ``httpx2.HTTPStatusError``; ``None`` uses the client's setting.
             retry: The endpoint's own retry policy, in place of the client's
-                ``RetryTransport`` policy, or ``False`` for no retries. It
-                does nothing without a ``RetryTransport``.
+                ``retry=``, or ``False`` for no retries. It works without a
+                policy on the client.
             dump_options: How the endpoint's parameter values are dumped; see
                 ``DumpOptions``.
             error_model: The type a 4xx or 5xx response's JSON body is

@@ -51,7 +51,7 @@ Each decorator takes the path, then these keyword options:
 | `timeout` | the client's | Seconds, or an `httpx2.Timeout`, for this endpoint's requests. `None` turns the timeout off. |
 | `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`, an `httpx2.HTTPStatusError`. Clients raise by default. See [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses). |
 | `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`. `False` uses none, leaving `body` as `None`. See [Error bodies](responses.md#error-bodies). |
-| `retry` | the client's | A `Retry` policy for this endpoint, in place of the client's `RetryTransport` policy, or `False` for no retries. Without a `RetryTransport` it does nothing. See [Retries by endpoint](configuration.md#retries-by-endpoint). |
+| `retry` | the client's | A `Retry` policy for this endpoint, in place of the client's `retry=`, or `False` for no retries. It works without a policy on the client. See [Retries by endpoint](configuration.md#retries-by-endpoint). |
 
 <!-- docs_src/endpoints/options.py -->
 ```python
