@@ -163,7 +163,8 @@ Between tries it waits `Retry-After`, or else backs off exponentially: no wait b
 
 - To retry a `POST` too, when your API makes it safe, such as with an idempotency key, add it: `Retry(allowed_methods={"GET", "PUT", "POST"})`. `allowed_methods` and `status_forcelist` replace the defaults, so list every method or status you want.
 - A body that streams, from a generator or a file, is never retried: httpx2 can't send one twice. Bytes, JSON and form bodies are sent again.
-- `RetryTransport` wraps a new `httpx2.HTTPTransport()`. To configure that one, such as its connection limits, pass your own: `RetryTransport(httpx2.HTTPTransport(limits=...), retry=...)`. Leave its own `retries=` at 0, or connection failures are retried twice over. See httpx2's [Transports](https://pydantic.dev/docs/httpx2/advanced/transports/).
+- `RetryTransport` wraps a new `httpx2.HTTPTransport()`. To configure that one, pass your own: `RetryTransport(httpx2.HTTPTransport(limits=...), retry=...)`. Leave its own `retries=` at 0, or connection failures are retried twice over.
+- A client given `transport=` doesn't build a transport of its own, so it ignores its `verify`, `cert`, `http1`, `http2` and `limits` options, sends a `proxy=` through a transport that isn't retried, and doesn't use a proxy from the environment, such as `HTTPS_PROXY`, at all. Give those to the wrapped transport instead: `RetryTransport(httpx2.HTTPTransport(verify=..., proxy=...))`. See httpx2's [Transports](https://pydantic.dev/docs/httpx2/advanced/transports/).
 - Only the standard `Retry-After` header sets the wait. For an API that sends its own, such as `X-RateLimit-Reset`, subclass `Retry` and override `get_wait(response)`.
 - For an `AsyncClientX`, use `AsyncRetryTransport`, which takes the same arguments and waits with `anyio.sleep`.
 
