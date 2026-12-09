@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import copy
+from functools import partial
 from typing import Any, ClassVar, Literal, Self, Unpack, cast
 
 from httpx2 import URL, AsyncClient, Client, Headers
@@ -128,9 +129,10 @@ class ClientX(_BaseClientX, Client):
                 a host.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
-        if (policy := _retry_policy(type(self), retry, client_transport(self))) is not None:
+        policy = _retry_policy(type(self), retry, client_transport(self))
+        if policy is not None:
             # httpx2 has built its transports: wrap each, its proxies' too.
-            wrap_transports(self, lambda transport: RetryTransport(transport, retry=policy))
+            wrap_transports(self, partial(RetryTransport, retry=policy))
         _configure(
             self,
             user_agent=user_agent,
@@ -214,8 +216,9 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         functions.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
-        if (policy := _retry_policy(type(self), retry, client_transport(self))) is not None:
-            wrap_transports(self, lambda transport: AsyncRetryTransport(transport, retry=policy))
+        policy = _retry_policy(type(self), retry, client_transport(self))
+        if policy is not None:
+            wrap_transports(self, partial(AsyncRetryTransport, retry=policy))
         _configure(
             self,
             user_agent=user_agent,

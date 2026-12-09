@@ -2,7 +2,7 @@ import ssl
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, TypedDict, overload
 
 from httpx2 import AsyncBaseTransport, AsyncClient, BaseTransport, Client, Limits, Request, Response
 
@@ -398,13 +398,17 @@ def client_transport(client: Client | AsyncClient) -> object:
     return client._transport  # pyright: ignore[reportPrivateUsage]
 
 
-def wrap_transports(client: Client | AsyncClient, wrap: Callable[[Any], Any]) -> None:
-    """Replace ``client``'s transport and each mounted one with ``wrap(it)``.
+@overload
+def wrap_transports(client: Client, wrapper: Callable[[BaseTransport], BaseTransport]) -> None: ...
+@overload
+def wrap_transports(client: AsyncClient, wrapper: Callable[[AsyncBaseTransport], AsyncBaseTransport]) -> None: ...
+def wrap_transports(client: Client | AsyncClient, wrapper: Callable[[Any], Any]) -> None:
+    """Replace ``client``'s transport and each mounted one with ``wrapper(it)``.
 
     A mount of ``None``, which sends through the client's transport, stays.
     """
-    client._transport = wrap(client._transport)  # pyright: ignore[reportPrivateUsage]
+    client._transport = wrapper(client._transport)  # pyright: ignore[reportPrivateUsage]
     client._mounts = {  # pyright: ignore[reportPrivateUsage]
-        pattern: None if transport is None else wrap(transport)
+        pattern: None if transport is None else wrapper(transport)
         for pattern, transport in client._mounts.items()  # pyright: ignore[reportPrivateUsage]
     }
