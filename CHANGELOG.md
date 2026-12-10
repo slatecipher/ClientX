@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `Tool.kind` is `"endpoint"`, or `"method"` for a `@tool` method, so an app can serve only its `@tool` methods with `[t for t in list_tools(api) if t.kind == "method"]`. See [Choosing tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#choosing-tools).
+
 ## [0.14.0] - 2026-12-10
 
 ### Added
