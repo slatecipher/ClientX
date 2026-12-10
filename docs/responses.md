@@ -13,6 +13,7 @@ An endpoint's return annotation decides what it returns:
 | `-> bytes` | the body as bytes |
 | `-> Iterator[str]` | the body, streamed line by line (see [Streaming](#streaming)) |
 | `-> Iterator[bytes]` | the body, streamed in chunks |
+| `-> Iterator[Item]` with `paginate=` | the items on every page, fetched as you iterate (see [Pages](#pages)) |
 | any other type | the JSON body, validated against the annotation (see [Typed results](#typed-results)) |
 
 `clientx.Response` is `httpx2.Response`: `clientx` re-exports it from httpx2, along with `Auth`, `Request` and `Timeout`, so a client module doesn't need to import httpx2 for them.
@@ -94,6 +95,65 @@ with ExportsAPI("https://api.example.com") as api:
 ```
 
 For an `async def` endpoint, use `response.aiter_lines(max_line_length=None)`.
+
+## Pages
+
+For an endpoint that returns its results a page at a time, pass a strategy from `clientx.paging` as `paginate=` and annotate the items it yields, `-> Iterator[Item]`. A call returns one iterator over the items on every page:
+
+<!-- docs_src/responses/paging.py -->
+```python
+from collections.abc import Iterator
+from typing import Annotated
+
+from clientx import ClientX, Query, method
+from clientx.paging import Cursor
+from pydantic import BaseModel
+
+
+class Order(BaseModel):
+    id: str
+    total: float
+
+
+class ShopAPI(ClientX):
+    @method.get("/orders", paginate=Cursor(param="after", next="meta.next_cursor"))
+    def orders(
+        self, limit: Annotated[int, Query()] = 100, after: Annotated[str | None, Query()] = None
+    ) -> Iterator[Order]:
+        """List orders, oldest first."""
+        ...
+
+
+with ShopAPI("https://api.example.com") as api:
+    for order in api.orders():
+        print(order.id, order.total)
+```
+
+- Calling the endpoint validates its arguments and builds the first request, so a bad argument raises `ArgumentError` right away, but it sends nothing. Each page is fetched when its first item is asked for, so stopping early, or `itertools.islice(api.orders(), 10)`, fetches only the pages needed.
+- Each page is decoded as JSON, and the list at the strategy's `items` path is validated as `list[Order]`. Paths are keys separated by dots, such as `"meta.next_cursor"`.
+- Each next request is the first one with only its URL changed, so every page keeps the endpoint's headers and timeout, and goes through the client's `auth=`, retries, event hooks and `error_model=`.
+- Declaring the strategy's parameter, here `after`, lets a caller start from a saved position: `api.orders(after="ord_123")`. The strategy sets it on every later page.
+
+Pick the strategy by how the API points to the next page:
+
+| Strategy | The next page is | It ends after |
+|---|---|---|
+| `Cursor(param="cursor", next="next_cursor", items="data")` | the cursor at `next` in the body, sent back as the `param` query parameter | a page whose cursor is missing, `null` or empty |
+| `NextUrl(next="next", items="results")` | the URL at `next` in the body, as in Django REST framework | a page whose URL is missing, `null` or empty |
+| `LinkHeader(items=None)` | the `rel="next"` URL in the `Link` header, as in GitHub's API | a page without a next link |
+| `PageNumber(param="page", start=1, items="data")` | `?page=` one more than this page's | an empty page |
+| `Offset(param="offset", items="data")` | `?offset=` this page's plus the number of items on it | an empty page |
+
+Use `items=None` when the body is the list itself. `PageNumber` and `Offset` stop on an empty page, not a short one, since some APIs return fewer items than asked for before the end.
+
+Errors:
+
+- A 4xx or 5xx page raises `StatusError`, with the [error body](#error-bodies) decoded, even when the client has `raise_for_status=False`: an error page has no items to yield.
+- A page that asks for a page already fetched raises `PagingError`, so a server that repeats its cursor can't loop forever.
+- A next page on another scheme, host or port than the first raises `PagingError` too, so the client's credentials never go to another server.
+- `paginate=` works on `GET` endpoints, and not with `stream=True`, `decoder=` or `raise_for_status=False`; the class raises `DefinitionError` otherwise. A paginated endpoint isn't listed as a [tool](tools.md), since one call could fetch every page.
+
+For an `async def` endpoint, see [Async clients](async.md#pages).
 
 ## The open response
 

@@ -1,6 +1,7 @@
 """The strategies a verb's ``paginate=`` takes to follow an endpoint's pages.
 
-Use them as ``@method.get("/items", paginate=paging.Cursor())`` on an endpoint
+Import them from here, as in ``from clientx.paging import Cursor``, and use
+them as ``@method.get("/items", paginate=Cursor())`` on an endpoint
 annotated ``-> Iterator[Item]``, or ``-> AsyncIterator[Item]`` for an
 ``async def`` one: a call yields the items on every page.
 

@@ -151,10 +151,10 @@ class Method:
             stream: Return the open, unread response, which the caller reads and
                 closes. Only with ``-> Response`` and no ``decoder=``.
             paginate: How to find each next page, a strategy from
-                ``clientx.paging`` such as ``paging.Cursor()``, for a ``GET``
-                endpoint annotated ``-> Iterator[Item]`` (``AsyncIterator`` for
-                ``async def``): a call returns a lazy iterator of the items on
-                every page.
+                ``clientx.paging``, as in ``paginate=Cursor()`` after ``from
+                clientx.paging import Cursor``, for a ``GET`` endpoint annotated
+                ``-> Iterator[Item]`` (``AsyncIterator`` for ``async def``): a
+                call returns a lazy iterator of the items on every page.
             deprecated: The message of a ``DeprecationWarning`` each call emits.
             tags: Labels that group endpoints, each kept once. A resource's tags
                 go in front. ClientX doesn't use them itself yet.

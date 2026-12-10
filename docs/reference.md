@@ -5,7 +5,7 @@ Everything public in ClientX is on this page:
 - Import it from `clientx`.
 - Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
 - Import the AI tools from `clientx.tools`.
-- Import the `paginate=` strategies from `clientx.paging`: `from clientx import paging`, then `paginate=paging.Cursor()`.
+- Import the `paginate=` strategies from `clientx.paging`: `from clientx.paging import Cursor`, then `paginate=Cursor()`.
 
 The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
 
@@ -135,7 +135,7 @@ method.get(
     *,
     decoder: Callable[[Response], T] | None = None,
     stream: bool = False,
-    paginate: paging.Cursor | paging.NextUrl | paging.LinkHeader | paging.PageNumber | paging.Offset | None = None,
+    paginate: Cursor | NextUrl | LinkHeader | PageNumber | Offset | None = None,
     deprecated: str | None = None,
     tags: Sequence[str] | None = None,
     headers: Mapping[str, str] | None = None,
@@ -301,13 +301,13 @@ A failed request raises httpx2's `httpx2.RequestError`, such as a connection err
 ## `clientx.paging`
 
 ```py
-from clientx import paging
+from clientx.paging import Cursor, LinkHeader, NextUrl, Offset, PageNumber
 
-paging.Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "data")
-paging.NextUrl(next: str = "next", items: str | None = "results")
-paging.LinkHeader(items: str | None = None)
-paging.PageNumber(param: str = "page", start: int = 1, items: str | None = "data")
-paging.Offset(param: str = "offset", items: str | None = "data")
+Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "data")
+NextUrl(next: str = "next", items: str | None = "results")
+LinkHeader(items: str | None = None)
+PageNumber(param: str = "page", start: int = 1, items: str | None = "data")
+Offset(param: str = "offset", items: str | None = "data")
 ```
 
 The strategies a verb's `paginate=` takes. Pick one by how the API points to the next page:

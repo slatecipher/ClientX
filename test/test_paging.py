@@ -7,7 +7,8 @@ import httpx2
 import pytest
 from pydantic import BaseModel
 
-from clientx import AsyncClientX, ClientX, DefinitionError, PagingError, Query, StatusError, method, paging
+from clientx import AsyncClientX, ClientX, DefinitionError, PagingError, Query, StatusError, method
+from clientx.paging import Cursor, LinkHeader, NextUrl, Offset, PageNumber
 from clientx.tools import list_tools
 
 type MockTransport = Callable[..., httpx2.MockTransport]
@@ -30,7 +31,7 @@ class Problem(BaseModel):
 
 class ItemsAPI(ClientX, base_url=BASE_URL):
     @method.get(
-        "/items", paginate=paging.Cursor(param="after", next="meta.next"), headers={"X-Team": "a"}, error_model=Problem
+        "/items", paginate=Cursor(param="after", next="meta.next"), headers={"X-Team": "a"}, error_model=Problem
     )
     def items(self, limit: Annotated[int, Query()] = 2, after: Annotated[str | None, Query()] = None) -> Iterator[Item]:
         """Items, two at a time."""
@@ -54,7 +55,7 @@ def test_a_cursor_endpoint_yields_the_items_on_every_page_lazily(mock_transport:
 
 
 class AsyncItemsAPI(AsyncClientX, base_url=BASE_URL):
-    @method.get("/items", paginate=paging.Cursor(param="after", next="meta.next"), error_model=Problem)
+    @method.get("/items", paginate=Cursor(param="after", next="meta.next"), error_model=Problem)
     async def items(self, limit: Annotated[int, Query()] = 2) -> AsyncIterator[Item]: ...
 
 
@@ -111,7 +112,7 @@ NEXT = "https://api.example.com/items?page=2"
     ("strategy", "pages"),
     [
         pytest.param(
-            paging.NextUrl(),
+            NextUrl(),
             {
                 "/items": {"json": {"results": [1, 2], "next": NEXT}},
                 "/items?page=2": {"json": {"results": [3], "next": "/items?page=3"}},
@@ -120,7 +121,7 @@ NEXT = "https://api.example.com/items?page=2"
             id="next url, absolute then relative",
         ),
         pytest.param(
-            paging.LinkHeader(),
+            LinkHeader(),
             {
                 "/items": {"json": [1, 2], "headers": {"Link": f'<{NEXT}>; rel="next"'}},
                 "/items?page=2": {"json": [3]},
@@ -128,7 +129,7 @@ NEXT = "https://api.example.com/items?page=2"
             id="link header",
         ),
         pytest.param(
-            paging.PageNumber(),
+            PageNumber(),
             {
                 "/items": {"json": {"data": [1, 2]}},
                 "/items?page=2": {"json": {"data": [3]}},
@@ -137,7 +138,7 @@ NEXT = "https://api.example.com/items?page=2"
             id="page number",
         ),
         pytest.param(
-            paging.Offset(),
+            Offset(),
             {
                 "/items": {"json": {"data": [1, 2]}},
                 "/items?offset=2": {"json": {"data": [3]}},
@@ -165,7 +166,7 @@ def test_each_strategy_follows_the_pages_until_the_last(
 
 def test_a_next_page_on_another_server_raises(mock_transport: MockTransport) -> None:
     class API(ClientX, base_url=BASE_URL):
-        @method.get("/items", paginate=paging.NextUrl())
+        @method.get("/items", paginate=NextUrl())
         def items(self) -> Iterator[int]: ...
 
     elsewhere = {"results": [1], "next": "https://evil.example/items"}
@@ -179,37 +180,37 @@ def test_a_paginated_endpoint_is_left_out_of_the_tools() -> None:
 
 def define_post() -> None:
     class API(ClientX):
-        @method.post("/items", paginate=paging.Cursor())
+        @method.post("/items", paginate=Cursor())
         def items(self) -> Iterator[Item]: ...
 
 
 def define_async_with_an_iterator() -> None:
     class API(AsyncClientX):
-        @method.get("/items", paginate=paging.Cursor())
+        @method.get("/items", paginate=Cursor())
         async def items(self) -> Iterator[Item]: ...
 
 
 def define_a_list() -> None:
     class API(ClientX):
-        @method.get("/items", paginate=paging.Cursor())
+        @method.get("/items", paginate=Cursor())
         def items(self) -> list[Item]: ...
 
 
 def define_a_bare_iterator() -> None:
     class API(ClientX):
-        @method.get("/items", paginate=paging.Cursor())
+        @method.get("/items", paginate=Cursor())
         def items(self) -> typing.Iterator: ...  # pyright: ignore[reportMissingTypeArgument]
 
 
 def define_with_stream() -> None:
     class API(ClientX):
-        @method.get("/items", paginate=paging.Cursor(), stream=True)
+        @method.get("/items", paginate=Cursor(), stream=True)
         def items(self) -> Iterator[Item]: ...
 
 
 def define_without_raise_for_status() -> None:
     class API(ClientX):
-        @method.get("/items", paginate=paging.Cursor(), raise_for_status=False)
+        @method.get("/items", paginate=Cursor(), raise_for_status=False)
         def items(self) -> Iterator[Item]: ...
 
 
