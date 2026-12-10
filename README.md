@@ -94,38 +94,58 @@ with ExampleAPI("https://api.example.com") as api:
 
 ClientX is inspired by FastAPI, which reads type hints to define server endpoints. ClientX applies the same idea to the client side:
 
-- **The method signature is the contract.** Path placeholders, query parameters, headers and bodies come from the method's parameters and annotations, so there's no request-building code to keep in sync.
-- **The return annotation decodes the response.** `-> User` returns the JSON body validated as a `User`, `-> Iterator[str]` streams it line by line, and `-> Response` returns the response itself.
+- **The method signature is the contract.** Path placeholders, query parameters, headers and bodies come from the method's parameters and annotations, and the return annotation decides how the response is decoded, so there's no request-building or parsing code to keep in sync.
 - **Type checkers see real types.** Decorated methods keep their signatures, so editors and type checkers see the actual parameters and return types.
-- **Sync or async.** Write endpoints as `def` methods on a `ClientX`, or as `async def` methods on an `AsyncClientX`, with the same decorators.
-- **Mistakes surface early.** A missing return annotation, a parameter that doesn't say where it goes, a placeholder that names no parameter, or a type ClientX can't decode raises an error when the class is defined, not on the first request.
-- **Pydantic v2 throughout.** Send models as JSON bodies, or spread them into query parameters, headers or form fields, and decode responses into models.
-- **Built on httpx2.** A client is an `httpx2.Client`, or an `httpx2.AsyncClient`, so every option is available, including auth, timeouts, proxies and custom transports. `retry=Retry(...)` retries busy servers and dropped connections, honoring `Retry-After`.
-- **Ready for AI agents.** `clientx.tools` turns each endpoint into a tool a model can call: its description from the docstring, a JSON Schema of its arguments, and errors that tell the model what went wrong, never your credentials.
+- **Mistakes surface early.** A missing return annotation, a parameter that doesn't say where it goes, or a type ClientX can't decode raises `DefinitionError` when the class is defined, and an argument that doesn't fit its annotation raises `ArgumentError` before anything is sent.
+- **Pydantic v2 and httpx2 underneath.** Models go out as bodies and come back as results, and a client is an `httpx2.Client` or `httpx2.AsyncClient`, so auth, timeouts, proxies and transports work as httpx2 documents them.
+- **Ready for AI agents.** The same endpoints become tools a model can call, described by your docstrings and type hints, with errors it can act on and never your credentials.
 
 ## Features
 
-- Declarative endpoint definitions with HTTP verb decorators.
-- Responses decoded from the return annotation, with streaming, and your own decoder when you need one.
-- Path parameters filled from method arguments and percent-encoded (e.g. `"/users/{user_id}"`).
-- Request parts declared with helpers named like FastAPI's (`Query`, `Header`, `Json`, `Body`, `Form`, `File`): every parameter but a path placeholder's says where it goes.
-- Resources that group endpoints under a path prefix.
-- Built-in deprecation warnings per endpoint.
-- Full access to `httpx2.Client` configuration through `ClientX(...)` arguments.
-- Async clients (`AsyncClientX`, `AsyncResource`) with the same decorators, for `async def` endpoints.
-- AI tools from the same endpoints (`clientx.tools`): descriptions from docstrings, JSON Schemas, and errors a model can act on. Serve them over MCP with FastMCP (`clientx.fastmcp`).
+**Requests**
+
+- HTTP verb decorators, with path values filled from arguments and percent-encoded (`"/users/{user_id}"`).
+- Helpers named like FastAPI's (`Query`, `Header`, `Json`, `Body`, `Form`, `File`) that say where each parameter goes, including [multipart forms and file uploads](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#forms-and-files).
+- [Spreading](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#spreading-a-model-dataclass-or-mapping) a model, dataclass or mapping into query parameters, headers or form fields, and [dump options](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#dump-options) such as `exclude_unset` for a `PATCH`.
+- [Argument validation](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#validating-arguments) on every call, before anything is sent.
+
+**Responses**
+
+- [Typed results](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#typed-results) from the return annotation: a model, a list of them, `str`, `bytes` or the `Response` itself.
+- [Streaming](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#streaming) lines or chunks with `-> Iterator[str]`, and [your own decoder](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#your-own-decoder) for anything else.
+- [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages): `paginate=` with a strategy from `clientx.paging`, such as `Cursor`, `NextUrl` or `LinkHeader`, yields the items on every page, fetched as you iterate.
+- [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies): `error_model=` decodes a 4xx or 5xx body into the `StatusError` it raises.
+
+**Clients and resources**
+
+- [Resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md) that group endpoints under a path prefix, nest, [use each other](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources), and carry [tags](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#tags) and [fixed headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#headers).
+- [Class defaults](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#class-defaults) for the base URL, `User-Agent`, headers and error model, and [typed constructors of your own](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#constructors-of-your-own).
+- [Retries](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries) for busy servers and dropped connections, honoring `Retry-After`, set per client or [per endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries-by-endpoint).
+- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md) (`AsyncClientX`, `AsyncResource`) with the same decorators, for `async def` endpoints.
+- [Deprecation warnings](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#deprecating-endpoints) per endpoint.
+
+**Operations and testing**
+
+- [Metrics and tracing by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint): every request carries its endpoint's label, such as `GET /users/{user_id}`, to log and count requests by endpoint rather than by URL.
+- [Testing without the network](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md), with a mock transport that can [answer by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md#answering-by-endpoint).
+
+**AI tools**
+
+- [Tools from the same endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) (`clientx.tools`): descriptions from docstrings, compact JSON Schemas, [hints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#hints) such as read-only or destructive, and errors a model can act on.
+- [Tools that aren't endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-arent-endpoints) with `@tool`, and [choosing tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#choosing-tools) by tag.
+- [Serving them over MCP](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-tools-with-fastmcp) with FastMCP (`clientx.fastmcp`), including [for many users](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-many-users).
 
 ## Guide
 
 - [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): the verb decorators and their options, the rules for an endpoint method, deprecating endpoints, and endpoint names.
 - [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): how parameters become the path, query string, headers and body.
 - [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): how the return annotation decides what an endpoint returns, streaming, pages, your own decoder, and errors for 4xx and 5xx responses.
-- [Resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md): grouping endpoints under a path prefix, nesting them, and plain methods for logic such as normalizing arguments.
-- [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating and closing a client, the base URL and `User-Agent` class defaults, authentication, logging and event hooks.
-- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource` for `async def` endpoints, concurrent requests, and async streaming.
-- [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): testing a client without the network.
+- [Resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md): grouping endpoints under a path prefix, tags and headers, nesting, using the client's other resources, and plain methods for logic such as normalizing arguments.
+- [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating and closing a client, class defaults, constructors of your own, authentication, retries, logging and event hooks, and metrics by endpoint.
+- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource` for `async def` endpoints, concurrent requests, async streaming and pages.
+- [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): testing a client without the network, and answering by endpoint.
 - [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): where to put the client, resources, models and an MCP server, for small, medium and large APIs.
-- [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): a client's endpoints as tools a model can call.
+- [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): a client's endpoints, and methods of your own, as tools a model can call, with hints, and served over MCP.
 - [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): the errors ClientX raises, and when.
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, with its signature and arguments.
 
