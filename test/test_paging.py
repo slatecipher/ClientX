@@ -1,0 +1,136 @@
+import typing
+from collections.abc import AsyncIterator, Callable, Iterator
+from itertools import islice
+from typing import Annotated, Any
+
+import httpx2
+import pytest
+from pydantic import BaseModel
+
+from clientx import AsyncClientX, ClientX, DefinitionError, PagingError, Query, StatusError, method, paging
+from clientx.tools import list_tools
+
+type MockTransport = Callable[..., httpx2.MockTransport]
+
+BASE_URL = "https://api.example.com"
+PAGES: dict[str | None, dict[str, Any]] = {
+    None: {"data": [{"id": 1}, {"id": 2}], "meta": {"next": "b"}},
+    "b": {"data": [{"id": 3}], "meta": {"next": "c"}},
+    "c": {"data": [], "meta": {"next": None}},
+}
+
+
+class Item(BaseModel):
+    id: int
+
+
+class Problem(BaseModel):
+    detail: str
+
+
+class ItemsAPI(ClientX, base_url=BASE_URL):
+    @method.get(
+        "/items", paginate=paging.Cursor(param="after", next="meta.next"), headers={"X-Team": "a"}, error_model=Problem
+    )
+    def items(self, limit: Annotated[int, Query()] = 2, after: Annotated[str | None, Query()] = None) -> Iterator[Item]:
+        """Items, two at a time."""
+
+
+def answer_pages(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json=PAGES[request.url.params.get("after")])
+
+
+def test_a_cursor_endpoint_yields_the_items_on_every_page_lazily(mock_transport: MockTransport) -> None:
+    sent: list[httpx2.Request] = []
+    with ItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
+        items = api.items(limit=2)
+        assert sent == []  # nothing is sent until an item is asked for
+        assert next(items) == Item(id=1)
+        assert len(sent) == 1
+        assert [item.id for item in items] == [2, 3]
+    assert [request.url.query.decode() for request in sent] == ["limit=2", "limit=2&after=b", "limit=2&after=c"]
+    assert {request.headers["X-Team"] for request in sent} == {"a"}
+    assert {request.extensions["clientx.endpoint"] for request in sent} == {"GET /items"}
+
+
+def test_a_caller_can_start_from_a_saved_cursor(mock_transport: MockTransport) -> None:
+    sent: list[httpx2.Request] = []
+    with ItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
+        assert [item.id for item in api.items(after="b")] == [3]
+    assert [request.url.params.get("after") for request in sent] == ["b", "c"]
+
+
+def test_an_error_page_raises_status_error_with_the_error_model(mock_transport: MockTransport) -> None:
+    def fail_second_page(request: httpx2.Request) -> httpx2.Response:
+        if request.url.params.get("after") == "b":
+            return httpx2.Response(503, json={"detail": "busy"})
+        return answer_pages(request)
+
+    with ItemsAPI(transport=mock_transport(handler=fail_second_page), raise_for_status=False) as api:
+        items = api.items()
+        assert [item.id for item in islice(items, 2)] == [1, 2]
+        with pytest.raises(StatusError) as raised:
+            next(items)
+    assert raised.value.body == Problem(detail="busy")
+
+
+def test_a_page_asking_for_one_already_fetched_raises(mock_transport: MockTransport) -> None:
+    looping = {"data": [{"id": 1}], "meta": {"next": "b"}}
+    with ItemsAPI(transport=mock_transport(json=looping)) as api, pytest.raises(PagingError, match="already fetched"):
+        list(api.items())
+
+
+def test_a_paginated_endpoint_is_left_out_of_the_tools() -> None:
+    assert list_tools(ItemsAPI()) == []
+
+
+def define_post() -> None:
+    class API(ClientX):
+        @method.post("/items", paginate=paging.Cursor())
+        def items(self) -> Iterator[Item]: ...
+
+
+def define_async() -> None:
+    class API(AsyncClientX):
+        @method.get("/items", paginate=paging.Cursor())
+        async def items(self) -> AsyncIterator[Item]: ...
+
+
+def define_a_list() -> None:
+    class API(ClientX):
+        @method.get("/items", paginate=paging.Cursor())
+        def items(self) -> list[Item]: ...
+
+
+def define_a_bare_iterator() -> None:
+    class API(ClientX):
+        @method.get("/items", paginate=paging.Cursor())
+        def items(self) -> typing.Iterator: ...  # pyright: ignore[reportMissingTypeArgument]
+
+
+def define_with_stream() -> None:
+    class API(ClientX):
+        @method.get("/items", paginate=paging.Cursor(), stream=True)
+        def items(self) -> Iterator[Item]: ...
+
+
+def define_without_raise_for_status() -> None:
+    class API(ClientX):
+        @method.get("/items", paginate=paging.Cursor(), raise_for_status=False)
+        def items(self) -> Iterator[Item]: ...
+
+
+@pytest.mark.parametrize(
+    ("define", "message"),
+    [
+        (define_post, "a GET endpoint, not POST"),
+        (define_async, "`async def` endpoint yet"),
+        (define_a_list, r"annotate it -> Iterator\[Item\]"),
+        (define_a_bare_iterator, r"annotate it -> Iterator\[Item\]"),
+        (define_with_stream, "can't also take stream=True"),
+        (define_without_raise_for_status, "can't also take raise_for_status=False"),
+    ],
+)
+def test_paginate_raises_when_it_can_t_work(define: Callable[[], None], message: str) -> None:
+    with pytest.raises(DefinitionError, match=message):
+        define()

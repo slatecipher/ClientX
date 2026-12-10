@@ -5,6 +5,7 @@ Everything public in ClientX is on this page:
 - Import it from `clientx`.
 - Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
 - Import the AI tools from `clientx.tools`.
+- Import the `paginate=` strategies from `clientx.paging`: `from clientx import paging`, then `paginate=paging.Cursor()`.
 
 The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
 
@@ -20,9 +21,10 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
 | [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
-| [`ClientXError`, `DefinitionError`, `ArgumentError`, `StatusError`](#errors) | The errors ClientX raises. |
+| [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
+| [`Cursor`](#clientxpaging) | From `clientx.paging`: a `paginate=` strategy that follows a cursor from each page, sent back as a query parameter. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
 | [`__version__`](#__version__) | The installed version. |
 
@@ -133,6 +135,7 @@ method.get(
     *,
     decoder: Callable[[Response], T] | None = None,
     stream: bool = False,
+    paginate: paging.Cursor | None = None,
     deprecated: str | None = None,
     tags: Sequence[str] | None = None,
     headers: Mapping[str, str] | None = None,
@@ -153,6 +156,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `path` | `""` | The path template, such as `"/users/{user_id}"`, relative to the base URL, after a resource's prefix. Each `{name}` is filled from the parameter with that name. |
 | `decoder` | none | A function that turns the `httpx2.Response` into the endpoint's return value, in place of the decoding its annotation implies. A generator decoder streams. |
 | `stream` | `False` | Return the open, unread response, for the caller to read and close. Only with `-> Response` and no `decoder`. |
+| `paginate` | none | A strategy from [`clientx.paging`](#clientxpaging): the endpoint, a `GET` annotated `-> Iterator[Item]`, yields the items on every page. Not with `stream`, `decoder` or `raise_for_status=False`. |
 | `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
 | `tags` | none | Labels that group endpoints, each kept once. AI tools carry them, as `Tool.tags`. |
 | `headers` | none | Headers sent with each request, merged over the resource's and the client's, under a `Header()` argument passed on the call. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
@@ -282,6 +286,7 @@ To compute the wait from another header, subclass `Retry` and override `get_wait
 | `ClientXError` | `Exception` | The base of the errors below but `StatusError`, so `except ClientXError` catches anything ClientX rejects. |
 | `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint written in a way ClientX can't use. Almost always raised when the class is defined, so the mistake fails when its module is imported. |
 | `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit its annotation, or whose value can't be sent, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
+| `PagingError` | `ClientXError`, `RuntimeError` | A paginated endpoint's page that asks for a page already fetched, so the pages would never end. See [`clientx.paging`](#clientxpaging). |
 | `ToolError` | `ClientXError` | A tool call that failed, from [`clientx.tools`](#clientxtools). Its message is written for a model, and its `tool` attribute names the tool. |
 | `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response, unless `raise_for_status` is off. Its `body` attribute holds the body decoded into the endpoint's `error_model`, or `None`. See [Error bodies](responses.md#error-bodies). |
 
@@ -292,6 +297,16 @@ StatusError(message: str, *, request: httpx2.Request, response: httpx2.Response,
 ```
 
 A failed request raises httpx2's `httpx2.RequestError`, such as a connection error or a timeout. See [Errors](errors.md).
+
+## `clientx.paging`
+
+```py
+from clientx import paging
+
+paging.Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "data")
+```
+
+`Cursor` is the strategy for a page that holds its items and the next page's cursor, as in `{"data": [...], "next_cursor": "abc"}`. A call returns a lazy iterator: it sends the first request when the first item is asked for, validates each page's list at `items` as `list[Item]`, and asks for the next page with the cursor at `next` as the `param` query parameter, until the cursor is missing, `null` or empty. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. A 4xx or 5xx page raises `StatusError`, and a page asking for one already fetched raises [`PagingError`](#errors). The endpoint may declare `param`, so a caller can start from a saved cursor.
 
 ## `clientx.tools`
 

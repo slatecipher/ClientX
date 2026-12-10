@@ -4,12 +4,13 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Concatenate, Literal, Protocol, cast, overload
 
-from httpx2 import USE_CLIENT_DEFAULT, Response, Timeout
+from httpx2 import USE_CLIENT_DEFAULT, Request, Response, Timeout
 from pydantic import TypeAdapter
 
 from clientx._client import AsyncClientX, AsyncResource, ClientX, EndpointOwner, Resource, client_of
 from clientx._decoding import adecode, araise_status_error, decode, raise_status_error
 from clientx._endpoint import Endpoint, checked_tags
+from clientx._paging import Pagination, iter_items
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
 from clientx._transport import Retry
@@ -86,6 +87,7 @@ class Method:
         *,
         decoder: None = None,
         stream: bool = False,
+        paginate: Pagination | None = None,
         deprecated: str | None = None,
         tags: Sequence[str] | None = None,
         headers: Mapping[str, str] | None = None,
@@ -121,6 +123,7 @@ class Method:
         *,
         decoder: Decoder | None = None,
         stream: bool = False,
+        paginate: Pagination | None = None,
         deprecated: str | None = None,
         tags: Sequence[str] | None = None,
         headers: Mapping[str, str] | None = None,
@@ -147,6 +150,10 @@ class Method:
                 (an async generator for ``-> AsyncIterator[...]``).
             stream: Return the open, unread response, which the caller reads and
                 closes. Only with ``-> Response`` and no ``decoder=``.
+            paginate: How to find each next page, a strategy from
+                ``clientx.paging`` such as ``paging.Cursor()``, for a ``GET``
+                endpoint annotated ``-> Iterator[Item]``: a call returns a lazy
+                iterator of the items on every page.
             deprecated: The message of a ``DeprecationWarning`` each call emits.
             tags: Labels that group endpoints, each kept once. A resource's tags
                 go in front. ClientX doesn't use them itself yet.
@@ -191,6 +198,7 @@ class Method:
                 retry=Retry(total=0) if retry is False else retry,
                 decoder=decoder,
                 stream_response=stream,
+                paginate=paginate,
                 deprecated=deprecated,
                 tool_options=tool_options,
                 include_in_tools=include_in_tools,
@@ -208,12 +216,7 @@ class Method:
                 bound = endpoint.bind(_self, *args, **kwargs)
                 url, request_arguments = endpoint.request_arguments(bound)
                 request = client.build_request(endpoint.method, url, **request_arguments)
-                response = client.send(request, stream=endpoint.stream)
-                if response.is_error and _raises_for_status(endpoint, client):
-                    raise_status_error(response, _error_adapter(endpoint, client))
-                if endpoint.stream_response:
-                    return cast(R, response)  # Open and unread: the caller reads and closes it.
-                return cast(R, decode(endpoint.decoder, response, stream=endpoint.stream))
+                return cast(R, _send(endpoint, client, request))
 
             @wraps(func)
             async def async_wrapper(_self: T, /, *args: P.args, **kwargs: P.kwargs) -> object:
@@ -223,12 +226,7 @@ class Method:
                 bound = endpoint.bind(_self, *args, **kwargs)
                 url, request_arguments = endpoint.request_arguments(bound)
                 request = client.build_request(endpoint.method, url, **request_arguments)
-                response = await client.send(request, stream=endpoint.stream)
-                if response.is_error and _raises_for_status(endpoint, client):
-                    await araise_status_error(response, _error_adapter(endpoint, client))
-                if endpoint.stream_response:
-                    return response  # Open and unread: the caller reads and closes it.
-                return await adecode(endpoint.decoder, response, stream=endpoint.stream)
+                return await _asend(endpoint, client, request)
 
             endpoint_function = (
                 cast(Callable[Concatenate[T, P], R], async_wrapper) if endpoint.signature.is_async else wrapper
@@ -250,6 +248,34 @@ def _checked_path(method: MethodType, path: str | Callable[..., object]) -> str:
             "endpoint with no path."
         )
     return path
+
+
+def _send(endpoint: Endpoint, client: ClientX, request: Request) -> object:
+    """Send ``request`` and return what ``endpoint`` returns for its response.
+
+    That's the decoded response, the open one for ``stream=True``, or, with
+    ``paginate=``, a lazy iterator of the items on every page, which sends
+    nothing yet.
+    """
+    if endpoint.paginate is not None and endpoint.items_adapter is not None:
+        error_adapter = _error_adapter(endpoint, client)
+        return iter_items(client, request, endpoint.paginate, endpoint.items_adapter, error_adapter)
+    response = client.send(request, stream=endpoint.stream)
+    if response.is_error and _raises_for_status(endpoint, client):
+        raise_status_error(response, _error_adapter(endpoint, client))
+    if endpoint.stream_response:
+        return response  # Open and unread: the caller reads and closes it.
+    return decode(endpoint.decoder, response, stream=endpoint.stream)
+
+
+async def _asend(endpoint: Endpoint, client: AsyncClientX, request: Request) -> object:
+    """Send ``request`` and return what ``endpoint`` returns, like ``_send``."""
+    response = await client.send(request, stream=endpoint.stream)
+    if response.is_error and _raises_for_status(endpoint, client):
+        await araise_status_error(response, _error_adapter(endpoint, client))
+    if endpoint.stream_response:
+        return response  # Open and unread: the caller reads and closes it.
+    return await adecode(endpoint.decoder, response, stream=endpoint.stream)
 
 
 def _raises_for_status(endpoint: Endpoint, client: ClientX | AsyncClientX) -> bool:
