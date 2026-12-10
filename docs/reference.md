@@ -24,7 +24,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
-| [`Cursor`](#clientxpaging) | From `clientx.paging`: a `paginate=` strategy that follows a cursor from each page, sent back as a query parameter. |
+| [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
 | [`__version__`](#__version__) | The installed version. |
 
@@ -135,7 +135,7 @@ method.get(
     *,
     decoder: Callable[[Response], T] | None = None,
     stream: bool = False,
-    paginate: paging.Cursor | None = None,
+    paginate: paging.Cursor | paging.NextUrl | paging.LinkHeader | paging.PageNumber | paging.Offset | None = None,
     deprecated: str | None = None,
     tags: Sequence[str] | None = None,
     headers: Mapping[str, str] | None = None,
@@ -286,7 +286,7 @@ To compute the wait from another header, subclass `Retry` and override `get_wait
 | `ClientXError` | `Exception` | The base of the errors below but `StatusError`, so `except ClientXError` catches anything ClientX rejects. |
 | `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint written in a way ClientX can't use. Almost always raised when the class is defined, so the mistake fails when its module is imported. |
 | `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit its annotation, or whose value can't be sent, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
-| `PagingError` | `ClientXError`, `RuntimeError` | A paginated endpoint's page that asks for a page already fetched, so the pages would never end. See [`clientx.paging`](#clientxpaging). |
+| `PagingError` | `ClientXError`, `RuntimeError` | A paginated endpoint's page that asks for a page already fetched, so the pages would never end, or for one on another server. See [`clientx.paging`](#clientxpaging). |
 | `ToolError` | `ClientXError` | A tool call that failed, from [`clientx.tools`](#clientxtools). Its message is written for a model, and its `tool` attribute names the tool. |
 | `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response, unless `raise_for_status` is off. Its `body` attribute holds the body decoded into the endpoint's `error_model`, or `None`. See [Error bodies](responses.md#error-bodies). |
 
@@ -304,9 +304,25 @@ A failed request raises httpx2's `httpx2.RequestError`, such as a connection err
 from clientx import paging
 
 paging.Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "data")
+paging.NextUrl(next: str = "next", items: str | None = "results")
+paging.LinkHeader(items: str | None = None)
+paging.PageNumber(param: str = "page", start: int = 1, items: str | None = "data")
+paging.Offset(param: str = "offset", items: str | None = "data")
 ```
 
-`Cursor` is the strategy for a page that holds its items and the next page's cursor, as in `{"data": [...], "next_cursor": "abc"}`. A call returns a lazy iterator: it sends the first request when the first item is asked for, validates each page's list at `items` as `list[Item]`, and asks for the next page with the cursor at `next` as the `param` query parameter, until the cursor is missing, `null` or empty. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. A 4xx or 5xx page raises `StatusError`, and a page asking for one already fetched raises [`PagingError`](#errors). The endpoint may declare `param`, so a caller can start from a saved cursor.
+The strategies a verb's `paginate=` takes. Pick one by how the API points to the next page:
+
+| Strategy | Next page | Ends after |
+|---|---|---|
+| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty. |
+| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty. |
+| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link. |
+| `PageNumber` | The `param` query parameter one more than this page's, which is `start` when the call gives none. | An empty page. A short page doesn't end it. |
+| `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page. |
+
+A call returns a lazy iterator: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
+
+A 4xx or 5xx page raises `StatusError`. A page asking for one already fetched, or for a page on another scheme, host or port than the first, raises [`PagingError`](#errors): the client's credentials never go to another server.
 
 ## `clientx.tools`
 

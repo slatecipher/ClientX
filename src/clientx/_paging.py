@@ -17,6 +17,8 @@ hooks like any other.
   items to yield.
 - A page that asks for a URL already fetched raises ``PagingError``, rather
   than looping forever on a server that repeats its cursor.
+- A next URL on another scheme, host or port than the first request's raises
+  ``PagingError``, so the client's credentials never go to another server.
 - Paths such as ``"meta.next_cursor"`` are keys into the JSON body, separated
   by dots; a key that isn't there gives ``None``.
 """
@@ -66,8 +68,117 @@ class Cursor:
         return response.request.url.copy_set_param(self.param, cursor)
 
 
-type Pagination = Cursor
+@dataclass(frozen=True)
+class NextUrl:
+    """Follow the next page's URL, given in each page's body.
+
+    For APIs such as Django REST framework's, whose page holds its items and
+    the next page's URL, as in ``{"results": [...], "next": "https://..."}``.
+    A relative URL is resolved against the page's own. A missing, ``null`` or
+    empty URL ends the pages.
+
+    Attributes:
+        next: The path to the next page's URL in the body.
+        items: The path to the page's list of items in the body; ``None``
+            when the body is the list.
+    """
+
+    next: str = "next"
+    items: str | None = "results"
+
+    def next_url(self, response: Response, body: Any) -> URL | None:
+        """Return the next page's URL, or ``None`` after the last page."""
+        return _join(response, _dig(body, self.next))
+
+
+@dataclass(frozen=True)
+class LinkHeader:
+    """Follow the ``rel="next"`` URL in each page's ``Link`` header.
+
+    For APIs such as GitHub's and GitLab's, which link the next page in the
+    header (RFC 8288) and send the items as the body. A page without a next
+    link ends the pages.
+
+    Attributes:
+        items: The path to the page's list of items in the body; ``None``
+            when the body is the list.
+    """
+
+    items: str | None = None
+
+    def next_url(self, response: Response, body: Any) -> URL | None:
+        """Return the next page's URL, or ``None`` after the last page."""
+        return _join(response, response.links.get("next", {}).get("url"))
+
+
+@dataclass(frozen=True)
+class PageNumber:
+    """Ask for the next page by its number, until a page has no items.
+
+    For APIs that take ``?page=N``. The first request asks for the page the
+    call gives, or ``start`` when it gives none, and each next one for the
+    page after. An empty page ends the pages: a short one doesn't, since some
+    APIs return fewer items than asked for before the last page.
+
+    Attributes:
+        param: The query parameter the page number is sent as. The endpoint
+            may declare it, so a caller can start from a later page.
+        start: The number of the first page, when the call gives none.
+        items: The path to the page's list of items in the body; ``None``
+            when the body is the list.
+    """
+
+    param: str = "page"
+    start: int = 1
+    items: str | None = "data"
+
+    def next_url(self, response: Response, body: Any) -> URL | None:
+        """Return the next page's URL, or ``None`` after an empty page."""
+        if not _dig(body, self.items):
+            return None
+        url = response.request.url
+        page = int(url.params.get(self.param, self.start))
+        return url.copy_set_param(self.param, page + 1)
+
+
+@dataclass(frozen=True)
+class Offset:
+    """Ask for the items after those already fetched, until a page is empty.
+
+    For APIs that take ``?offset=N``, the number of items to skip. Each next
+    request's offset is the last one's plus the number of items on its page,
+    so it works whatever page size the API picks. An empty page ends the
+    pages.
+
+    Attributes:
+        param: The query parameter the offset is sent as. The endpoint may
+            declare it, so a caller can start further in.
+        items: The path to the page's list of items in the body; ``None``
+            when the body is the list.
+    """
+
+    param: str = "offset"
+    items: str | None = "data"
+
+    def next_url(self, response: Response, body: Any) -> URL | None:
+        """Return the next page's URL, or ``None`` after an empty page."""
+        items = _dig(body, self.items)
+        if not items:
+            return None
+        url = response.request.url
+        offset = int(url.params.get(self.param, 0))
+        return url.copy_set_param(self.param, offset + len(items))
+
+
+type Pagination = Cursor | NextUrl | LinkHeader | PageNumber | Offset
 """A ``paginate=`` strategy."""
+
+
+def _join(response: Response, next_url: Any) -> URL | None:
+    """Return ``next_url`` joined to the page's URL, or ``None`` if unset."""
+    if next_url is None or next_url == "":
+        return None
+    return response.request.url.join(str(next_url))
 
 
 def _dig(body: Any, path: str | None) -> Any:
@@ -100,6 +211,11 @@ def iter_items(
         url = pagination.next_url(response, body)
         if url is None:
             return
+        if url.origin != request.url.origin:
+            raise PagingError(
+                f"Page {len(fetched) + 1} of {request.method} {request.url.path} is on another server than the "
+                "first page, so it isn't followed: the client's credentials would go there too."
+            )
         if url in fetched:
             raise PagingError(
                 f"Page {len(fetched) + 1} of {request.method} {request.url.path} asks for a page already fetched, "

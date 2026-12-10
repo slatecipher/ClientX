@@ -80,6 +80,75 @@ def test_a_page_asking_for_one_already_fetched_raises(mock_transport: MockTransp
         list(api.items())
 
 
+NEXT = "https://api.example.com/items?page=2"
+
+
+@pytest.mark.parametrize(
+    ("strategy", "pages"),
+    [
+        pytest.param(
+            paging.NextUrl(),
+            {
+                "/items": {"json": {"results": [1, 2], "next": NEXT}},
+                "/items?page=2": {"json": {"results": [3], "next": "/items?page=3"}},
+                "/items?page=3": {"json": {"results": [], "next": None}},
+            },
+            id="next url, absolute then relative",
+        ),
+        pytest.param(
+            paging.LinkHeader(),
+            {
+                "/items": {"json": [1, 2], "headers": {"Link": f'<{NEXT}>; rel="next"'}},
+                "/items?page=2": {"json": [3]},
+            },
+            id="link header",
+        ),
+        pytest.param(
+            paging.PageNumber(),
+            {
+                "/items": {"json": {"data": [1, 2]}},
+                "/items?page=2": {"json": {"data": [3]}},
+                "/items?page=3": {"json": {"data": []}},
+            },
+            id="page number",
+        ),
+        pytest.param(
+            paging.Offset(),
+            {
+                "/items": {"json": {"data": [1, 2]}},
+                "/items?offset=2": {"json": {"data": [3]}},
+                "/items?offset=3": {"json": {"data": []}},
+            },
+            id="offset",
+        ),
+    ],
+)
+def test_each_strategy_follows_the_pages_until_the_last(
+    mock_transport: MockTransport, strategy: Any, pages: dict[str, dict[str, Any]]
+) -> None:
+    class API(ClientX, base_url=BASE_URL):
+        @method.get("/items", paginate=strategy)
+        def items(self) -> Iterator[int]: ...
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, **pages[request.url.raw_path.decode()])
+
+    sent: list[httpx2.Request] = []
+    with API(transport=mock_transport(sent, answer)) as api:
+        assert list(api.items()) == [1, 2, 3]
+    assert [request.url.raw_path.decode() for request in sent] == list(pages)
+
+
+def test_a_next_page_on_another_server_raises(mock_transport: MockTransport) -> None:
+    class API(ClientX, base_url=BASE_URL):
+        @method.get("/items", paginate=paging.NextUrl())
+        def items(self) -> Iterator[int]: ...
+
+    elsewhere = {"results": [1], "next": "https://evil.example/items"}
+    with API(transport=mock_transport(json=elsewhere)) as api, pytest.raises(PagingError, match="another server"):
+        list(api.items())
+
+
 def test_a_paginated_endpoint_is_left_out_of_the_tools() -> None:
     assert list_tools(ItemsAPI()) == []
 
