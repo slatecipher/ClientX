@@ -25,7 +25,7 @@ hooks like any other.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -193,6 +193,30 @@ def _dig(body: Any, path: str | None) -> Any:
 
 
 # --- Following the pages ------------------------------------------------------
+def _next_url_guard(first: Request) -> Callable[[URL], None]:
+    """Return a check to run on each next page's URL before it's fetched.
+
+    It raises ``PagingError`` for a URL on another server than ``first``'s, or
+    one already fetched, and otherwise records the URL as fetched.
+    """
+    fetched = {first.url}
+    endpoint = f"{first.method} {first.url.path}"
+
+    def check_next_url(url: URL) -> None:
+        if url.origin != first.url.origin:
+            raise PagingError(
+                f"Page {len(fetched) + 1} of {endpoint} is on another server than the first page, so it isn't "
+                "followed: the client's credentials would go there too."
+            )
+        if url in fetched:
+            raise PagingError(
+                f"Page {len(fetched) + 1} of {endpoint} asks for a page already fetched, so the pages would never end."
+            )
+        fetched.add(url)
+
+    return check_next_url
+
+
 def iter_items(
     client: ClientX,
     request: Request,
@@ -201,7 +225,7 @@ def iter_items(
     error_adapter: TypeAdapter[Any] | None,
 ) -> Iterator[Any]:
     """Yield the items on each page, from ``request``'s on."""
-    fetched = {request.url}
+    check_next_url = _next_url_guard(request)
     while True:
         response = client.send(request)
         if response.is_error:
@@ -211,15 +235,5 @@ def iter_items(
         url = pagination.next_url(response, body)
         if url is None:
             return
-        if url.origin != request.url.origin:
-            raise PagingError(
-                f"Page {len(fetched) + 1} of {request.method} {request.url.path} is on another server than the "
-                "first page, so it isn't followed: the client's credentials would go there too."
-            )
-        if url in fetched:
-            raise PagingError(
-                f"Page {len(fetched) + 1} of {request.method} {request.url.path} asks for a page already fetched, "
-                "so the pages would never end."
-            )
-        fetched.add(url)
+        check_next_url(url)
         request = Request(request.method, url, headers=request.headers, extensions=request.extensions)
