@@ -2,7 +2,8 @@
 
 Every exception ClientX raises for a mistake derives from ``ClientXError``,
 so ``except ClientXError`` catches them all. Each also keeps a built-in base,
-so ``except TypeError`` and ``except ValueError`` handlers keep working.
+so ``except TypeError``, ``ValueError`` and ``RuntimeError`` handlers keep
+working.
 
 ``StatusError``, for a 4xx or 5xx response, is an ``httpx2.HTTPStatusError``
 instead: the API answered with an error, and ClientX didn't reject anything.
@@ -45,6 +46,15 @@ class ArgumentError(ClientXError, ValueError):
         self.parameter = parameter
 
 
+class PagingError(ClientXError, RuntimeError):
+    """Raised when a paginated endpoint's pages would never end.
+
+    A page that asks for a page already fetched raises it, rather than looping
+    forever on a server that repeats its cursor. The message names the page
+    number and the endpoint's method and path.
+    """
+
+
 class ToolError(ClientXError):
     """Raised when a tool call fails, with a message written for a model.
 
@@ -81,4 +91,4 @@ class StatusError(HTTPStatusError):
         self.body = body
 
 
-__all__ = ["ArgumentError", "ClientXError", "DefinitionError", "StatusError", "ToolError"]
+__all__ = ["ArgumentError", "ClientXError", "DefinitionError", "PagingError", "StatusError", "ToolError"]

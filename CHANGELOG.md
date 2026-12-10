@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Paging: `paginate=` on a `GET` verb follows an endpoint's pages, and the endpoint, annotated `-> Iterator[Item]` (`-> AsyncIterator[Item]` for `async def`), lazily yields the items on every page, as in `@method.get("/orders", paginate=Cursor(param="after", next="meta.next_cursor"))` after `from clientx.paging import Cursor`. `clientx.paging` has five strategies, one for each way an API points to the next page: `Cursor`, `NextUrl`, `LinkHeader`, `PageNumber` and `Offset`. Each next request is the first one with only its URL changed, so the endpoint's headers and the client's `auth=`, retries, event hooks and `error_model=` apply to every page, and declaring the strategy's parameter lets a caller resume. A 4xx or 5xx page raises `StatusError`, and the new `PagingError` is raised for a page that asks for one already fetched, or for a next page on another server. Paginated endpoints aren't listed as tools. See [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages).
+
+### Fixed
+
+- A stream annotated with a bare `typing.Iterator`, without its item type, raises `DefinitionError` when the class is defined, instead of `IndexError`.
+
 ## [0.13.0] - 2026-12-09
 
 ### Added

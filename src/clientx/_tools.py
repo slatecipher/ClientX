@@ -297,7 +297,7 @@ class _Call:
 # --- Building a tool ----------------------------------------------------------
 def _endpoint_tool(name: str, endpoint: Endpoint, function: Callable[..., Any]) -> Tool | None:
     """Return the tool for an endpoint, or ``None`` if a model can't use it."""
-    if not endpoint.include_in_tools or endpoint.stream:
+    if not endpoint.include_in_tools or endpoint.stream or endpoint.paginate is not None:
         return None
     if endpoint.signature.returns.base_type in (Response, bytes):
         return None

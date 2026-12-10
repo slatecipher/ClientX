@@ -202,14 +202,15 @@ with PokeAPI("https://pokeapi.co/api/v2") as api:
 
 ## Plain methods
 
-A client or resource can also have ordinary, undecorated methods. They aren't endpoints, but they can call endpoints through `self`. They're the place for logic around requests, such as following pages or normalizing an argument:
+A client or resource can also have ordinary, undecorated methods. They aren't endpoints, but they can call endpoints through `self`. They're the place for logic around requests, such as normalizing an argument or combining calls:
 
 <!-- docs_src/resources/plain_methods.py -->
 ```python
+from collections.abc import Iterator
 from typing import Annotated
 
-import httpx2
 from clientx import ClientX, Query, Resource, method
+from clientx.paging import NextUrl
 from pydantic import BaseModel
 
 
@@ -218,21 +219,15 @@ class NamedLink(BaseModel):
     url: str
 
 
-class Page(BaseModel):
-    count: int
-    next: str | None
-    results: list[NamedLink]
-
-
 class Pokemon(BaseModel):
     id: int
     name: str
 
 
 class PokemonResource(Resource, prefix="/pokemon"):
-    @method.get()
-    def page(self, limit: Annotated[int, Query()] = 20, offset: Annotated[int, Query()] = 0) -> Page:
-        """List Pokémon, one page at a time."""
+    @method.get(paginate=NextUrl())
+    def listing(self, limit: Annotated[int, Query()] = 100) -> Iterator[NamedLink]:
+        """List every Pokémon's name and URL."""
         ...
 
     @method.get("/{name}")
@@ -240,16 +235,13 @@ class PokemonResource(Resource, prefix="/pokemon"):
         """Fetch one Pokémon by its lowercase name."""
         ...
 
-    def next_page(self, page: Page) -> Page | None:
-        """Fetch the page after `page`, or return None after the last one."""
-        if page.next is None:
-            return None
-        params = httpx2.URL(page.next).params
-        return self.page(limit=int(params["limit"]), offset=int(params["offset"]))
-
     def find(self, name: str) -> Pokemon:
         """Fetch a Pokémon by name, whatever its case or surrounding spaces."""
         return self.retrieve(name.strip().lower())
+
+    def names(self) -> list[str]:
+        """Return every Pokémon's name, from all the pages."""
+        return [link.name for link in self.listing()]
 
 
 class PokeAPI(ClientX):
@@ -257,9 +249,9 @@ class PokeAPI(ClientX):
 
 
 with PokeAPI("https://pokeapi.co/api/v2") as api:
-    first = api.pokemon.page()
-    second = api.pokemon.next_page(first)
+    bulbasaur = api.pokemon.find(" Bulbasaur ")
+    names = api.pokemon.names()
 ```
 
-- `next_page` reads the next page's parameters from the `next` URL. The URL itself can't be passed back as a path value, because path values are percent-encoded.
 - `find` lowercases the name before calling `retrieve`. Endpoint bodies never run, and ClientX sends values as they're given, so a plain method is where to change one.
+- `names` collects the names from `listing`, which follows PokéAPI's `next` URLs itself with `paginate=NextUrl()` (see [Pages](responses.md#pages)).

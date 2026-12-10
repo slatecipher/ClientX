@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Iterable, Iterator
 from contextlib import AsyncExitStack
 from types import NoneType
-from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, cast
 
 from httpx2 import HTTPStatusError, Response
 from pydantic import PydanticSchemaGenerationError, TypeAdapter, ValidationError
@@ -56,12 +56,11 @@ def is_stream(returns: ReturnInfo, *, is_async: bool) -> bool:
         DefinitionError: If the annotation is the other kind of endpoint's
             iterator.
     """
-    origin = get_origin(returns.base_type)
-    if is_async and origin is Iterator:
+    if is_async and returns.is_iterator(is_async=False):
         raise DefinitionError("An `async def` endpoint streams an AsyncIterator: annotate it -> AsyncIterator[...].")
-    if not is_async and origin is AsyncIterator:
+    if not is_async and returns.is_iterator(is_async=True):
         raise DefinitionError("A plain `def` endpoint streams an Iterator: annotate it -> Iterator[...].")
-    return origin is (AsyncIterator if is_async else Iterator)
+    return returns.is_iterator(is_async=is_async)
 
 
 def default_decoder(returns: ReturnInfo, *, is_async: bool) -> Decoder | None:
@@ -88,7 +87,10 @@ def default_decoder(returns: ReturnInfo, *, is_async: bool) -> Decoder | None:
     if return_type is bytes:
         return _content
     if is_stream(returns, is_async=is_async):
-        item = get_args(return_type)[0]
+        item = returns.iterator_item
+        if item is None:
+            iterator = "AsyncIterator" if is_async else "Iterator"
+            raise DefinitionError(f"A stream needs its item type: annotate it -> {iterator}[str] or {iterator}[bytes].")
         if item is str:
             return _alines if is_async else _lines
         if item is bytes:

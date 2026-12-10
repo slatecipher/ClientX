@@ -12,17 +12,18 @@ resource's prefix, tags and headers onto ``raw_path``, ``tags`` and
 
 import functools
 import inspect
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
 from types import NoneType
-from typing import Any, get_origin
+from typing import Any
 
 from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, Timeout
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter
 
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, error_adapter, is_stream
 from clientx._headers import check_headers, merge_headers
+from clientx._paging import Pagination
 from clientx._paths import PathPlaceholder, parse_path
 from clientx._registry import tool_method_for
 from clientx._request_model import build_request_model, validate_call
@@ -84,6 +85,12 @@ class Endpoint:
         stream_response: The decorator's ``stream=True``: the endpoint returns
             the open, unread response, which the caller reads and closes. Only
             with ``-> Response``, and without a ``decoder=``.
+        paginate: The decorator's ``paginate=``: how to find each next page,
+            for an endpoint that yields the items on every page. ``None`` for
+            an endpoint that sends one request.
+        items_adapter: The ``TypeAdapter`` that validates a page's items, as
+            ``list[T]`` for ``-> Iterator[T]``, built by ``__post_init__`` with
+            ``paginate``; ``None`` without it.
         include_in_tools: The decorator's ``include_in_tools=``: ``False``
             keeps the endpoint out of ``list_tools``, whatever its types.
         dump_options: The decorator's ``dump_options=``: how the endpoint's
@@ -116,7 +123,8 @@ class Endpoint:
             it in its extensions, under ``ENDPOINT_EXTENSION``.
         stream: Whether requests are sent in streaming mode: with
             ``stream_response``, or because the return annotation is an
-            ``Iterator`` (``AsyncIterator`` for ``async def``).
+            ``Iterator`` (``AsyncIterator`` for ``async def``) without
+            ``paginate``.
             ``__post_init__`` sets it.
     """
 
@@ -130,6 +138,7 @@ class Endpoint:
     raise_for_status: bool | None = field(default=None)
     retry: Retry | None = field(default=None)
     stream_response: bool = field(default=False)
+    paginate: Pagination | None = field(default=None)
     include_in_tools: bool = field(default=True)
     dump_options: DumpOptions = field(default_factory=DumpOptions)
     error_model: Any = field(default=None)
@@ -146,6 +155,7 @@ class Endpoint:
     label: str = field(default="", init=False, repr=False)
     stream: bool = field(init=False)
     error_adapter: TypeAdapter[Any] | None = field(default=None, init=False, repr=False)
+    items_adapter: TypeAdapter[list[Any]] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self, tool_options: ToolOptions | None, fixed_headers: Mapping[str, str] | None) -> None:
         """Check the signature and work out how to decode the response, once.
@@ -172,9 +182,14 @@ class Endpoint:
         except ValueError as error:
             raise DefinitionError(f"Endpoint '{name}': {error}") from error
         try:
-            self.stream = self.stream_response or is_stream(returns, is_async=is_async)
-            if self.decoder is None:
-                self.decoder = default_decoder(returns, is_async=is_async)
+            if self.paginate is not None:
+                # It reads each page whole to yield its items: no streaming.
+                self.stream = False
+                self.items_adapter = _items_adapter(returns.iterator_item)
+            else:
+                self.stream = self.stream_response or is_stream(returns, is_async=is_async)
+                if self.decoder is None:
+                    self.decoder = default_decoder(returns, is_async=is_async)
             if self.error_model is not False:
                 self.error_adapter = error_adapter(self.error_model)
         except DefinitionError as error:
@@ -210,6 +225,7 @@ class Endpoint:
         self._check_not_a_tool_method()
         self._check_parameters()
         self._check_return_annotation()
+        self._check_paginate()
         self._check_stream_response()
         self._check_decoder()
         self._check_error_model()
@@ -293,8 +309,8 @@ class Endpoint:
         if self.decoder is None:
             return
         name = self.signature.qualname
-        returns = self.signature.returns.base_type
-        if returns is None or returns is NoneType:
+        returns = self.signature.returns
+        if returns.base_type is None or returns.base_type is NoneType:
             raise DefinitionError(
                 f"Endpoint '{name}' is annotated -> None, so it returns nothing and can't take a decoder=. "
                 "Annotate what the decoder returns."
@@ -317,13 +333,47 @@ class Endpoint:
                 f"Endpoint '{name}' is `async def`, so its stream decoder must be an async generator, an "
                 "`async def` with `yield`, not a plain generator."
             )
-        streams = get_origin(returns) is (AsyncIterator if is_async else Iterator)
+        streams = returns.is_iterator(is_async=is_async)
         if (inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function)) and not streams:
             iterator = "AsyncIterator" if is_async else "Iterator"
             raise DefinitionError(
                 f"Endpoint '{name}': a generator decoder streams the response, so annotate the endpoint "
                 f"-> {iterator}[...]."
             )
+
+    def _check_paginate(self) -> None:
+        """Raise ``DefinitionError`` if ``paginate=`` can't work.
+
+        It needs a ``GET`` endpoint annotated ``-> Iterator[T]``, or
+        ``-> AsyncIterator[T]`` for ``async def``, which yields the items, and
+        none of ``stream=True``, ``decoder=`` and ``raise_for_status=False``,
+        which are about one response.
+        """
+        if self.paginate is None:
+            return
+        name = self.signature.qualname
+        if self.method != "GET":
+            raise DefinitionError(
+                f"Endpoint '{name}': paginate= follows the pages of a GET endpoint, not {self.method}."
+            )
+        is_async = self.signature.is_async
+        returns = self.signature.returns
+        if returns.iterator_item is None or not returns.is_iterator(is_async=is_async):
+            iterator = "AsyncIterator" if is_async else "Iterator"
+            raise DefinitionError(
+                f"Endpoint '{name}' has paginate=, which yields the items on every page, so annotate it "
+                f"-> {iterator}[Item]."
+            )
+        for option, is_set in (
+            ("stream=True", self.stream_response),
+            ("decoder=", self.decoder is not None),
+            ("raise_for_status=False", self.raise_for_status is False),
+        ):
+            if is_set:
+                raise DefinitionError(
+                    f"Endpoint '{name}' has paginate=, which decodes each page itself and raises StatusError for "
+                    f"an error page, so it can't also take {option}."
+                )
 
     def _check_error_model(self) -> None:
         """Raise ``DefinitionError`` for ``error_model=`` that's never used.
@@ -424,6 +474,17 @@ class Endpoint:
         if self.retry is not None:
             request_arguments["extensions"][RETRY_EXTENSION] = self.retry
         return url, request_arguments
+
+
+def _items_adapter(item: Any) -> TypeAdapter[list[Any]]:
+    """Return the adapter for a page's items; raise ``DefinitionError`` if none.
+
+    That's when Pydantic can't validate ``item``.
+    """
+    try:
+        return TypeAdapter[list[Any]](list[item])  # pyright: ignore[reportInvalidTypeForm]
+    except PydanticSchemaGenerationError as error:
+        raise DefinitionError(f"Pydantic can't validate {item!r}: annotate the items as a type it supports.") from error
 
 
 def checked_tags(tags: Sequence[str] | None, where: str) -> list[str]:

@@ -5,6 +5,7 @@ Everything public in ClientX is on this page:
 - Import it from `clientx`.
 - Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
 - Import the AI tools from `clientx.tools`.
+- Import the `paginate=` strategies from `clientx.paging`: `from clientx.paging import Cursor`, then `paginate=Cursor()`.
 
 The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
 
@@ -20,9 +21,10 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
 | [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
-| [`ClientXError`, `DefinitionError`, `ArgumentError`, `StatusError`](#errors) | The errors ClientX raises. |
+| [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
+| [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
 | [`__version__`](#__version__) | The installed version. |
 
@@ -133,6 +135,7 @@ method.get(
     *,
     decoder: Callable[[Response], T] | None = None,
     stream: bool = False,
+    paginate: Cursor | NextUrl | LinkHeader | PageNumber | Offset | None = None,
     deprecated: str | None = None,
     tags: Sequence[str] | None = None,
     headers: Mapping[str, str] | None = None,
@@ -153,6 +156,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `path` | `""` | The path template, such as `"/users/{user_id}"`, relative to the base URL, after a resource's prefix. Each `{name}` is filled from the parameter with that name. |
 | `decoder` | none | A function that turns the `httpx2.Response` into the endpoint's return value, in place of the decoding its annotation implies. A generator decoder streams. |
 | `stream` | `False` | Return the open, unread response, for the caller to read and close. Only with `-> Response` and no `decoder`. |
+| `paginate` | none | A strategy from [`clientx.paging`](#clientxpaging): the endpoint, a `GET` annotated `-> Iterator[Item]` (`-> AsyncIterator[Item]` for `async def`), yields the items on every page. Not with `stream`, `decoder` or `raise_for_status=False`. |
 | `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
 | `tags` | none | Labels that group endpoints, each kept once. AI tools carry them, as `Tool.tags`. |
 | `headers` | none | Headers sent with each request, merged over the resource's and the client's, under a `Header()` argument passed on the call. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
@@ -282,6 +286,7 @@ To compute the wait from another header, subclass `Retry` and override `get_wait
 | `ClientXError` | `Exception` | The base of the errors below but `StatusError`, so `except ClientXError` catches anything ClientX rejects. |
 | `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint written in a way ClientX can't use. Almost always raised when the class is defined, so the mistake fails when its module is imported. |
 | `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit its annotation, or whose value can't be sent, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
+| `PagingError` | `ClientXError`, `RuntimeError` | A paginated endpoint's page that asks for a page already fetched, so the pages would never end, or for one on another server. See [`clientx.paging`](#clientxpaging). |
 | `ToolError` | `ClientXError` | A tool call that failed, from [`clientx.tools`](#clientxtools). Its message is written for a model, and its `tool` attribute names the tool. |
 | `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response, unless `raise_for_status` is off. Its `body` attribute holds the body decoded into the endpoint's `error_model`, or `None`. See [Error bodies](responses.md#error-bodies). |
 
@@ -292,6 +297,32 @@ StatusError(message: str, *, request: httpx2.Request, response: httpx2.Response,
 ```
 
 A failed request raises httpx2's `httpx2.RequestError`, such as a connection error or a timeout. See [Errors](errors.md).
+
+## `clientx.paging`
+
+```py
+from clientx.paging import Cursor, LinkHeader, NextUrl, Offset, PageNumber
+
+Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "data")
+NextUrl(next: str = "next", items: str | None = "results")
+LinkHeader(items: str | None = None)
+PageNumber(param: str = "page", start: int = 1, items: str | None = "data")
+Offset(param: str = "offset", items: str | None = "data")
+```
+
+The strategies a verb's `paginate=` takes. Pick one by how the API points to the next page:
+
+| Strategy | Next page | Ends after |
+|---|---|---|
+| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty. |
+| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty. |
+| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link. |
+| `PageNumber` | The `param` query parameter one more than this page's, which is `start` when the call gives none. | An empty page. A short page doesn't end it. |
+| `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page. |
+
+A call returns a lazy iterator, which an `async def` endpoint's call is awaited for, as in `async for item in await api.items()`: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
+
+A 4xx or 5xx page raises `StatusError`. A page asking for one already fetched, or for a page on another scheme, host or port than the first, raises [`PagingError`](#errors): the client's credentials never go to another server.
 
 ## `clientx.tools`
 

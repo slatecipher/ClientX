@@ -49,6 +49,7 @@ from clientx import (
     Retry,
     method,
 )
+from clientx.paging import Cursor
 from clientx.tools import ToolOptions, tool
 
 
@@ -227,6 +228,35 @@ async def test_async_streaming_endpoints_return_an_async_iterator() -> None:
     lines = await api.logs()
     assert_type(lines, AsyncIterator[str])
     assert [line async for line in lines] == ["a", "b"]
+
+
+# paginate=: the endpoint yields the items on every page.
+
+
+class Paged(ClientX):
+    @method.get("/users", paginate=Cursor())
+    def users(self, limit: Annotated[int, Query()] = 10) -> Iterator[User]: ...
+
+
+class AsyncPaged(AsyncClientX):
+    @method.get("/users", paginate=Cursor())
+    async def users(self, limit: Annotated[int, Query()] = 10) -> AsyncIterator[User]: ...
+
+
+def test_a_paginated_endpoint_keeps_its_signature() -> None:
+    api = Paged("https://api.example.com", transport=answering(json={"data": [{"id": 1, "name": "Ada"}]}))
+    users = api.users(limit=5)
+    assert_type(users, Iterator[User])
+    assert list(users) == [User(id=1, name="Ada")]
+    api.users(limit="5")  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.anyio
+async def test_an_async_paginated_endpoint_keeps_its_signature() -> None:
+    api = AsyncPaged("https://api.example.com", transport=answering(json={"data": [{"id": 1, "name": "Ada"}]}))
+    users = await api.users()
+    assert_type(users, AsyncIterator[User])
+    assert [user async for user in users] == [User(id=1, name="Ada")]
 
 
 # decoder=: the endpoint returns what its decoder returns.
