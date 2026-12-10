@@ -1,6 +1,7 @@
 """Responses: decoding, streaming and closing, and raising for 4xx and 5xx."""
 
 import re
+import typing
 from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Annotated, Any
 
@@ -390,6 +391,7 @@ class Opaque:
     ("returns", "message"),
     [
         pytest.param(Iterator[int], "Streaming int items needs a decoder=", id="stream of other items"),
+        pytest.param(typing.Iterator, "A stream needs its item type", id="bare iterator"),
         pytest.param(AsyncIterator[str], "A plain `def` endpoint streams an Iterator", id="async iterator on def"),
         pytest.param(Opaque, "Pydantic can't validate Opaque", id="type without a schema"),
     ],

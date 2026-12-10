@@ -8,7 +8,7 @@ call time.
 """
 
 import inspect
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Annotated, Any, TypeAliasType, get_args, get_origin, get_type_hints
 
@@ -127,6 +127,24 @@ class ReturnInfo:
     annotation: Any
     base_type: Any
     metadata: tuple[Any, ...]
+
+    @property
+    def iterator_item(self) -> Any:
+        """What an ``Iterator`` or ``AsyncIterator`` return yields, or ``None``.
+
+        A bare ``Iterator``, without its item type, gives ``None`` too.
+        """
+        if get_origin(self.base_type) not in {Iterator, AsyncIterator}:
+            return None
+        return next(iter(get_args(self.base_type)), None)
+
+    def is_iterator(self, *, is_async: bool) -> bool:
+        """Return whether this is the iterator an endpoint of its kind yields.
+
+        That's ``Iterator`` for a ``def`` endpoint and ``AsyncIterator`` for an
+        ``async def`` one, with or without the item type.
+        """
+        return get_origin(self.base_type) is (AsyncIterator if is_async else Iterator)
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,10 +12,10 @@ resource's prefix, tags and headers onto ``raw_path``, ``tags`` and
 
 import functools
 import inspect
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, dataclass, field
 from types import NoneType
-from typing import Any, get_origin
+from typing import Any
 
 from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, Timeout
 from pydantic import BaseModel, TypeAdapter
@@ -293,8 +293,8 @@ class Endpoint:
         if self.decoder is None:
             return
         name = self.signature.qualname
-        returns = self.signature.returns.base_type
-        if returns is None or returns is NoneType:
+        returns = self.signature.returns
+        if returns.base_type is None or returns.base_type is NoneType:
             raise DefinitionError(
                 f"Endpoint '{name}' is annotated -> None, so it returns nothing and can't take a decoder=. "
                 "Annotate what the decoder returns."
@@ -317,7 +317,7 @@ class Endpoint:
                 f"Endpoint '{name}' is `async def`, so its stream decoder must be an async generator, an "
                 "`async def` with `yield`, not a plain generator."
             )
-        streams = get_origin(returns) is (AsyncIterator if is_async else Iterator)
+        streams = returns.is_iterator(is_async=is_async)
         if (inspect.isgeneratorfunction(function) or inspect.isasyncgenfunction(function)) and not streams:
             iterator = "AsyncIterator" if is_async else "Iterator"
             raise DefinitionError(
