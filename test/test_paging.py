@@ -53,6 +53,21 @@ def test_a_cursor_endpoint_yields_the_items_on_every_page_lazily(mock_transport:
     assert {request.extensions["clientx.endpoint"] for request in sent} == {"GET /items"}
 
 
+class AsyncItemsAPI(AsyncClientX, base_url=BASE_URL):
+    @method.get("/items", paginate=paging.Cursor(param="after", next="meta.next"), error_model=Problem)
+    async def items(self, limit: Annotated[int, Query()] = 2) -> AsyncIterator[Item]: ...
+
+
+@pytest.mark.anyio
+async def test_an_async_endpoint_yields_the_items_on_every_page_lazily(mock_transport: MockTransport) -> None:
+    sent: list[httpx2.Request] = []
+    async with AsyncItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
+        items = await api.items()
+        assert sent == []  # nothing is sent until an item is asked for
+        assert [item.id async for item in items] == [1, 2, 3]
+    assert [request.url.query.decode() for request in sent] == ["limit=2", "limit=2&after=b", "limit=2&after=c"]
+
+
 def test_a_caller_can_start_from_a_saved_cursor(mock_transport: MockTransport) -> None:
     sent: list[httpx2.Request] = []
     with ItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
@@ -71,6 +86,15 @@ def test_an_error_page_raises_status_error_with_the_error_model(mock_transport: 
         assert [item.id for item in islice(items, 2)] == [1, 2]
         with pytest.raises(StatusError) as raised:
             next(items)
+    assert raised.value.body == Problem(detail="busy")
+
+
+@pytest.mark.anyio
+async def test_an_async_error_page_raises_status_error_with_the_error_model(mock_transport: MockTransport) -> None:
+    busy = {"status": 503, "json": {"detail": "busy"}}
+    async with AsyncItemsAPI(transport=mock_transport(**busy), raise_for_status=False) as api:
+        with pytest.raises(StatusError) as raised:
+            [item async for item in await api.items()]
     assert raised.value.body == Problem(detail="busy")
 
 
@@ -159,10 +183,10 @@ def define_post() -> None:
         def items(self) -> Iterator[Item]: ...
 
 
-def define_async() -> None:
+def define_async_with_an_iterator() -> None:
     class API(AsyncClientX):
         @method.get("/items", paginate=paging.Cursor())
-        async def items(self) -> AsyncIterator[Item]: ...
+        async def items(self) -> Iterator[Item]: ...
 
 
 def define_a_list() -> None:
@@ -193,7 +217,7 @@ def define_without_raise_for_status() -> None:
     ("define", "message"),
     [
         (define_post, "a GET endpoint, not POST"),
-        (define_async, "`async def` endpoint yet"),
+        (define_async_with_an_iterator, r"annotate it -> AsyncIterator\[Item\]"),
         (define_a_list, r"annotate it -> Iterator\[Item\]"),
         (define_a_bare_iterator, r"annotate it -> Iterator\[Item\]"),
         (define_with_stream, "can't also take stream=True"),

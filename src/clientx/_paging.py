@@ -1,9 +1,10 @@
 """Follow a paginated endpoint's pages, yielding the items on each.
 
 ``paginate=`` on the verb takes a strategy, and the endpoint is annotated
-``-> Iterator[T]``. A call validates its arguments and builds the first
-request at once, so a bad argument raises at the call; no request is sent
-until the first item is asked for.
+``-> Iterator[T]``, or ``-> AsyncIterator[T]`` for an ``async def`` one, whose
+call is awaited for the iterator. A call validates its arguments and builds
+the first request at once, so a bad argument raises at the call; no request is
+sent until the first item is asked for.
 
 Each page is decoded as JSON, and the list at the strategy's ``items`` path
 is validated as ``list[T]``. The strategy then reads the page for the next
@@ -25,18 +26,18 @@ hooks like any other.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from httpx2 import URL, Request, Response
 from pydantic import TypeAdapter
 
-from clientx._decoding import raise_status_error
+from clientx._decoding import araise_status_error, raise_status_error
 from clientx.exceptions import PagingError
 
 if TYPE_CHECKING:
-    from clientx._client import ClientX
+    from clientx._client import AsyncClientX, ClientX
 
 
 # --- Strategies ---------------------------------------------------------------
@@ -232,6 +233,29 @@ def iter_items(
             raise_status_error(response, error_adapter)
         body = response.json()
         yield from items_adapter.validate_python(_dig(body, pagination.items))
+        url = pagination.next_url(response, body)
+        if url is None:
+            return
+        check_next_url(url)
+        request = Request(request.method, url, headers=request.headers, extensions=request.extensions)
+
+
+async def aiter_items(
+    client: AsyncClientX,
+    request: Request,
+    pagination: Pagination,
+    items_adapter: TypeAdapter[list[Any]],
+    error_adapter: TypeAdapter[Any] | None,
+) -> AsyncIterator[Any]:
+    """Yield the items on each page, like ``iter_items``, on an async client."""
+    check_next_url = _next_url_guard(request)
+    while True:
+        response = await client.send(request)
+        if response.is_error:
+            await araise_status_error(response, error_adapter)
+        body = response.json()
+        for item in items_adapter.validate_python(_dig(body, pagination.items)):
+            yield item
         url = pagination.next_url(response, body)
         if url is None:
             return

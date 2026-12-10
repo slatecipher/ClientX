@@ -1,7 +1,8 @@
 """The strategies a verb's ``paginate=`` takes to follow an endpoint's pages.
 
 Use them as ``@method.get("/items", paginate=paging.Cursor())`` on an endpoint
-annotated ``-> Iterator[Item]``: a call yields the items on every page.
+annotated ``-> Iterator[Item]``, or ``-> AsyncIterator[Item]`` for an
+``async def`` one: a call yields the items on every page.
 
 Pick the strategy by how the API points to the next page:
 

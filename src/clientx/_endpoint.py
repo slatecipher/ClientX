@@ -344,10 +344,10 @@ class Endpoint:
     def _check_paginate(self) -> None:
         """Raise ``DefinitionError`` if ``paginate=`` can't work.
 
-        It needs a ``GET`` endpoint annotated ``-> Iterator[T]``, which yields
-        the items, and none of ``stream=True``, ``decoder=`` and
-        ``raise_for_status=False``, which are about one response. An ``async
-        def`` endpoint can't page yet.
+        It needs a ``GET`` endpoint annotated ``-> Iterator[T]``, or
+        ``-> AsyncIterator[T]`` for ``async def``, which yields the items, and
+        none of ``stream=True``, ``decoder=`` and ``raise_for_status=False``,
+        which are about one response.
         """
         if self.paginate is None:
             return
@@ -356,13 +356,13 @@ class Endpoint:
             raise DefinitionError(
                 f"Endpoint '{name}': paginate= follows the pages of a GET endpoint, not {self.method}."
             )
-        if self.signature.is_async:
-            raise DefinitionError(f"Endpoint '{name}': paginate= doesn't work on an `async def` endpoint yet.")
+        is_async = self.signature.is_async
         returns = self.signature.returns
-        if returns.iterator_item is None or not returns.is_iterator(is_async=False):
+        if returns.iterator_item is None or not returns.is_iterator(is_async=is_async):
+            iterator = "AsyncIterator" if is_async else "Iterator"
             raise DefinitionError(
                 f"Endpoint '{name}' has paginate=, which yields the items on every page, so annotate it "
-                "-> Iterator[Item]."
+                f"-> {iterator}[Item]."
             )
         for option, is_set in (
             ("stream=True", self.stream_response),

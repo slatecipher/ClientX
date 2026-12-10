@@ -10,7 +10,7 @@ from pydantic import TypeAdapter
 from clientx._client import AsyncClientX, AsyncResource, ClientX, EndpointOwner, Resource, client_of
 from clientx._decoding import adecode, araise_status_error, decode, raise_status_error
 from clientx._endpoint import Endpoint, checked_tags
-from clientx._paging import Pagination, iter_items
+from clientx._paging import Pagination, aiter_items, iter_items
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
 from clientx._transport import Retry
@@ -152,8 +152,9 @@ class Method:
                 closes. Only with ``-> Response`` and no ``decoder=``.
             paginate: How to find each next page, a strategy from
                 ``clientx.paging`` such as ``paging.Cursor()``, for a ``GET``
-                endpoint annotated ``-> Iterator[Item]``: a call returns a lazy
-                iterator of the items on every page.
+                endpoint annotated ``-> Iterator[Item]`` (``AsyncIterator`` for
+                ``async def``): a call returns a lazy iterator of the items on
+                every page.
             deprecated: The message of a ``DeprecationWarning`` each call emits.
             tags: Labels that group endpoints, each kept once. A resource's tags
                 go in front. ClientX doesn't use them itself yet.
@@ -270,6 +271,9 @@ def _send(endpoint: Endpoint, client: ClientX, request: Request) -> object:
 
 async def _asend(endpoint: Endpoint, client: AsyncClientX, request: Request) -> object:
     """Send ``request`` and return what ``endpoint`` returns, like ``_send``."""
+    if endpoint.paginate is not None and endpoint.items_adapter is not None:
+        error_adapter = _error_adapter(endpoint, client)
+        return aiter_items(client, request, endpoint.paginate, endpoint.items_adapter, error_adapter)
     response = await client.send(request, stream=endpoint.stream)
     if response.is_error and _raises_for_status(endpoint, client):
         await araise_status_error(response, _error_adapter(endpoint, client))

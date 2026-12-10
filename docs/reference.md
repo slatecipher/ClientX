@@ -156,7 +156,7 @@ The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` a
 | `path` | `""` | The path template, such as `"/users/{user_id}"`, relative to the base URL, after a resource's prefix. Each `{name}` is filled from the parameter with that name. |
 | `decoder` | none | A function that turns the `httpx2.Response` into the endpoint's return value, in place of the decoding its annotation implies. A generator decoder streams. |
 | `stream` | `False` | Return the open, unread response, for the caller to read and close. Only with `-> Response` and no `decoder`. |
-| `paginate` | none | A strategy from [`clientx.paging`](#clientxpaging): the endpoint, a `GET` annotated `-> Iterator[Item]`, yields the items on every page. Not with `stream`, `decoder` or `raise_for_status=False`. |
+| `paginate` | none | A strategy from [`clientx.paging`](#clientxpaging): the endpoint, a `GET` annotated `-> Iterator[Item]` (`-> AsyncIterator[Item]` for `async def`), yields the items on every page. Not with `stream`, `decoder` or `raise_for_status=False`. |
 | `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
 | `tags` | none | Labels that group endpoints, each kept once. AI tools carry them, as `Tool.tags`. |
 | `headers` | none | Headers sent with each request, merged over the resource's and the client's, under a `Header()` argument passed on the call. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
@@ -320,7 +320,7 @@ The strategies a verb's `paginate=` takes. Pick one by how the API points to the
 | `PageNumber` | The `param` query parameter one more than this page's, which is `start` when the call gives none. | An empty page. A short page doesn't end it. |
 | `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page. |
 
-A call returns a lazy iterator: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
+A call returns a lazy iterator, which an `async def` endpoint's call is awaited for, as in `async for item in await api.items()`: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
 
 A 4xx or 5xx page raises `StatusError`. A page asking for one already fetched, or for a page on another scheme, host or port than the first, raises [`PagingError`](#errors): the client's credentials never go to another server.
 
