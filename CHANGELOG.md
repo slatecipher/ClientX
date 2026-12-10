@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-10
+
 ### Added
 
 - Paging: `paginate=` on a `GET` verb follows an endpoint's pages, and the endpoint, annotated `-> Iterator[Item]` (`-> AsyncIterator[Item]` for `async def`), lazily yields the items on every page, as in `@method.get("/orders", paginate=Cursor(param="after", next="meta.next_cursor"))` after `from clientx.paging import Cursor`. `clientx.paging` has five strategies, one for each way an API points to the next page: `Cursor`, `NextUrl`, `LinkHeader`, `PageNumber` and `Offset`. Each next request is the first one with only its URL changed, so the endpoint's headers and the client's `auth=`, retries, event hooks and `error_model=` apply to every page, and declaring the strategy's parameter lets a caller resume. A 4xx or 5xx page raises `StatusError`, and the new `PagingError` is raised for a page that asks for one already fetched, or for a next page on another server. Paginated endpoints aren't listed as tools. See [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages).
@@ -183,7 +185,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/slatecipher/ClientX/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/slatecipher/ClientX/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/slatecipher/ClientX/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/slatecipher/ClientX/compare/v0.10.0...v0.11.0
