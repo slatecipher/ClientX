@@ -75,7 +75,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import NoneType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from httpx2 import HTTPError, HTTPStatusError, RequestError, Response
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
@@ -176,6 +176,8 @@ class Tool:
             effect.
         tags: Its tags, its resource's first, to choose which tools to
             register by.
+        kind: ``"endpoint"``, or ``"method"`` for a ``@tool`` method, to
+            choose which tools to register by.
         deprecated: The endpoint's ``deprecated=`` message, or ``None``. The
             description starts with it too, so a model given the tool, or a
             client that shows only its first line, sees the replacement.
@@ -190,6 +192,7 @@ class Tool:
     destructive: bool
     idempotent: bool
     tags: tuple[str, ...]
+    kind: Literal["endpoint", "method"]
     deprecated: str | None
     is_async: bool
     _call: _Call = field(repr=False, compare=False)
@@ -370,6 +373,7 @@ def _tool(
         destructive=definition.destructive,
         idempotent=definition.idempotent,
         tags=tuple(definition.tags),
+        kind="method" if isinstance(definition, ToolMethod) else "endpoint",
         deprecated=deprecated,
         is_async=signature.is_async,
         _call=_Call(function, validate, output, positional, request),

@@ -116,6 +116,7 @@ print([each.name for each in list_tools(api)])  # ['status']
 | `output_schema` | The JSON Schema of the result, from the return annotation, or `None` for `-> None`. |
 | `read_only`, `destructive`, `idempotent` | Hints about what it does: it changes nothing; it can delete or overwrite what's there; calling it again has no further effect. Each is set on its own: an endpoint's comes from its `tool_options=`, or else its HTTP method, and a tool method's from `@tool`, or else it's `False`. See [Hints](#hints). |
 | `tags` | The endpoint's tags, its resource's first (see [Tags](resources.md#tags)), to choose which tools to register by. |
+| `kind` | `"endpoint"`, or `"method"` for a [`@tool` method](#tools-that-arent-endpoints). |
 | `deprecated` | The endpoint's `deprecated=` message, or `None`. A deprecated endpoint is still a tool, and its description starts with `Deprecated:` and the message, so a model, or a client that shows only the first line, sees the replacement. |
 | `is_async` | The endpoint is `async def`, so the tool is called with `await tool.acall(arguments)` instead of `call()`. |
 
@@ -333,6 +334,8 @@ tools = [tool for tool in list_tools(api) if "ai" in tool.tags]  # products_sear
 `products_search` is a tool because its resource is tagged, and `orders_retrieve` because it's tagged itself. `orders_cancel` isn't tagged, so it's left out, and so is an endpoint added later to `Orders`, until you tag it.
 
 The hints are another way to choose, as in `[t for t in list_tools(api) if t.read_only]`: see [Hints](#hints).
+
+To serve only your [`@tool` methods](#tools-that-arent-endpoints), and none of the endpoints, keep the tools whose kind is `"method"`: `[t for t in list_tools(api) if t.kind == "method"]`.
 
 A deprecated endpoint is still a tool, with its message in `Tool.deprecated`. Leave it out with `[t for t in list_tools(api) if not t.deprecated]`, or keep it: its description tells the model what to use instead.
 

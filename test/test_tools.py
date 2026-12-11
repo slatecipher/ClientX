@@ -335,6 +335,7 @@ def test_a_tool_method_is_a_tool_beside_the_endpoints(mock_transport: MockTransp
 
     tools = tools_of(API(BASE_URL, transport=mock_transport(handler=answer)))
     assert list(tools) == ["teams_member_ids", "teams_member", "teams_members"]
+    assert [tool.kind for tool in tools.values()] == ["endpoint", "endpoint", "method"]
     members = tools["teams_members"]
     assert members.description == "List a team's members, in full."
     assert members.input_schema["properties"] == {"team_id": {"type": "integer", "description": "The team's ID."}}
