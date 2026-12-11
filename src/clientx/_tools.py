@@ -34,6 +34,12 @@ framework can build on it.
   it was made a tool on purpose. For the same reason, ``@tool`` on a private
   name, or on a method that returns ``bytes``, raises ``DefinitionError`` when
   it's decorated.
+- Tool sets: a ``ToolSet`` or ``AsyncToolSet`` subclass holds ``@tool``
+  methods that aren't on a client, such as ones that use several clients, which
+  its ``__init__`` takes. ``list_tools`` lists them as it lists a client's.
+  It has no endpoints, which would have no client to send through, so one in
+  its body raises ``DefinitionError`` when the class is defined, as does a
+  tool of the other kind.
 - Descriptions: the docstring, up to its first section (``Args:``,
   ``Returns:``...), or else the method and path. A deprecated endpoint is
   still a tool: its description starts with ``Deprecated:`` and the
@@ -82,7 +88,7 @@ from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, Vali
 from pydantic.errors import PydanticInvalidForJsonSchema
 
 from clientx._annotations import type_var_in
-from clientx._class_setup import class_members, is_resource
+from clientx._class_setup import class_members, is_resource, set_up_tool_set
 from clientx._endpoint import ENDPOINT_EXTENSION, checked_tags
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
 from clientx._request_model import arguments_model, describe_errors
@@ -96,13 +102,13 @@ if TYPE_CHECKING:
 
 
 # --- Entry point --------------------------------------------------------------
-def list_tools(client: ClientX | AsyncClientX) -> list[Tool]:
+def list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[Tool]:
     """Return a tool for each endpoint a model can call, and each ``@tool``.
 
     Every endpoint on the client and the resources mounted on it is a tool,
     named by its attribute path (``users_create``), and so is every method
-    there that ``@tool`` marks. An endpoint is left out if a model can't use it
-    well:
+    there that ``@tool`` marks. A ``ToolSet``'s tools are its ``@tool``
+    methods. An endpoint is left out if a model can't use it well:
 
     - one that streams, annotated ``-> Iterator[...]`` or with
       ``stream=True``;
@@ -401,7 +407,7 @@ class ToolMethod:
 
     Attributes:
         signature: The method's analysed signature. The first parameter
-            receives the client or resource.
+            receives the client, resource or tool set.
         read_only: ``@tool``'s ``read_only`` hint.
         destructive: ``@tool``'s ``destructive`` hint.
         idempotent: ``@tool``'s ``idempotent`` hint.
@@ -426,7 +432,7 @@ def tool[F: Callable[..., Any]](
     idempotent: bool = False,
     tags: Sequence[str] | None = None,
 ) -> Callable[[F], F]:
-    """Make a method of a client or resource a tool, beside its endpoints.
+    """Make a method of a client, resource or tool set a tool.
 
     For a tool that isn't one endpoint, such as one that calls several and
     returns what a model needs in one call. ``list_tools`` lists it as it lists
@@ -440,7 +446,8 @@ def tool[F: Callable[..., Any]](
 
     Like an endpoint, a tool method is ``def`` on a ``ClientX`` or
     ``Resource``, and ``async def`` on an ``AsyncClientX`` or
-    ``AsyncResource``, which its class checks when it's defined.
+    ``AsyncResource``, which its class checks when it's defined. On a
+    ``ToolSet`` it's ``def``, and on an ``AsyncToolSet`` ``async def``.
 
     Raises:
         DefinitionError: If the method is an endpoint, has a private name, has
@@ -482,9 +489,8 @@ def _check_tool_method(tool_method: ToolMethod) -> None:
     It needs a docstring, which is its description: there's no method and path
     to fall back on. It needs a return annotation, for its output schema and
     to turn its result into JSON, and it can't return ``bytes``, which a model
-    can't read. A model passes arguments by name, so each
-    parameter after the first, which receives the client or resource, is one
-    argument.
+    can't read. A model passes arguments by name, so each parameter after the
+    first, which receives the client, resource or tool set, is one argument.
     """
     signature = tool_method.signature
     name = signature.qualname
@@ -512,8 +518,8 @@ def _check_tool_method(tool_method: ToolMethod) -> None:
     first = signature.parameters[0] if signature.parameters else None
     if first is None or first.kind not in (ParameterKind.POSITIONAL_ONLY, ParameterKind.POSITIONAL_OR_KEYWORD):
         raise DefinitionError(
-            f"Tool '{name}' needs a positional first parameter, such as `self`, for the client or resource it's "
-            "called on."
+            f"Tool '{name}' needs a positional first parameter, such as `self`, for the client, resource or tool "
+            "set it's called on."
         )
     for parameter in signature.parameters[1:]:
         if parameter.kind in (ParameterKind.VAR_POSITIONAL, ParameterKind.VAR_KEYWORD):
@@ -526,6 +532,46 @@ def _check_tool_method(tool_method: ToolMethod) -> None:
         raise DefinitionError(
             f"Tool '{name}' can't be both read-only and destructive: a read-only tool changes nothing."
         )
+
+
+# --- Tool sets ----------------------------------------------------------------
+class ToolSet:
+    """A class of ``@tool`` methods that isn't a client.
+
+    For tools that use more than one client, such as two instances of an API,
+    or two APIs, created separately. Write its ``__init__`` to take what the
+    tools use, and give the tool set to ``list_tools``, which lists its
+    ``@tool`` methods as it lists a client's.
+
+    Its tools are ``def`` methods: subclass ``AsyncToolSet`` for ``async def``
+    ones. It has no endpoints or resources, which would have no client to send
+    through.
+
+    Raises:
+        DefinitionError: When a subclass is defined, if its body has an
+            endpoint or an ``async def`` tool, or it subclasses
+            ``AsyncToolSet``, a client or a resource too.
+    """
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        set_up_tool_set(cls, is_async=False, other_base=AsyncToolSet)
+
+
+class AsyncToolSet:
+    """A class of ``async def`` ``@tool`` methods that isn't a client.
+
+    ``ToolSet``'s async kind, for tools that use ``AsyncClientX`` clients.
+
+    Raises:
+        DefinitionError: When a subclass is defined, if its body has an
+            endpoint or a plain ``def`` tool, or it subclasses ``ToolSet``,
+            a client or a resource too.
+    """
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        set_up_tool_set(cls, is_async=True, other_base=ToolSet)
 
 
 # --- Error messages -----------------------------------------------------------

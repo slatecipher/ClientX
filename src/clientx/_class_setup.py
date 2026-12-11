@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 # for error messages.
 _CLIENT_BASES = ("ClientX", "AsyncClientX")
 _RESOURCE_BASES = ("Resource", "AsyncResource")
+_TOOL_SET_BASES = ("ToolSet", "AsyncToolSet")
 
 
 def set_up_client(
@@ -60,7 +61,7 @@ def set_up_client(
     _check_one_kind(cls, _CLIENT_BASES)
     _check_member_names(cls, base, fix="Rename it, or put it on a Resource mounted on the client.")
     _check_resource_classes(cls)
-    _check_kinds(cls, _CLIENT_BASES)
+    _check_kinds(cls, _CLIENT_BASES, is_async=cls.__clientx_is_async__)
     try:
         if base_url is not None:
             cls.__clientx_base_url__ = parse_base_url(base_url)
@@ -114,7 +115,7 @@ def set_up_resource(
     _check_one_kind(cls, _RESOURCE_BASES)
     _check_member_names(cls, base, fix="Rename it.")
     _check_resource_classes(cls)
-    _check_kinds(cls, _RESOURCE_BASES)
+    _check_kinds(cls, _RESOURCE_BASES, is_async=cls.__clientx_is_async__)
     declared = _declared_resources(cls)
     cls.__clientx_declared__ = {**cls.__clientx_declared__, **declared}
     if prefix is not None:
@@ -141,6 +142,32 @@ def set_up_resource(
     for tool_method in tool_methods.values():  # Each once, though it has a second name.
         tool_method.tags = list(dict.fromkeys([*cls.__clientx_tags__, *tool_method.tags]))
     return list(declared)
+
+
+def set_up_tool_set(cls: type, *, is_async: bool, other_base: type) -> None:
+    """Check a new ``ToolSet`` or ``AsyncToolSet`` subclass's body.
+
+    ``other_base`` is the base of the other kind, which ``cls`` can't subclass
+    too, and it can't be a client or resource, whose ``@tool`` methods are
+    listed already. A tool set has no client to send through, so it can't have
+    endpoints, and its ``@tool`` methods are its kind. A resource in its body
+    raises in the resource's ``__set_name__``, as a tool set isn't a client.
+    """
+    if issubclass(cls, other_base):
+        raise DefinitionError(f"'{cls.__qualname__}' can't subclass both {' and '.join(_TOOL_SET_BASES)}: choose one.")
+    if hasattr(cls, "__clientx_is_async__"):  # Only clients and resources have it.
+        raise DefinitionError(
+            f"'{cls.__qualname__}' can't be both a tool set and a client or resource: list a client's @tool methods "
+            "with list_tools(client) as they are, and use a tool set only for tools that aren't on one."
+        )
+    for value in vars(cls).values():
+        if (endpoint := endpoint_for(value)) is not None:
+            raise DefinitionError(
+                f"Endpoint '{endpoint.signature.qualname}' can't be on '{cls.__qualname__}', a tool set: it has no "
+                "client to send the request through. Put the endpoint on a client or resource, and call it from a "
+                "@tool method here."
+            )
+    _check_kinds(cls, _TOOL_SET_BASES, is_async=is_async)
 
 
 def _class_error_adapter(cls: type, error_model: Any) -> TypeAdapter[Any] | None:
@@ -202,15 +229,16 @@ def _check_one_kind(cls: type, bases: tuple[str, str]) -> None:
         raise DefinitionError(f"'{cls.__qualname__}' can't subclass both {bases[0]} and {bases[1]}: choose one.")
 
 
-def _check_kinds(cls: type[ClientX | AsyncClientX | Resource | AsyncResource], bases: tuple[str, str]) -> None:
+def _check_kinds(cls: type, bases: tuple[str, str], *, is_async: bool) -> None:
     """Raise ``DefinitionError`` for an endpoint or tool of the wrong kind.
 
     ``ClientX`` and ``Resource`` send with a sync ``httpx2.Client``, so their
     endpoints, and the ``@tool`` methods that call them, are ``def`` methods;
-    ``AsyncClientX`` and ``AsyncResource`` ones are ``async def`` methods.
-    Those inherited from a parent class were checked when it was defined.
+    ``AsyncClientX`` and ``AsyncResource`` ones are ``async def`` methods. A
+    ``ToolSet``'s tools are ``def`` methods too, and an ``AsyncToolSet``'s
+    ``async def`` methods. Those inherited from a parent class were checked
+    when it was defined.
     """
-    is_async = cls.__clientx_is_async__
     for value in vars(cls).values():
         endpoint = endpoint_for(value)
         tool_method = tool_method_for(value)

@@ -51,7 +51,7 @@ from clientx import (
 )
 from clientx.lazy import lazy_resource
 from clientx.paging import Cursor
-from clientx.tools import ToolOptions, tool
+from clientx.tools import Tool, ToolOptions, ToolSet, list_tools, tool
 
 
 class User(BaseModel):
@@ -212,6 +212,24 @@ def test_a_declared_resource_keeps_its_type() -> None:
     api = API("https://api.example.com", transport=answering(json={"id": 1, "name": "Ada"}))
     assert_type(api.names.users, Users)
     assert_type(api.names.first(), str)
+
+
+def test_list_tools_takes_a_client_or_a_tool_set() -> None:
+    class Mirrors(ToolSet):
+        def __init__(self, primary: API, replica: API) -> None:
+            self.primary = primary
+            self.replica = replica
+
+        @tool(read_only=True)
+        def user_counts(self) -> tuple[int, int]:
+            """Count the users on each."""
+            return len(self.primary.list_users()), len(self.replica.list_users())
+
+    api = API("https://api.example.com", transport=answering(json=[]))
+    assert_type(list_tools(api), list[Tool])
+    assert_type(list_tools(Mirrors(api, api)), list[Tool])
+    assert_type(Mirrors(api, api).user_counts(), tuple[int, int])
+    list_tools(api.users)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
 
 
 def test_a_lazy_resource_has_its_annotations_type() -> None:

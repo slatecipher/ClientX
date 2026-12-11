@@ -15,14 +15,16 @@ arguments, calls the endpoint and returns JSON-ready data. A failed call raises
 
 ``@tool`` makes a method of the client or a resource a tool too, such as one
 that calls several endpoints and returns what a model needs in one call.
-``ToolOptions``, a verb's ``tool_options=``, sets an endpoint's hints.
+``ToolSet`` and ``AsyncToolSet`` hold ``@tool`` methods that aren't on a
+client, such as tools that use several clients. ``ToolOptions``, a verb's
+``tool_options=``, sets an endpoint's hints.
 
 Nothing here depends on an AI library: register the tools with MCP or another
 framework, which decides how a model sees and calls them.
 """
 
-from clientx._tools import Tool, list_tools, tool
+from clientx._tools import AsyncToolSet, Tool, ToolSet, list_tools, tool
 from clientx._types import ToolOptions
 from clientx.exceptions import ToolError
 
-__all__ = ["Tool", "ToolError", "ToolOptions", "list_tools", "tool"]
+__all__ = ["AsyncToolSet", "Tool", "ToolError", "ToolOptions", "ToolSet", "list_tools", "tool"]

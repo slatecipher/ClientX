@@ -11,7 +11,7 @@ import pytest
 from pydantic import BaseModel, Field, SkipValidation
 
 from clientx import AsyncClientX, ClientX, DefinitionError, File, Header, Json, Query, Resource, Response, method
-from clientx.tools import Tool, ToolError, ToolOptions, list_tools, tool
+from clientx.tools import AsyncToolSet, Tool, ToolError, ToolOptions, ToolSet, list_tools, tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -461,6 +461,64 @@ def test_a_tool_method_is_its_classs_kind() -> None:
             @tool()
             async def fetch(self) -> None:
                 """Fetch something."""
+
+
+def test_a_tool_set_lists_its_tool_methods_over_several_clients(mock_transport: MockTransport) -> None:
+    class API(ClientX):
+        @method.get("/users/{user_id}")
+        def user(self, user_id: int) -> User: ...
+
+    class Mirrors(ToolSet):
+        def __init__(self, primary: API, replica: API) -> None:
+            self.primary = primary
+            self.replica = replica
+
+        @tool(read_only=True)
+        def compare_user(self, user_id: int) -> bool:
+            """Check that the replica has a user as the primary does."""
+            return self.primary.user(user_id) == self.replica.user(user_id)
+
+    primary = API(BASE_URL, transport=mock_transport(json={"id": 7, "name": "Ada"}))
+    replica = API("https://replica.example.com", transport=mock_transport(status=404))
+    [compare] = list_tools(Mirrors(primary, replica))
+    assert (compare.name, compare.kind, compare.read_only) == ("compare_user", "method", True)
+    assert compare.input_schema["properties"] == {"user_id": {"type": "integer"}}
+    with pytest.raises(ToolError, match=re.escape("compare_user: the API answered 404 Not Found to GET /users/")):
+        compare.call({"user_id": 7})
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (
+            "class Set(ToolSet):\n    @method.get('/users')\n    def users(self) -> None: ...",
+            "Endpoint 'Set.users' can't be on 'Set', a tool set: it has no client",
+        ),
+        (
+            "class Set(ToolSet):\n    @tool()\n    async def fetch(self) -> None:\n        'Fetch.'",
+            "Tool 'Set.fetch' is `async def`, so it can't be a tool of 'Set', a ToolSet subclass.",
+        ),
+        (
+            "class Set(AsyncToolSet):\n    @tool()\n    def fetch(self) -> None:\n        'Fetch.'",
+            "Tool 'Set.fetch' is a plain `def`, so it can't be a tool of 'Set', an AsyncToolSet subclass.",
+        ),
+        ("class Set(ToolSet, AsyncToolSet): ...", "'Set' can't subclass both ToolSet and AsyncToolSet"),
+        ("class Set(ToolSet):\n    users = Resource()", "can only be mounted on a ClientX or Resource subclass"),
+        ("class Set(ClientX, ToolSet): ...", "'Set' can't be both a tool set and a client or resource"),
+    ],
+    ids=["endpoint", "async-tool", "sync-tool", "both-kinds", "resource", "client"],
+)
+def test_a_tool_set_is_checked_when_defined(body: str, message: str) -> None:
+    namespace = {
+        "AsyncToolSet": AsyncToolSet,
+        "ClientX": ClientX,
+        "Resource": Resource,
+        "ToolSet": ToolSet,
+        "method": method,
+        "tool": tool,
+    }
+    with pytest.raises(DefinitionError, match=re.escape(message)):
+        exec(body, namespace)  # noqa: S102 - each class is written out as source, the clearest way to list them
 
 
 def test_a_tool_method_gets_its_arguments_as_annotated() -> None:
