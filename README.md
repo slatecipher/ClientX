@@ -146,6 +146,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 - [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): testing a client without the network, and answering by endpoint.
 - [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): where to put the client, resources, models and an MCP server, for small, medium and large APIs.
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): a client's endpoints, and methods of your own, as tools a model can call, with hints, and served over MCP.
+- [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): recommended ways to handle polymorphic endpoints, envelopes, API changes, workflows and sessions, and what ClientX deliberately doesn't support.
 - [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): the errors ClientX raises, and when.
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, with its signature and arguments.
 

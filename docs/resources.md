@@ -51,7 +51,7 @@ With `class Admins(Users, prefix="/admins")`, a new endpoint `@method.get("/{adm
 
 ### Many resources with the same endpoints
 
-Some APIs have dozens of resources with the same endpoints, such as `retrieve`, `page` and `list` on each, differing only in prefix and model. We recommend writing each resource out, by hand or with a script that generates the modules, even though the code repeats.
+Some APIs have dozens of resources with the same endpoints, such as `retrieve`, `page` and `list` on each, differing only in prefix and model. Write each resource out, by hand or with a script that generates the modules, even though the code repeats.
 
 The repetition buys two things. Each endpoint's docstring is its [tool](tools.md) description, so it can name what that resource holds: "Get one berry by ID or name", with a sample name such as `cheri`. And each class reads as the API's documentation, with every request's path, parameters and return type in front of you.
 
