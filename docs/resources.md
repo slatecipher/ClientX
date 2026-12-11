@@ -138,12 +138,13 @@ Names that a client reserves, such as `get` or `headers`, are free for endpoints
 
 Importing a client imports every resource it mounts, and every model those resources use, and ClientX sets up each endpoint then. That takes about a millisecond per endpoint, which a hand-written client doesn't notice. A client with hundreds of resources, such as one generated from a large API's spec, can take seconds to import, even for a script that calls one endpoint.
 
-`lazy_resource` mounts a resource that's imported the first time it's used. Name it as `"package.module:ClassName"`, and annotate the mount with its class, imported only for type checkers:
+`lazy_resource`, from `clientx.lazy`, mounts a resource that's imported the first time it's used. It's in its own module, rather than in `clientx`, because using it is a trade-off to choose deliberately. Name it as `"package.module:ClassName"`, and annotate the mount with its class, imported only for type checkers:
 
 ```python no-check
 from typing import TYPE_CHECKING
 
-from clientx import ClientX, lazy_resource
+from clientx import ClientX
+from clientx.lazy import lazy_resource
 
 if TYPE_CHECKING:
     from my_api._resources.repos import Repos

@@ -19,11 +19,11 @@ from clientx import (
     ClientXOptions,
     DefinitionError,
     Resource,
-    lazy_resource,
     method,
 )
 from clientx._registry import endpoint_for
 from clientx._types import AsyncHttpxClientOptions, BuildRequestKwargs, HttpxClientOptions
+from clientx.lazy import lazy_resource
 from clientx.tools import list_tools, tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]

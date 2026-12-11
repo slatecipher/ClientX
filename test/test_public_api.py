@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import clientx
-from clientx import arguments, exceptions, fastmcp, method, paging, tools
+from clientx import arguments, exceptions, fastmcp, lazy, method, paging, tools
 
 
 def test_package_exports() -> None:
@@ -20,7 +20,6 @@ def test_package_exports() -> None:
             "AsyncResource",
             "ClientX",
             "Resource",
-            "lazy_resource",
             "AsyncClientXOptions",
             "ClientXOptions",
             "AsyncRetryTransport",
@@ -71,6 +70,7 @@ def test_submodule_exports() -> None:
     assert sorted(tools.__all__) == ["Tool", "ToolError", "ToolOptions", "list_tools", "tool"]
     assert fastmcp.__all__ == ["fastmcp_tool"]
     assert paging.__all__ == ["Cursor", "LinkHeader", "NextUrl", "Offset", "PageNumber"]
+    assert lazy.__all__ == ["lazy_resource"]
 
 
 def test_the_reference_page_lists_every_public_name() -> None:
@@ -84,6 +84,7 @@ def test_the_reference_page_lists_every_public_name() -> None:
         *tools.__all__,
         *fastmcp.__all__,
         *paging.__all__,
+        *lazy.__all__,
     }
 
 

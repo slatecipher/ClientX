@@ -6,6 +6,7 @@ Everything public in ClientX is on this page:
 - Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
 - Import the AI tools from `clientx.tools`.
 - Import the `paginate=` strategies from `clientx.paging`: `from clientx.paging import Cursor`, then `paginate=Cursor()`.
+- Import lazy mounts from `clientx.lazy`: `from clientx.lazy import lazy_resource`.
 
 The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
 
@@ -15,7 +16,6 @@ Anything else is internal and can change in any release: modules whose names sta
 |---|---|
 | [`ClientX`](#clientx), [`AsyncClientX`](#asyncclientx) | The base classes for a client. |
 | [`Resource`](#resource), [`AsyncResource`](#asyncresource) | The base classes for a group of endpoints under a path prefix. |
-| [`lazy_resource`](#lazy_resource) | Mounts a resource that's imported the first time it's used. |
 | [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`. |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
@@ -26,6 +26,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
 | [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
+| [`lazy_resource`](#clientxlazy) | From `clientx.lazy`: mounts a resource on a client, imported the first time it's used. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
 | [`__version__`](#__version__) | The installed version. |
 
@@ -125,15 +126,6 @@ class Users(AsyncResource, prefix="/users", tags=["users"]):
 ```
 
 The base class for a group of `async def` endpoints, with the same class arguments as [`Resource`](#resource). It mounts on an `AsyncClientX` or another `AsyncResource`.
-
-## `lazy_resource`
-
-```py
-class GitHub(ClientX, base_url="https://api.github.com"):
-    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
-```
-
-Mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
 
 ## `method`
 
@@ -333,6 +325,17 @@ The strategies a verb's `paginate=` takes. Pick one by how the API points to the
 A call returns a lazy iterator, which an `async def` endpoint's call is awaited for, as in `async for item in await api.items()`: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
 
 A 4xx or 5xx page raises `StatusError`. A page asking for one already fetched, or for a page on another scheme, host or port than the first, raises [`PagingError`](#errors): the client's credentials never go to another server.
+
+## `clientx.lazy`
+
+```py
+from clientx.lazy import lazy_resource
+
+class GitHub(ClientX, base_url="https://api.github.com"):
+    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
+```
+
+`lazy_resource` mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
 
 ## `clientx.tools`
 

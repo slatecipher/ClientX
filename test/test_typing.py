@@ -47,9 +47,9 @@ from clientx import (
     Resource,
     Response,
     Retry,
-    lazy_resource,
     method,
 )
+from clientx.lazy import lazy_resource
 from clientx.paging import Cursor
 from clientx.tools import ToolOptions, tool
 
