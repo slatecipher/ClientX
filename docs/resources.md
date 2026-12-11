@@ -190,25 +190,31 @@ def test_resources_load() -> None:
     load_lazy_resources(GitHub)
 ```
 
-The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already. Change the prefixes to match your package's layout:
+The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already. Set `PACKAGE` to your package's name, and change the module prefixes in `lazy` if its layout differs from the [recommended one](package-layout.md#large-many-resources-and-models):
 
 ```python no-check
 import subprocess
 import sys
 
+PACKAGE = "my_api"
+
+# Run in a new interpreter, with the package's name as its argument.
 CHECK = """
+import importlib
 import sys
 
-import my_api
-
-loaded = [name for name in sys.modules if name.startswith(("my_api._resources.", "my_api.models._"))]
+package = sys.argv[1]
+importlib.import_module(package)
+lazy = (f"{package}._resources.", f"{package}.models._")
+loaded = [name for name in sys.modules if name.startswith(lazy)]
 if loaded:
     sys.exit(f"Imported on import: {loaded}")
 """
 
 
 def test_import_loads_no_resources() -> None:
-    result = subprocess.run([sys.executable, "-c", CHECK], capture_output=True, text=True, timeout=60)  # noqa: S603
+    command = [sys.executable, "-c", CHECK, PACKAGE]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60)  # noqa: S603
     assert result.returncode == 0, result.stderr
 ```
 
