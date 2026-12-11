@@ -405,6 +405,11 @@ def no_self() -> None:
     """Do something."""
 
 
+def generic[T](self: ClientX, value: T) -> list[T]:
+    """Do something."""
+    return [value]
+
+
 def json_named(self: ClientX, json: str) -> None:
     """Do something."""
 
@@ -429,6 +434,7 @@ def _private(self: ClientX) -> None:
         pytest.param(tool(), unannotated, "Tool 'unannotated' needs a return annotation", id="no return annotation"),
         pytest.param(tool(), binary, "Tool 'binary' can't return bytes", id="bytes"),
         pytest.param(tool(), no_self, "Tool 'no_self' needs a positional first parameter", id="no self"),
+        pytest.param(tool(), generic, "Tool 'generic': parameter 'value' holds the type variable T", id="TypeVar"),
         pytest.param(tool(), variadic, "Tool 'variadic' can't take `*user_ids`", id="*args"),
         pytest.param(
             tool(), json_named, "Parameter 'json' has the name of a pydantic BaseModel attribute", id="BaseModel name"

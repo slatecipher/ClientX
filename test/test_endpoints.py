@@ -8,9 +8,9 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
-from pydantic import Secret, SecretStr
+from pydantic import BaseModel, Secret, SecretStr
 
-from clientx import AsyncClientX, ClientX, DefinitionError, Header, Json, Query, Timeout, method
+from clientx import AsyncClientX, ClientX, DefinitionError, Header, Json, Query, Resource, Timeout, method
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -128,6 +128,24 @@ def test_an_endpoints_parameters_are_checked_when_it_is_decorated(source: str, m
     exec(source, namespace)  # noqa: S102 - each signature is written out as source, the clearest way to list them
     with pytest.raises(DefinitionError, match=re.escape(message)):
         method.get("/items")(namespace["call"])  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+
+def test_a_type_variable_in_an_annotation_raises_when_it_is_decorated() -> None:
+    # Decoding as T would validate against its bound, BaseModel, dropping
+    # every field.
+    with pytest.raises(
+        DefinitionError, match=r"Endpoint '.*retrieve': the return annotation holds the type variable T"
+    ):
+
+        class Items[T: BaseModel](Resource, prefix="/items"):
+            @method.get("/{item_id}")
+            def retrieve(self, item_id: int) -> T: ...
+
+    with pytest.raises(DefinitionError, match=r"Endpoint '.*create': parameter 'item' holds the type variable T"):
+
+        class NewItems[T: BaseModel](Resource, prefix="/items"):
+            @method.post()
+            def create(self, item: Annotated[list[T], Json()]) -> None: ...
 
 
 def test_a_verb_without_parentheses_raises_when_it_is_decorated() -> None:

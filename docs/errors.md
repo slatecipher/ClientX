@@ -106,3 +106,5 @@ Its message is written for the model, and never holds the host, the query string
 ## Annotations
 
 ClientX evaluates an endpoint's annotations when the method is decorated, so endpoints work in modules with `from __future__ import annotations`. Like Pydantic, it evaluates them against the module's globals: a type defined inside a function can't be named in a string annotation, and a type defined further down the module isn't defined yet, which raises `DefinitionError` naming the endpoint, with Python's `NameError` as its `__cause__`. Define the models an endpoint uses before its class.
+
+For the same reason, an endpoint's or `@tool` method's annotations can't hold a type variable, such as `-> T` in a generic resource `class Items[T: BaseModel](Resource)`: when the method is decorated, `T` is still the variable, and ClientX would decode against its bound, dropping the fields of the model a subclass means. It raises `DefinitionError` instead. Annotate each endpoint with its concrete type. A generic `type` alias given a type, such as `HeaderValue[int]`, is fine.
