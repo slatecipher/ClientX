@@ -20,6 +20,7 @@ from typing import Any
 from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, Timeout
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter
 
+from clientx._annotations import type_var_in
 from clientx._builder import build_request
 from clientx._decoding import default_decoder, error_adapter, is_stream
 from clientx._headers import check_headers, merge_headers
@@ -225,6 +226,7 @@ class Endpoint:
         self._check_not_a_tool_method()
         self._check_parameters()
         self._check_return_annotation()
+        self._check_type_vars()
         self._check_paginate()
         self._check_stream_response()
         self._check_decoder()
@@ -272,6 +274,11 @@ class Endpoint:
                 f"Endpoint '{self.signature.qualname}' needs a return annotation, such as `-> None` or "
                 "`-> User`: it decides what the endpoint returns."
             )
+
+    def _check_type_vars(self) -> None:
+        """Raise ``DefinitionError`` if an annotation holds a type variable."""
+        if (problem := type_var_in(self.signature)) is not None:
+            raise DefinitionError(f"Endpoint '{self.signature.qualname}': {problem}")
 
     def _check_stream_response(self) -> None:
         """Raise ``DefinitionError`` if ``stream=True`` is misused.

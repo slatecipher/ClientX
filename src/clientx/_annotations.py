@@ -17,6 +17,8 @@ takes one type, ``Annotated`` and ``type`` aliases unwrapped where it matters:
 - A model, dataclass or mapping has fields (``has_fields``, ``fields_of``).
 - ``contains_metadata`` searches a type, and every type inside it, for
   ``Annotated`` metadata, such as a helper (``is_helper``) or ``Send``.
+- ``type_var_in`` finds a type variable in a method's annotations, which
+  ClientX can't fill in.
 """
 
 from __future__ import annotations
@@ -32,8 +34,11 @@ from typing import (
     IO,
     Any,
     Literal,
+    ParamSpec,
     TextIO,
     TypeAliasType,
+    TypeVar,
+    TypeVarTuple,
     Union,
     cast,
     get_args,
@@ -46,7 +51,7 @@ from pydantic import BaseModel, Secret, SecretBytes, SecretStr
 from pydantic.dataclasses import is_pydantic_dataclass
 
 from clientx._arguments import get_httpx_argument
-from clientx._signature import NO_VALUE, unwrap_annotated
+from clientx._signature import NO_VALUE, SignatureInfo, unwrap_annotated
 from clientx._types import Send
 
 # Pydantic's secret types. SecretStr and SecretBytes don't subclass Secret.
@@ -76,6 +81,28 @@ def contains_secret(annotation: Any) -> bool:
     dumps as ``"**********"``.
     """
     return any((cls := class_of(base)) is not None and issubclass(cls, _SECRET_TYPES) for base, _ in _walk(annotation))
+
+
+def type_var_in(signature: SignatureInfo) -> str | None:
+    """Return what's wrong if a type variable is in the annotations.
+
+    The annotations are evaluated when the method is decorated, so a type
+    variable, such as a generic class's ``T``, is still the variable then:
+    pydantic would read it as its bound, or ``Any``, whatever type a subclass
+    gives it. The first parameter, which receives the client or resource, isn't
+    checked: its annotation is never used.
+    """
+    annotations = [(f"parameter '{p.name}'", p.annotation) for p in signature.parameters[1:]]
+    annotations.append(("the return annotation", signature.returns.annotation))
+    for where, annotation in annotations:
+        for base, _ in _walk(annotation):
+            if isinstance(base, TypeVar | ParamSpec | TypeVarTuple):
+                return (
+                    f"{where} holds the type variable {base.__name__}, which ClientX can't fill in: it reads "
+                    f"annotations when the method is decorated, so {base.__name__} would stand for its bound, "
+                    "not the type you mean. Annotate the concrete type."
+                )
+    return None
 
 
 def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iterator[tuple[Any, tuple[Any, ...]]]:

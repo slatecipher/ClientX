@@ -81,6 +81,7 @@ from httpx2 import HTTPError, HTTPStatusError, RequestError, Response
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter, ValidationError
 from pydantic.errors import PydanticInvalidForJsonSchema
 
+from clientx._annotations import type_var_in
 from clientx._class_setup import class_members, is_resource
 from clientx._endpoint import ENDPOINT_EXTENSION, checked_tags
 from clientx._registry import endpoint_for, register_tool_method, tool_method_for
@@ -445,8 +446,8 @@ def tool[F: Callable[..., Any]](
         DefinitionError: If the method is an endpoint, has a private name, has
             no docstring or no return annotation, returns ``bytes``, has no
             positional first parameter, takes ``*args`` or ``**kwargs``, is
-            read-only and destructive, or has a parameter name a pydantic model
-            can't hold, such as ``json``.
+            read-only and destructive, has a type variable in an annotation, or
+            has a parameter name a pydantic model can't hold, such as ``json``.
     """
 
     def decorator(func: F) -> F:
@@ -501,6 +502,8 @@ def _check_tool_method(tool_method: ToolMethod) -> None:
             f"Tool '{name}' needs a return annotation: it's the tool's output schema, and says how its result "
             "becomes JSON. Use `-> None` if it returns nothing."
         )
+    if (problem := type_var_in(signature)) is not None:
+        raise DefinitionError(f"Tool '{name}': {problem}")
     if signature.returns.base_type is bytes:
         raise DefinitionError(
             f"Tool '{name}' can't return bytes: a model can't read binary data, and it may not be text. Return "

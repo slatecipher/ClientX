@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `Tool.kind` is `"endpoint"`, or `"method"` for a `@tool` method, so an app can serve only its `@tool` methods with `[t for t in list_tools(api) if t.kind == "method"]`. See [Choosing tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#choosing-tools).
 
+### Fixed
+
+- A type variable in an endpoint's or `@tool` method's annotations, such as `-> T` in a generic resource, raises `DefinitionError` when the method is decorated. Before, ClientX validated against the type variable's bound, so `-> T` with `T: BaseModel` returned an empty `BaseModel`, dropping every field, with no error.
+
 ## [0.14.0] - 2026-12-10
 
 ### Added
