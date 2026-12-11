@@ -57,7 +57,7 @@ my_api/
 
 `models/__init__.py` re-exports the models, so callers still write `from my_api.models import User`.
 
-If importing the client takes too long, because it has hundreds of resources, mount them with [`lazy_resource`](resources.md#loading-a-resource-on-first-use), so each is imported only when it's first used.
+If importing the client takes too long, because it has hundreds of resources, mount them with [`lazy_resource`](resources.md#loading-a-resource-on-first-use), so each is imported only when it's first used. Its models stay unloaded too only if `models/__init__.py` imports each on first use rather than re-exporting them all at once: see [Keeping models lazy](resources.md#keeping-models-lazy).
 
 ## An MCP server or a command line
 

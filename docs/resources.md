@@ -154,7 +154,9 @@ class GitHub(ClientX, base_url="https://api.github.com"):
     repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
 ```
 
-`import my_api` then leaves `my_api._resources.repos` and its models alone. The first `api.repos` imports it and mounts it on the client class as `repos = Repos()` would have been, so later uses cost nothing more. Type checkers see `api.repos` as a `Repos`.
+`import my_api` then leaves `my_api._resources.repos` alone. The first `api.repos` imports it and mounts it on the client class as `repos = Repos()` would have been, so later uses cost nothing more. Type checkers see `api.repos` as a `Repos`.
+
+On Python 3.15 or later, a [lazy import](https://peps.python.org/pep-0810/), `lazy from my_api._resources.repos import Repos`, can replace the `TYPE_CHECKING` block: ClientX doesn't evaluate a client's annotations, so the import stays lazy. A lazy import alone doesn't defer a mount: `repos = Repos()` uses the class when the client is defined, which imports it.
 
 What you give up is when a mistake shows. The checks a mount runs when the class is defined run on first use instead, so these raise `DefinitionError` then, naming the mount:
 
@@ -164,7 +166,19 @@ What you give up is when a mistake shows. The checks a mount runs when the class
 
 The endpoints themselves are checked when their module is imported, as always. A path without a `:` raises `DefinitionError` right away.
 
-To find those mistakes before a user does, add a test that loads every lazy mount, as each one's first use would:
+A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients. A resource that another one declares is loaded when the client class is defined, to check its class, but that costs nothing extra: the declaring resource imports its class anyway. Mount resources the usual way unless import time matters, so every mistake shows on import.
+
+### Keeping models lazy
+
+A lazy mount defers one import, the resource's module, and with it whatever only that module imports. Models load lazily only if nothing else imports them first, and they're often most of the time: in a client generated from GitHub's spec, about two thirds of it.
+
+- Keep each resource's models in a module that only it imports, such as `models/_repos.py`, as the [package layout for many models](package-layout.md#large-many-resources-and-models) does.
+- If `models/__init__.py` re-exports them, so callers write `from my_api.models import Repo`, it imports every model the first time any resource imports one. Make it import each model on first use instead: on Python 3.15 or later with lazy imports (`lazy from ._repos import Repo`), and before that with a module [`__getattr__`](https://peps.python.org/pep-0562/).
+- Don't import `models` or a resource module from `my_api/__init__.py` or the client's module, except under `TYPE_CHECKING` or as a lazy import.
+
+### Testing a client with lazy mounts
+
+Two tests cover what lazy mounts change. The first finds the mistakes they'd show on first use, by loading every lazy mount on the client class, as each one's first use would:
 
 ```python no-check
 from clientx.lazy import load_lazy_resources
@@ -176,7 +190,23 @@ def test_resources_load() -> None:
     load_lazy_resources(GitHub)
 ```
 
-A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients. A resource that another one declares is loaded when the client class is defined, to check its class, but that costs nothing extra: the declaring resource imports its class anyway. Mount resources the usual way unless import time matters, so every mistake shows on import.
+The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already:
+
+```python no-check
+import subprocess
+import sys
+
+CHECK = """
+import sys
+import my_api
+loaded = [name for name in sys.modules if name.startswith(("my_api._resources.", "my_api.models._"))]
+assert not loaded, loaded
+"""
+
+
+def test_import_loads_no_resources() -> None:
+    subprocess.run([sys.executable, "-c", CHECK], check=True)
+```
 
 ## Using the client's other resources
 

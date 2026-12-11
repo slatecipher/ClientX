@@ -841,3 +841,24 @@ def test_load_lazy_resources_loads_each_and_raises_for_a_broken_one(
     with pytest.raises(DefinitionError, match="Broken.groups' can't be imported"):
         load_lazy_resources(Broken)
     monkeypatch.delitem(sys.modules, "lazy_all")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 15), reason="Lazy imports are new in Python 3.15.")
+def test_a_lazy_import_for_the_annotation_keeps_a_lazy_mount_lazy(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "lazy315_users.py").write_text("from clientx import Resource\n\n\nclass Users(Resource): ...\n")
+    (tmp_path / "lazy315_api.py").write_text(
+        "from clientx import ClientX\n"
+        "from clientx.lazy import lazy_resource\n\n"
+        "lazy from lazy315_users import Users\n\n\n"
+        "class Api(ClientX, base_url='https://api.test'):\n"
+        "    users: Users = lazy_resource('lazy315_users:Users')\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+
+    api = importlib.import_module("lazy315_api").Api()
+    assert "lazy315_users" not in sys.modules
+    assert type(api.users).__name__ == "Users"
+    monkeypatch.delitem(sys.modules, "lazy315_api")
+    monkeypatch.delitem(sys.modules, "lazy315_users")
