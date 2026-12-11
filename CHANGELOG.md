@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-11
+
 ### Added
 
 - `lazy_resource("package.module:ClassName")`, from the new `clientx.lazy` module, mounts a resource on a client that's imported the first time it's used, so a client with hundreds of resources imports in a fraction of the time. A mistake the mount would show on import, such as a path that can't be imported, raises `DefinitionError` on first use instead, and `load_lazy_resources(client_class)`, a helper for the client's tests, loads every lazy mount to find those mistakes before users do. See [Loading a resource on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use).
@@ -194,7 +196,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/slatecipher/ClientX/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/slatecipher/ClientX/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/slatecipher/ClientX/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/slatecipher/ClientX/compare/v0.11.0...v0.12.0
