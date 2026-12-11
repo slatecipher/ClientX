@@ -192,7 +192,7 @@ with ExampleAPI() as api:
 - **Values the API can add to,** such as statuses and kinds: `Literal[...] | str` in a response. A closed `Literal` fails the whole response on a new value, so every user of the client breaks until it's released again. The open one keeps the value, and type checkers still narrow `status == "active"`. Avoid an `Enum` that falls back to `UNKNOWN`: it loses the value.
 - **Parameters:** a closed `Literal`. A value the API adds arrives with the client update that documents it.
 - **New fields** are ignored, Pydantic's default. Use `extra="allow"` only on a model you send back whole, as `Settings` is here. On a model that reaches a tool, the default is safer: the declared fields are all a model sees.
-- **Optional fields:** annotate those the API documents as optional `T | None = None`.
+- **Optional fields:** give those the API documents as optional a `None` default, as `email: str | None = None` does here.
 
 *Principle 3.*
 
