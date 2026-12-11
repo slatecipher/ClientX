@@ -49,6 +49,7 @@ from clientx import (
     Retry,
     method,
 )
+from clientx.lazy import lazy_resource
 from clientx.paging import Cursor
 from clientx.tools import ToolOptions, tool
 
@@ -92,6 +93,12 @@ class API(ClientX):
     def user_names(self, page: int = 1) -> list[str]:
         """List the users' names."""
         return [user.name for user in self.list_users(page)]
+
+
+class LazyAPI(ClientX):
+    # A client in another module would import Users under TYPE_CHECKING and
+    # annotate "Users"; this module is its own.
+    users: Users = lazy_resource(f"{__name__}:Users")
 
 
 class AsyncUsers(AsyncResource, prefix="/users"):
@@ -205,6 +212,12 @@ def test_a_declared_resource_keeps_its_type() -> None:
     api = API("https://api.example.com", transport=answering(json={"id": 1, "name": "Ada"}))
     assert_type(api.names.users, Users)
     assert_type(api.names.first(), str)
+
+
+def test_a_lazy_resource_has_its_annotations_type() -> None:
+    api = LazyAPI("https://api.example.com", transport=answering(json={"id": 1, "name": "Ada"}))
+    assert_type(api.users, Users)
+    assert_type(api.users.get(1), User)
 
 
 def test_streaming_endpoints_return_an_iterator() -> None:

@@ -134,6 +134,92 @@ A resource doesn't refer to the client class, so resources can live in their own
 
 Names that a client reserves, such as `get` or `headers`, are free for endpoints on a resource (see [Endpoint names](endpoints.md#endpoint-names)).
 
+## Loading a resource on first use
+
+Importing a client imports every resource it mounts, and every model those resources use, and ClientX sets up each endpoint then. That takes about a millisecond per endpoint, which a hand-written client doesn't notice. A client with hundreds of resources, such as one generated from a large API's spec, can take seconds to import, even for a script that calls one endpoint.
+
+`lazy_resource`, from `clientx.lazy`, mounts a resource that's imported the first time it's used. It's in its own module, rather than in `clientx`, because using it is a trade-off to choose deliberately. Name it as `"package.module:ClassName"`, and annotate the mount with its class, imported only for type checkers:
+
+```python no-check
+from typing import TYPE_CHECKING
+
+from clientx import ClientX
+from clientx.lazy import lazy_resource
+
+if TYPE_CHECKING:
+    from my_api._resources.repos import Repos
+
+
+class GitHub(ClientX, base_url="https://api.github.com"):
+    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
+```
+
+`import my_api` then leaves `my_api._resources.repos` alone. The first `api.repos` imports it and mounts it on the client class as `repos = Repos()` would have been, so later uses cost nothing more. Type checkers see `api.repos` as a `Repos`.
+
+On Python 3.15 or later, a [lazy import](https://peps.python.org/pep-0810/), `lazy from my_api._resources.repos import Repos`, can replace the `TYPE_CHECKING` block: ClientX doesn't evaluate a client's annotations, so the import stays lazy. A lazy import alone doesn't defer a mount: `repos = Repos()` uses the class when the client is defined, which imports it.
+
+What you give up is when a mistake shows. The checks a mount runs when the class is defined run on first use instead, so these raise `DefinitionError` then, naming the mount:
+
+- A path that can't be imported, or that doesn't name a resource class.
+- A resource of the other kind, such as an `AsyncResource` on a `ClientX`.
+- A resource the lazy one [declares](#using-the-clients-other-resources) that the client doesn't mount.
+
+The endpoints themselves are checked when their module is imported, as always. A path without a `:` raises `DefinitionError` right away.
+
+A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients. A resource that another one declares is loaded when the client class is defined, to check its class, but that costs nothing extra: the declaring resource imports its class anyway. Mount resources the usual way unless import time matters, so every mistake shows on import.
+
+### Keeping models lazy
+
+A lazy mount defers one import, the resource's module, and with it whatever only that module imports. Models load lazily only if nothing else imports them first, and they're often most of the time: in a client generated from GitHub's spec, about two thirds of it.
+
+- Keep each resource's models in a module that only it imports, such as `models/_repos.py`, as the [package layout for many models](package-layout.md#large-many-resources-and-models) does.
+- If `models/__init__.py` re-exports them, so callers write `from my_api.models import Repo`, it imports every model the first time any resource imports one. Make it import each model on first use instead: on Python 3.15 or later with lazy imports (`lazy from ._repos import Repo`), and before that with a module [`__getattr__`](https://peps.python.org/pep-0562/).
+- Don't import `models` or a resource module from `my_api/__init__.py` or the client's module, except under `TYPE_CHECKING` or as a lazy import.
+
+### Testing a client with lazy mounts
+
+Two tests cover what lazy mounts change. The first finds the mistakes they'd show on first use, by loading every lazy mount on the client class, as each one's first use would:
+
+```python no-check
+from clientx.lazy import load_lazy_resources
+
+from my_api import GitHub
+
+
+def test_resources_load() -> None:
+    load_lazy_resources(GitHub)
+```
+
+The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already. Set `PACKAGE` to your package's name, and change the module prefixes in `lazy` if its layout differs from the [recommended one](package-layout.md#large-many-resources-and-models):
+
+```python no-check
+import subprocess
+import sys
+
+PACKAGE = "my_api"
+
+# Run in a new interpreter, with the package's name as its argument.
+CHECK = """
+import importlib
+import sys
+
+package = sys.argv[1]
+importlib.import_module(package)
+lazy = (f"{package}._resources.", f"{package}.models._")
+loaded = [name for name in sys.modules if name.startswith(lazy)]
+if loaded:
+    sys.exit(f"Imported on import: {loaded}")
+"""
+
+
+def test_import_loads_no_resources() -> None:
+    command = [sys.executable, "-c", CHECK, PACKAGE]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60)  # noqa: S603
+    assert result.returncode == 0, result.stderr
+```
+
+The check exits with a message rather than using `assert`, which `PYTHONOPTIMIZE` would switch off in the new interpreter. Ruff's `S603` flags any `subprocess` call; here the command is fixed, so the `noqa` is safe.
+
 ## Using the client's other resources
 
 A resource can use the resources its client mounts. It's an advanced pattern, for work that combines several of them, such as a [plain method](#plain-methods) or a [`@tool` method](tools.md) that gathers several endpoints in one call. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
