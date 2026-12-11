@@ -10,24 +10,27 @@ class SessionAuth(httpx2.Auth):
     """Log in once, send the session ID, and log in again when it expires."""
 
     requires_response_body = True
+    login_path = "/api/auth"
 
-    def __init__(self, login_url: str, password: str) -> None:
-        self._login_url = login_url
+    def __init__(self, password: str) -> None:
         self._password = password
         self._session_id: str | None = None
 
     def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
         if self._session_id is None:
-            self._session_id = self._session_from((yield self._log_in()))
+            self._session_id = self._session_from((yield self._log_in(request)))
         request.headers["X-Session-ID"] = self._session_id
         response = yield request
         if response.status_code == 401:
-            self._session_id = self._session_from((yield self._log_in()))
+            self._session_id = self._session_from((yield self._log_in(request)))
             request.headers["X-Session-ID"] = self._session_id
             yield request
 
-    def _log_in(self) -> httpx2.Request:
-        return httpx2.Request("POST", self._login_url, json={"password": self._password})
+    def _log_in(self, request: httpx2.Request) -> httpx2.Request:
+        # The login goes to the host each request goes to, so the client's base
+        # URL is set in one place. A path starting with / replaces the path and
+        # the query.
+        return httpx2.Request("POST", request.url.join(self.login_path), json={"password": self._password})
 
     @staticmethod
     def _session_from(response: httpx2.Response) -> str:
@@ -48,6 +51,5 @@ class ExampleAPI(ClientX, base_url="https://device.example.com/api"):
 
 
 if __name__ == "__main__":
-    auth = SessionAuth("https://device.example.com/api/auth", password=os.environ["DEVICE_PASSWORD"])
-    with ExampleAPI(auth=auth) as api:
+    with ExampleAPI(auth=SessionAuth(os.environ["DEVICE_PASSWORD"])) as api:
         devices = api.devices()
