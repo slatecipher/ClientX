@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `lazy_resource("package.module:ClassName")`, from the new `clientx.lazy` module, mounts a resource on a client that's imported the first time it's used, so a client with hundreds of resources imports in a fraction of the time. A mistake the mount would show on import, such as a path that can't be imported, raises `DefinitionError` on first use instead. See [Loading a resource on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use).
+- `lazy_resource("package.module:ClassName")`, from the new `clientx.lazy` module, mounts a resource on a client that's imported the first time it's used, so a client with hundreds of resources imports in a fraction of the time. A mistake the mount would show on import, such as a path that can't be imported, raises `DefinitionError` on first use instead, and `load_lazy_resources(client_class)` loads every lazy mount in a test, to find those mistakes first. See [Loading a resource on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use).
 - `Tool.kind` is `"endpoint"`, or `"method"` for a `@tool` method, so an app can serve only its `@tool` methods with `[t for t in list_tools(api) if t.kind == "method"]`. See [Choosing tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#choosing-tools).
 
 ### Fixed

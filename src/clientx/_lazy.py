@@ -12,7 +12,7 @@ back, so each use raises.
 import importlib
 from typing import Any, ClassVar
 
-from clientx._class_setup import check_declared_resources
+from clientx._class_setup import check_declared_resources, class_members
 from clientx._client import AsyncClientX, AsyncResource, ClientX, Resource
 from clientx.exceptions import DefinitionError
 
@@ -43,6 +43,21 @@ def lazy_resource(path: str) -> Any:
         msg = f"lazy_resource needs a path like 'package.module:ClassName', not {path!r}."
         raise DefinitionError(msg)
     return _LazyResource(module, name)
+
+
+def load_lazy_resources(client: type[ClientX | AsyncClientX]) -> None:
+    """Load every lazy mount on a client class, as its first use would.
+
+    Each runs the checks it skipped when the client was defined, so a test that
+    calls this finds a wrong path or a missing mount before a user does. Mounts
+    already loaded are left alone.
+
+    Raises:
+        DefinitionError: For the first lazy mount that fails to load.
+    """
+    for value in class_members(client).values():
+        if isinstance(value, _LazyResource):
+            value.load()
 
 
 class _LazyResource:

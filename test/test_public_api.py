@@ -70,7 +70,7 @@ def test_submodule_exports() -> None:
     assert sorted(tools.__all__) == ["Tool", "ToolError", "ToolOptions", "list_tools", "tool"]
     assert fastmcp.__all__ == ["fastmcp_tool"]
     assert paging.__all__ == ["Cursor", "LinkHeader", "NextUrl", "Offset", "PageNumber"]
-    assert lazy.__all__ == ["lazy_resource"]
+    assert lazy.__all__ == ["lazy_resource", "load_lazy_resources"]
 
 
 def test_the_reference_page_lists_every_public_name() -> None:

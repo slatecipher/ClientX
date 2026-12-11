@@ -23,7 +23,7 @@ from clientx import (
 )
 from clientx._registry import endpoint_for
 from clientx._types import AsyncHttpxClientOptions, BuildRequestKwargs, HttpxClientOptions
-from clientx.lazy import lazy_resource
+from clientx.lazy import lazy_resource, load_lazy_resources
 from clientx.tools import list_tools, tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]
@@ -822,3 +822,22 @@ def test_list_tools_loads_a_lazy_resource(tmp_path: Any, monkeypatch: pytest.Mon
 
     assert [t.name for t in list_tools(Api())] == ["users_get"]
     monkeypatch.delitem(sys.modules, "lazy_tool_users")
+
+
+def test_load_lazy_resources_loads_each_and_raises_for_a_broken_one(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "lazy_all.py").write_text("from clientx import Resource\n\n\nclass Users(Resource): ...\n")
+    monkeypatch.syspath_prepend(tmp_path)
+
+    class Api(ClientX, base_url="https://api.test"):
+        users: Any = lazy_resource("lazy_all:Users")
+
+    class Broken(Api):
+        groups: Any = lazy_resource("lazy_all:Groups")
+
+    load_lazy_resources(Api)
+    assert type(vars(Api)["users"]).__name__ == "Users"
+    with pytest.raises(DefinitionError, match="Broken.groups' can't be imported"):
+        load_lazy_resources(Broken)
+    monkeypatch.delitem(sys.modules, "lazy_all")

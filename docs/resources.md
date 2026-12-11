@@ -164,6 +164,18 @@ What you give up is when a mistake shows. The checks a mount runs when the class
 
 The endpoints themselves are checked when their module is imported, as always. A path without a `:` raises `DefinitionError` right away.
 
+To find those mistakes before a user does, add a test that loads every lazy mount, as each one's first use would:
+
+```python no-check
+from clientx.lazy import load_lazy_resources
+
+from my_api import GitHub
+
+
+def test_resources_load() -> None:
+    load_lazy_resources(GitHub)
+```
+
 A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients. A resource that another one declares is loaded when the client class is defined, to check its class, but that costs nothing extra: the declaring resource imports its class anyway. Mount resources the usual way unless import time matters, so every mistake shows on import.
 
 ## Using the client's other resources

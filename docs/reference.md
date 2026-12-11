@@ -6,7 +6,7 @@ Everything public in ClientX is on this page:
 - Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
 - Import the AI tools from `clientx.tools`.
 - Import the `paginate=` strategies from `clientx.paging`: `from clientx.paging import Cursor`, then `paginate=Cursor()`.
-- Import lazy mounts from `clientx.lazy`: `from clientx.lazy import lazy_resource`.
+- Import lazy mounts from `clientx.lazy`: `from clientx.lazy import lazy_resource, load_lazy_resources`.
 
 The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
 
@@ -26,7 +26,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
 | [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
-| [`lazy_resource`](#clientxlazy) | From `clientx.lazy`: mounts a resource on a client, imported the first time it's used. |
+| [`lazy_resource`, `load_lazy_resources`](#clientxlazy) | From `clientx.lazy`: mounting a resource on a client, imported the first time it's used, and loading every such mount in a test. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
 | [`__version__`](#__version__) | The installed version. |
 
@@ -329,13 +329,17 @@ A 4xx or 5xx page raises `StatusError`. A page asking for one already fetched, o
 ## `clientx.lazy`
 
 ```py
-from clientx.lazy import lazy_resource
+from clientx.lazy import lazy_resource, load_lazy_resources
 
 class GitHub(ClientX, base_url="https://api.github.com"):
     repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
+
+load_lazy_resources(GitHub)
 ```
 
-`lazy_resource` mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
+`lazy_resource` mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource.
+
+`load_lazy_resources(client_class)` loads every lazy mount on a client class, as its first use would, and raises `DefinitionError` for the first that fails. Call it in a test. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
 
 ## `clientx.tools`
 
