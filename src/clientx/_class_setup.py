@@ -80,7 +80,7 @@ def set_up_client(
         cls.__clientx_retry__ = retry
     for endpoint in _claim_endpoints(cls):
         endpoint.set_up_request_plan()
-    _check_declared_resources(cls)
+    check_declared_resources(cls)
 
 
 def set_up_resource(
@@ -338,7 +338,7 @@ def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[R
     return declared
 
 
-def _check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
+def check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
     """Raise ``DefinitionError`` unless ``cls`` mounts what its resources need.
 
     Each resource mounted on ``cls``, directly or through other resources,
@@ -359,9 +359,12 @@ def _check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
 
 
 def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | AsyncResource]]:
-    """Yield each resource mounted on ``cls``, nested ones too, and its path."""
+    """Yield each resource mounted on ``cls``, nested ones too, and its path.
+
+    A lazy mount is skipped: it isn't imported until it's first used.
+    """
     for name, value in class_members(cls).items():
-        if is_resource(value):
+        if is_resource(value) and not getattr(type(value), "__clientx_lazy__", False):
             mounted = f"{path}.{name}"
             yield mounted, value
             yield from _mounted_resources(type(value), mounted)

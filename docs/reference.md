@@ -15,6 +15,7 @@ Anything else is internal and can change in any release: modules whose names sta
 |---|---|
 | [`ClientX`](#clientx), [`AsyncClientX`](#asyncclientx) | The base classes for a client. |
 | [`Resource`](#resource), [`AsyncResource`](#asyncresource) | The base classes for a group of endpoints under a path prefix. |
+| [`lazy_resource`](#lazy_resource) | Mounts a resource that's imported the first time it's used. |
 | [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`. |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
@@ -124,6 +125,15 @@ class Users(AsyncResource, prefix="/users", tags=["users"]):
 ```
 
 The base class for a group of `async def` endpoints, with the same class arguments as [`Resource`](#resource). It mounts on an `AsyncClientX` or another `AsyncResource`.
+
+## `lazy_resource`
+
+```py
+class GitHub(ClientX, base_url="https://api.github.com"):
+    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
+```
+
+Mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
 
 ## `method`
 

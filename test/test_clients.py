@@ -1,7 +1,9 @@
 """Clients and resources: setup, class-body rules, and settings."""
 
+import importlib
 import inspect
 import re
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -17,11 +19,12 @@ from clientx import (
     ClientXOptions,
     DefinitionError,
     Resource,
+    lazy_resource,
     method,
 )
 from clientx._registry import endpoint_for
 from clientx._types import AsyncHttpxClientOptions, BuildRequestKwargs, HttpxClientOptions
-from clientx.tools import tool
+from clientx.tools import list_tools, tool
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -682,3 +685,140 @@ def test_client_options_list_every_keyword_of_the_client(
     own = {p.name for p in parameters if p.kind is p.KEYWORD_ONLY}
     assert typed_dict.__required_keys__ == frozenset()
     assert typed_dict.__optional_keys__ == own | httpx_options.__optional_keys__
+
+
+def test_lazy_resource_is_imported_on_first_use(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    (tmp_path / "lazy_users.py").write_text(
+        "from clientx import Resource, Response, method\n\n\n"
+        "class Users(Resource, prefix='/users'):\n"
+        "    @method.get('/{user_id}')\n"
+        "    def get(self, user_id: int) -> Response: ...\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+
+    class Api(ClientX, base_url="https://api.test"):
+        users: Any = lazy_resource("lazy_users:Users")
+
+    assert "lazy_users" not in sys.modules
+    sent: list[httpx2.Request] = []
+    Api(transport=mock_transport(sent)).users.get(1)
+    assert sent[0].url == "https://api.test/users/1"
+    assert "lazy_users" in sys.modules
+    monkeypatch.delitem(sys.modules, "lazy_users")
+
+
+def test_lazy_resource_of_the_other_kind_raises_on_first_use(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "lazy_async_users.py").write_text(
+        "from clientx import AsyncResource\n\n\nclass Users(AsyncResource): ...\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+
+    class Api(ClientX):
+        users: Any = lazy_resource("lazy_async_users:Users")
+
+    with pytest.raises(DefinitionError, match="AsyncResource 'Users' can only be mounted on an AsyncClientX"):
+        _ = Api("https://api.test").users
+    monkeypatch.delitem(sys.modules, "lazy_async_users")
+
+
+def test_lazy_resource_declared_by_a_mounted_resource_is_checked(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    (tmp_path / "lazy_dns.py").write_text(
+        "from clientx import Resource, Response, method\n\n\n"
+        "class Dns(Resource, prefix='/dns'):\n"
+        "    @method.get('/blocking')\n"
+        "    def blocking(self) -> Response: ...\n\n\n"
+        "class Other(Resource): ...\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    dns_class = importlib.import_module("lazy_dns").Dns
+
+    class Stats(Resource):
+        dns: dns_class  # pyright: ignore[reportInvalidTypeForm]
+
+    class Api(ClientX, base_url="https://api.test"):
+        stats = Stats()
+        dns: Any = lazy_resource("lazy_dns:Dns")
+
+    with pytest.raises(DefinitionError, match="must mount one there, but it mounts Other"):
+
+        class Wrong(ClientX, base_url="https://api.test"):  # pyright: ignore[reportUnusedClass]
+            stats = Stats()
+            dns: Any = lazy_resource("lazy_dns:Other")
+
+    sent: list[httpx2.Request] = []
+    Api(transport=mock_transport(sent)).stats.dns.blocking()
+    assert sent[0].url == "https://api.test/dns/blocking"
+    monkeypatch.delitem(sys.modules, "lazy_dns")
+
+
+def test_lazy_resource_declaring_an_unmounted_resource_raises_on_first_use(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "lazy_stats.py").write_text(
+        "from clientx import Resource\n\n\nclass Dns(Resource): ...\n\n\nclass Stats(Resource):\n    dns: Dns\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+
+    class Api(ClientX, base_url="https://api.test"):
+        stats: Any = lazy_resource("lazy_stats:Stats")
+
+    for _ in range(2):  # Not mounted by the first failure.
+        with pytest.raises(DefinitionError, match="Api.stats' declares the resource Dns as 'dns'"):
+            _ = Api().stats
+    monkeypatch.delitem(sys.modules, "lazy_stats")
+
+
+def test_lazy_resource_goes_on_a_client() -> None:
+    with pytest.raises(DefinitionError, match="Stats.dns': a lazy mount goes on a ClientX or AsyncClientX"):
+
+        class Stats(Resource):  # pyright: ignore[reportUnusedClass]
+            dns: Any = lazy_resource("lazy_dns:Dns")
+
+
+def test_lazy_resource_needs_a_module_and_class_name() -> None:
+    with pytest.raises(DefinitionError, match="lazy_resource needs a path like 'package.module:ClassName'"):
+        lazy_resource("no-colon")
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("lazy_nowhere:Users", "can't be imported: No module named 'lazy_nowhere'"),
+        ("json:Nowhere", "can't be imported: module 'json' has no attribute 'Nowhere'"),
+        ("json:JSONDecoder", "isn't a Resource or AsyncResource subclass"),
+    ],
+)
+def test_lazy_resource_that_cant_be_loaded_raises_on_first_use(path: str, message: str) -> None:
+    class Api(ClientX, base_url="https://api.test"):
+        users: Any = lazy_resource(path)
+
+    with pytest.raises(DefinitionError, match=re.escape(f"lazy_resource({path!r}) on '") + ".*Api.users' " + message):
+        _ = Api().users
+
+
+def test_lazy_resource_assigned_after_the_class_raises_on_first_use() -> None:
+    class Api(ClientX, base_url="https://api.test"): ...
+
+    Api.users = lazy_resource("json:JSONDecoder")  # pyright: ignore[reportAttributeAccessIssue]
+    with pytest.raises(DefinitionError, match="isn't mounted: assign it in a client's class body"):
+        _ = Api().users  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_list_tools_loads_a_lazy_resource(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "lazy_tool_users.py").write_text(
+        "from clientx import Resource, method\n\n\n"
+        "class Users(Resource, prefix='/users'):\n"
+        "    @method.get('/{user_id}')\n"
+        "    def get(self, user_id: int) -> dict[str, int]: ...\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+
+    class Api(ClientX, base_url="https://api.test"):
+        users: Any = lazy_resource("lazy_tool_users:Users")
+
+    assert [t.name for t in list_tools(Api())] == ["users_get"]
+    monkeypatch.delitem(sys.modules, "lazy_tool_users")

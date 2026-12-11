@@ -20,6 +20,7 @@ def test_package_exports() -> None:
             "AsyncResource",
             "ClientX",
             "Resource",
+            "lazy_resource",
             "AsyncClientXOptions",
             "ClientXOptions",
             "AsyncRetryTransport",

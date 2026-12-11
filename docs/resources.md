@@ -134,6 +134,37 @@ A resource doesn't refer to the client class, so resources can live in their own
 
 Names that a client reserves, such as `get` or `headers`, are free for endpoints on a resource (see [Endpoint names](endpoints.md#endpoint-names)).
 
+## Loading a resource on first use
+
+Importing a client imports every resource it mounts, and every model those resources use, and ClientX sets up each endpoint then. That takes about a millisecond per endpoint, which a hand-written client doesn't notice. A client with hundreds of resources, such as one generated from a large API's spec, can take seconds to import, even for a script that calls one endpoint.
+
+`lazy_resource` mounts a resource that's imported the first time it's used. Name it as `"package.module:ClassName"`, and annotate the mount with its class, imported only for type checkers:
+
+```python no-check
+from typing import TYPE_CHECKING
+
+from clientx import ClientX, lazy_resource
+
+if TYPE_CHECKING:
+    from my_api._resources.repos import Repos
+
+
+class GitHub(ClientX, base_url="https://api.github.com"):
+    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
+```
+
+`import my_api` then leaves `my_api._resources.repos` and its models alone. The first `api.repos` imports it and mounts it on the client class as `repos = Repos()` would have been, so later uses cost nothing more. Type checkers see `api.repos` as a `Repos`.
+
+What you give up is when a mistake shows. The checks a mount runs when the class is defined run on first use instead, so these raise `DefinitionError` then, naming the mount:
+
+- A path that can't be imported, or that doesn't name a resource class.
+- A resource of the other kind, such as an `AsyncResource` on a `ClientX`.
+- A resource the lazy one [declares](#using-the-clients-other-resources) that the client doesn't mount.
+
+The endpoints themselves are checked when their module is imported, as always. A path without a `:` raises `DefinitionError` right away.
+
+A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients. A resource that another one declares is loaded when the client class is defined, to check its class, but that costs nothing extra: the declaring resource imports its class anyway. Mount resources the usual way unless import time matters, so every mistake shows on import.
+
 ## Using the client's other resources
 
 A resource can use the resources its client mounts. It's an advanced pattern, for work that combines several of them, such as a [plain method](#plain-methods) or a [`@tool` method](tools.md) that gathers several endpoints in one call. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
