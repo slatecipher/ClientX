@@ -190,7 +190,7 @@ def test_resources_load() -> None:
     load_lazy_resources(GitHub)
 ```
 
-The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already:
+The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already. Change the prefixes to match your package's layout:
 
 ```python no-check
 import subprocess
@@ -198,15 +198,21 @@ import sys
 
 CHECK = """
 import sys
+
 import my_api
+
 loaded = [name for name in sys.modules if name.startswith(("my_api._resources.", "my_api.models._"))]
-assert not loaded, loaded
+if loaded:
+    sys.exit(f"Imported on import: {loaded}")
 """
 
 
 def test_import_loads_no_resources() -> None:
-    subprocess.run([sys.executable, "-c", CHECK], check=True)
+    result = subprocess.run([sys.executable, "-c", CHECK], capture_output=True, text=True, timeout=60)  # noqa: S603
+    assert result.returncode == 0, result.stderr
 ```
+
+The check exits with a message rather than using `assert`, which `PYTHONOPTIMIZE` would switch off in the new interpreter. Ruff's `S603` flags any `subprocess` call; here the command is fixed, so the `noqa` is safe.
 
 ## Using the client's other resources
 
