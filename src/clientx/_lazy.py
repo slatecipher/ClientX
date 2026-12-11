@@ -46,11 +46,13 @@ def lazy_resource(path: str) -> Any:
 
 
 def load_lazy_resources(client: type[ClientX | AsyncClientX]) -> None:
-    """Load every lazy mount on a client class, as its first use would.
+    """Load every lazy mount on a client class, for the client's tests.
 
-    Each runs the checks it skipped when the client was defined, so a test that
-    calls this finds a wrong path or a missing mount before a user does. Mounts
-    already loaded are left alone.
+    Lazy mounts show their mistakes on first use, so a test that calls this
+    finds a wrong path or a missing mount before a user does: each mount runs
+    the checks it skipped when the client was defined. Mounts already loaded
+    are left alone. It isn't meant for the client itself, where it would load
+    every resource up front.
 
     Raises:
         DefinitionError: For the first lazy mount that fails to load.

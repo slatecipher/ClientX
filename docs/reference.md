@@ -26,7 +26,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
 | [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
-| [`lazy_resource`, `load_lazy_resources`](#clientxlazy) | From `clientx.lazy`: mounting a resource on a client, imported the first time it's used, and loading every such mount in a test. |
+| [`lazy_resource`, `load_lazy_resources`](#clientxlazy) | From `clientx.lazy`: mounting a resource on a client, imported the first time it's used, and a test helper that loads every such mount. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
 | [`__version__`](#__version__) | The installed version. |
 
@@ -334,12 +334,15 @@ from clientx.lazy import lazy_resource, load_lazy_resources
 class GitHub(ClientX, base_url="https://api.github.com"):
     repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
 
-load_lazy_resources(GitHub)
+
+# In the client's tests:
+def test_resources_load() -> None:
+    load_lazy_resources(GitHub)
 ```
 
 `lazy_resource` mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource.
 
-`load_lazy_resources(client_class)` loads every lazy mount on a client class, as its first use would, and raises `DefinitionError` for the first that fails. Call it in a test. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
+`load_lazy_resources(client_class)` is for a client's tests, not for the client itself. Lazy mounts show their mistakes on first use, so a broken one could ship unnoticed. This test finds it first: it loads every lazy mount on the client class, as each one's first use would, and raises `DefinitionError` for the first that fails. Calling it in a program would load every resource up front, undoing what lazy mounts save. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
 
 ## `clientx.tools`
 
