@@ -11,6 +11,6 @@ One page per topic. Start with the [README](../README.md) for an overview, insta
 - [Testing](testing.md): testing a client without the network.
 - [Recommended package layout](package-layout.md): where to put the client, resources, models and an MCP server, for small, medium and large APIs.
 - [AI tools](tools.md): a client's endpoints as tools a model can call.
-- [Design patterns](patterns.md): recommended ways to handle polymorphic endpoints, envelopes, API changes, workflows, sessions and more, and what we deliberately don't support.
+- [Design patterns](patterns.md): recommended ways to handle polymorphic endpoints, envelopes, API changes, workflows, sessions and more, and what ClientX deliberately doesn't support.
 - [Errors](errors.md): the errors ClientX raises, and when.
 - [API reference](reference.md): every public name, with its signature and arguments.

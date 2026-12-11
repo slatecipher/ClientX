@@ -1,6 +1,6 @@
 # Design Patterns
 
-Recommended ways to solve problems that come up when writing a client, and what we deliberately don't support. Each entry says when you need it, what to do, and why. Where another page covers the details, the entry links there.
+Recommended ways to solve problems that come up when writing a client, and what ClientX deliberately doesn't support. Each entry says when you need it, what to do, and why. Where another page covers the details, the entry links there.
 
 ## Principles
 
@@ -236,9 +236,9 @@ with ExampleAPI() as api:
 
 **When:** always. Test with a mock transport, and [answer by endpoint](testing.md#answering-by-endpoint) rather than by URL. See [Testing](testing.md). A client with lazy mounts also needs [its own two tests](resources.md#testing-a-client-with-lazy-mounts). *Principle 5: the transport is httpx2's, so a test swaps it.*
 
-## What we don't support
+## What ClientX doesn't support
 
-Each of these was considered and declined. The alternative is what we recommend instead.
+Each of these was considered and declined. The alternative is the recommended way instead.
 
 | Not supported | Why | Instead |
 |---|---|---|
