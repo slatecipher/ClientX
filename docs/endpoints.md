@@ -134,10 +134,10 @@ A `ClientX` is an `httpx2.Client`, so an endpoint or mounted resource on a clien
 
 An endpoint belongs to the class whose body it's in. It can have a second name there (`QueryDevices = query_devices`), which sends the same request. Putting it in another client's or resource's body raises `DefinitionError`, since that class's prefix would change its path too: declare it again there.
 
-An endpoint's name hides any other meaning of that name for the rest of the class body:
+An endpoint's name, like any name the class body binds, such as a mounted resource's (`type = TypeResource()`), hides any other meaning of that name for the rest of the class body:
 
 - If you import the decorators themselves (`from clientx.method import get`), an endpoint named like one, such as `get`, replaces it, so a later `@get(...)` fails when the class is defined. Decorating with `@method.get(...)`, as these docs do, avoids that.
-- If an endpoint is named `list` (or `dict`, `type`...), a later `list[Post]` in an annotation or a decorator argument fails when the class is defined: `TypeError: 'function' object is not subscriptable`. Pyright reports it too. Define that endpoint last in the class, or write `builtins.list[Post]` after it.
+- If an endpoint or mounted resource is named after a builtin, such as `list`, `dict` or `type`, a later `list[Post]` in an annotation or a decorator argument fails when the class is defined: `TypeError: 'function' object is not subscriptable`, or `'TypeResource' object is not subscriptable` for a resource. Pyright reports it too. Define that name last in the class, or write `builtins.list[Post]` after it.
 
 ## Requests without an endpoint
 

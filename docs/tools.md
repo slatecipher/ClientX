@@ -286,7 +286,7 @@ The FastMCP tool keeps what ClientX describes:
 
 - **Schemas:** the tool's `input_schema` is what the model sees, as it is. FastMCP passes the model's arguments through, and the ClientX tool validates them as `call()` does: leniently, and passing only the arguments the model gave.
 - **Results:** a result goes back as structured content, and as text: a string as it is, anything else as JSON. MCP needs an output schema that describes an object, so a result that isn't one, such as a list, is wrapped as `{"result": ...}`, marked as FastMCP marks its own, so FastMCP's client unwraps it.
-- **Hints and tags:** `read_only`, `destructive` and `idempotent` become MCP's `readOnlyHint`, `destructiveHint` and `idempotentHint`, and the tool's tags become FastMCP's.
+- **Hints and tags:** `read_only`, `destructive` and `idempotent` become MCP's `readOnlyHint`, `destructiveHint` and `idempotentHint`, and the tool's tags become FastMCP's. In Python, FastMCP 4 names them `read_only_hint`, `destructive_hint` and `idempotent_hint` on the tool's `annotations`; its camelCase attributes are deprecated.
 - **Errors:** a `ToolError`'s message reaches the model, as the tool's error. Any other exception, such as a decoder's own, reaches it as a message that names only its type, such as `products failed unexpectedly (RuntimeError).`: FastMCP would otherwise show the exception's message, which can hold a URL or a credential. The original exception is the cause, for the server's logs.
 - **Sync clients:** a `ClientX` tool's `call()` runs in a worker thread, so it doesn't block the server. An `AsyncClientX` suits a server best: its calls run on the server's event loop.
 

@@ -34,6 +34,8 @@ my_api/
     py.typed
 ```
 
+When an API has dozens of small resources, put each group of them in one module instead (`_resources/pokemon.py` holding `Pokemon`, `Ability` and `Type`), so the folder stays readable.
+
 A resource that [uses the client's other resources](resources.md#using-the-clients-other-resources) imports their classes from their modules.
 
 ## Large: many resources and models
