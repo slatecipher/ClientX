@@ -333,6 +333,7 @@ with ShopAPI() as api:
 
 - Without `@tool`, it's a [plain method](resources.md#plain-methods): callable from code, but not a tool.
 - For a task that spans resources, [declare the resources it uses](resources.md#using-the-clients-other-resources).
+- For a task that spans clients, see [Workflows across clients](#workflows-across-clients).
 
 *Principle 4. Details: [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints).*
 
@@ -404,6 +405,63 @@ with ExampleAPI.for_region("eu") as api:
 - Pick the host from a fixed set, never from a string the caller passes: the client sends its credentials there.
 
 *Principle 1. Details: [Constructors of your own](configuration.md#constructors-of-your-own).*
+
+### Workflows across clients
+
+**When:** a task uses two APIs, or two hosts of one, such as an order in a shop and its parcel with the carrier.
+
+A client's methods get that client as `self`. Put the task on a `ToolSet` instead, which holds clients created separately and isn't a client itself:
+
+<!-- docs_src/patterns/tool_set.py -->
+```python
+from clientx import ClientX, method
+from clientx.tools import ToolSet, list_tools, tool
+from pydantic import BaseModel
+
+
+class Order(BaseModel):
+    id: int
+    tracking_number: str
+
+
+class Parcel(BaseModel):
+    status: str
+
+
+class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
+    @method.get("/orders/{order_id}")
+    def order(self, order_id: int) -> Order:
+        """Fetch an order, with its parcel's tracking number."""
+        ...
+
+
+class CarrierAPI(ClientX, base_url="https://api.carrier.example.com"):
+    @method.get("/parcels/{tracking_number}")
+    def parcel(self, tracking_number: str) -> Parcel:
+        """Fetch a parcel's status."""
+        ...
+
+
+class Delivery(ToolSet):
+    def __init__(self, shop: ShopAPI, carrier: CarrierAPI) -> None:
+        self.shop = shop
+        self.carrier = carrier
+
+    @tool(read_only=True)
+    def track_order(self, order_id: int) -> Parcel:
+        """Find where an order is: its parcel's status with the carrier."""
+        return self.carrier.parcel(self.shop.order(order_id).tracking_number)
+
+
+shop, carrier = ShopAPI(), CarrierAPI()
+tools = list_tools(shop) + list_tools(Delivery(shop, carrier))
+```
+
+- The clients are created wherever you like, then passed in. ClientX doesn't open or close them.
+- `list_tools` lists only the tool set's `@tool` methods: add each client's own tools that a model should have.
+- A tool set has no endpoints. For `async def` tools, subclass `AsyncToolSet`.
+
+*Principle 4. Details: [Tools that use several clients](tools.md#tools-that-use-several-clients).*
 
 ## Authentication and reliability
 
