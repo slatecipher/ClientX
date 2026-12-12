@@ -234,6 +234,49 @@ with ExampleAPI() as api:
 
 *Principle 3. Details: [Dump options](requests.md#dump-options).*
 
+### Resources that may not exist
+
+**When:** a 404 is an answer, not an error, such as looking up a user who may not exist.
+
+Keep the endpoint raising, and add a plain method that returns `None` for a 404:
+
+<!-- docs_src/patterns/missing_resources.py -->
+```python
+from clientx import ClientX, StatusError, method
+from pydantic import BaseModel
+
+
+class User(BaseModel):
+    id: int
+    name: str
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users/{user_id}")
+    def user(self, user_id: int) -> User:
+        """Fetch one user by ID."""
+        ...
+
+    def find_user(self, user_id: int) -> User | None:
+        """Fetch one user by ID, or ``None`` if there's no such user."""
+        try:
+            return self.user(user_id)
+        except StatusError as error:
+            if error.response.status_code == 404:
+                return None
+            raise
+
+
+with ExampleAPI() as api:
+    user = api.find_user(42)
+```
+
+- A 404 also comes from a wrong base URL, a missing prefix or a moved route. If the endpoint returned `None` for every 404, those bugs would look like a missing user on every call. Here only `find_user`'s callers choose that reading, and `user` still fails loudly.
+- As a [tool](tools.md), `user` keeps its `ToolError`, with the API's own message, rather than handing the model a `null`.
+- Other errors still raise, with their [`error_model`](responses.md#error-bodies) body decoded.
+
+*Principles 1 and 4. Details: [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses).*
+
 ## Structuring a client
 
 ### Many resources with the same endpoints
@@ -480,7 +523,7 @@ import os
 from collections.abc import Generator
 
 import httpx2
-from clientx import ClientX, method
+from clientx import ClientX, method, raise_for_status
 from pydantic import BaseModel
 
 
@@ -512,7 +555,7 @@ class SessionAuth(httpx2.Auth):
 
     @staticmethod
     def _session_from(response: httpx2.Response) -> str:
-        response.raise_for_status()
+        raise_for_status(response)  # StatusError for a failed login, as an endpoint raises
         return response.json()["session_id"]
 
 
@@ -535,6 +578,7 @@ if __name__ == "__main__":
 
 - Never put credentials in `headers=` or an endpoint parameter: a fixed value can't refresh, and every caller would pass it.
 - The login URL comes from each request, so the client's base URL is the only place the host is set.
+- A failed login raises the `StatusError` an endpoint raises, with [`raise_for_status`](responses.md#errors-outside-an-endpoint), so `except StatusError` catches both. Pass it the API's `error_model=` to decode the body too.
 - [gravitywell](https://github.com/slatecipher/gravitywell)'s `PiHoleAuth` is a complete version: concurrent requests share one login, the login keeps the client's `User-Agent`, and the client logs out when it closes.
 
 *Principle 5. Details: [Authentication](configuration.md#authentication).*
@@ -683,4 +727,5 @@ Each of these was considered and declined. The alternative is the recommended wa
 | Endpoint templates, factories and generic base resources | Every resource would share one docstring, and so one tool description, and inherited endpoints keep the parent's path | Write each out, or generate them ([Many resources](#many-resources-with-the-same-endpoints)) |
 | One definition for sync and async | It would change how endpoints are written, and methods with real bodies would still be written twice | Write both, or generate one from the other, as httpx2 does |
 | Credentials in `headers=` or endpoint parameters | A fixed value can't refresh a token or retry after a 401, and a parameter makes every caller pass it. `headers=` rejects `Authorization` | `auth=` ([Sessions and tokens](#sessions-and-tokens)) |
+| A status mapped to a return value on the endpoint, such as `None` for a 404 | A 404 from a wrong URL or route would look like a missing resource, silently | A plain method that catches `StatusError` ([Resources that may not exist](#resources-that-may-not-exist)) |
 | Pre-encoded path values | ClientX encodes every path value, so `%` would be encoded again | Pass the raw value ([Path parameters](requests.md#path-parameters)) |

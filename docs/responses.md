@@ -358,3 +358,71 @@ with UsersAPI("https://api.example.com") as api:
 - A body that doesn't fit, such as a proxy's HTML page for a 502, still raises `StatusError`, with `body` as `None` and Pydantic's `ValidationError` as its `__cause__`. Without an `error_model`, `body` is always `None`.
 - `body` is typed `Any`, since type checkers can't tell which model an `except` gets: check it with `isinstance`, as above, and they narrow it to that model.
 - An endpoint with `raise_for_status=False` never raises `StatusError`, so its own `error_model=` raises `DefinitionError`.
+
+### Errors outside an endpoint
+
+Some responses don't go through an endpoint's check, such as the login an [`httpx2.Auth`](configuration.md#authentication) flow sends, a request you send with the client's own methods, or an endpoint's response with `raise_for_status=False`. httpx2's `response.raise_for_status()` raises a plain `HTTPStatusError` for them, without a `body`. `raise_for_status(response, error_model=...)`, from `clientx`, raises `StatusError` as an endpoint would:
+
+<!-- docs_src/responses/raise_for_status_outside.py -->
+```python
+import os
+from collections.abc import Generator
+
+import httpx2
+from clientx import ClientX, StatusError, method, raise_for_status
+from pydantic import BaseModel
+
+
+class Problem(BaseModel):
+    """The API's error body, such as {"error": "bad_password", "message": "..."}."""
+
+    error: str
+    message: str
+
+
+class TokenAuth(httpx2.Auth):
+    """Log in for a token, then send it."""
+
+    requires_response_body = True
+
+    def __init__(self, password: str) -> None:
+        self._password = password
+
+    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
+        login = httpx2.Request("POST", request.url.join("/auth"), json={"password": self._password})
+        response = yield login
+        # A wrong password raises StatusError, with body as a Problem.
+        raise_for_status(response, error_model=Problem)
+        request.headers["Authorization"] = f"Bearer {response.json()['token']}"
+        yield request
+
+
+class DevicesAPI(ClientX, error_model=Problem):
+    @method.get("/devices")
+    def devices(self) -> list[str]: ...
+
+
+if __name__ == "__main__":
+    with DevicesAPI("https://device.example.com", auth=TokenAuth(os.environ["DEVICE_PASSWORD"])) as api:
+        try:
+            devices = api.devices()
+        except StatusError as error:  # The login's error or the endpoint's, in one shape.
+            if isinstance(error.body, Problem):
+                print(error.response.status_code, error.body.error, error.body.message)
+            else:  # None: the body didn't fit, such as a proxy's HTML error page
+                print(error.response.status_code, error.response.text[:200])
+```
+
+- It raises wherever httpx2's method does, for any status but 2xx, with the same message, and returns the response otherwise. So it can replace httpx2's call without letting through a response it used to stop, such as a redirected login.
+- `error_model=` takes what a verb's does, except `False`: leave it out, or pass `None`, and it still raises `StatusError`, with `body` as `None`, so `except StatusError` catches every error. A type Pydantic can't validate raises `DefinitionError`.
+- It needs the body read to decode it, or it raises httpx2's `ResponseNotRead`. An auth flow gets it read with `requires_response_body = True`, as above.
+- An `httpx2.Auth` doesn't know its client, so pass the model it uses, even when the client class has the same one.
+- For an endpoint with `raise_for_status=False`, handle the statuses you expect, then pass the response on, so the rest raise as they would without the flag:
+  ```python no-check
+  response = api.get_file(name)  # -> Response, raise_for_status=False
+  if response.status_code == 404:
+      return None
+  raise_for_status(response, error_model=Problem)
+  ```
+  For an endpoint with a typed result, catching `StatusError` keeps the result typed instead (see [Resources that may not exist](patterns.md#resources-that-may-not-exist)).
+- Don't call it in a response event hook. Hooks run for endpoints' requests too, before an endpoint's own check, so it would decode their errors with the wrong model and raise for an endpoint with `raise_for_status=False`.

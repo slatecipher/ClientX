@@ -156,4 +156,4 @@ with ExampleAPI("https://api.example.com") as api:
     response.raise_for_status()
 ```
 
-These are httpx2's methods, so they return the `httpx2.Response` as it is: nothing is decoded, and a 4xx or 5xx response doesn't raise until you call `raise_for_status()`. For a call you make more than once, declare an endpoint.
+These are httpx2's methods, so they return the `httpx2.Response` as it is: nothing is decoded, and a 4xx or 5xx response doesn't raise until you call `raise_for_status()`. ClientX's [`raise_for_status(response, error_model=...)`](responses.md#errors-outside-an-endpoint) raises the `StatusError` an endpoint would instead. For a call you make more than once, declare an endpoint.

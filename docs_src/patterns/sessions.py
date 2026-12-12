@@ -2,7 +2,7 @@ import os
 from collections.abc import Generator
 
 import httpx2
-from clientx import ClientX, method
+from clientx import ClientX, method, raise_for_status
 from pydantic import BaseModel
 
 
@@ -34,7 +34,7 @@ class SessionAuth(httpx2.Auth):
 
     @staticmethod
     def _session_from(response: httpx2.Response) -> str:
-        response.raise_for_status()
+        raise_for_status(response)  # StatusError for a failed login, as an endpoint raises
         return response.json()["session_id"]
 
 

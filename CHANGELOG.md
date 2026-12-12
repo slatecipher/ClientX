@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `raise_for_status(response, error_model=...)`, from `clientx`, raises the `StatusError` an endpoint raises for a response no endpoint raised for, such as the login an `httpx2.Auth` flow sends, `api.get(...)`'s, or an endpoint's with `raise_for_status=False`, so `except StatusError` catches a failed login too. It raises wherever httpx2's `response.raise_for_status()` does, for any status but 2xx, with the same message, decodes the body into `error_model` as an endpoint does, and returns the response otherwise. See [Errors outside an endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-outside-an-endpoint).
 - `ToolSet` and `AsyncToolSet`, from `clientx.tools`, hold `@tool` methods that aren't on a client, such as tools that use two or more APIs, or a primary and a replica, whose clients were created separately. Its own `__init__` takes the clients, and `list_tools(tool_set)` lists its tools as it lists a client's: `list_tools(shop) + list_tools(Delivery(shop, carrier))`. See [Tools that use several clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-use-several-clients).
 
 ## [0.15.0] - 2026-12-11
