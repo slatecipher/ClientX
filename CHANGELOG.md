@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-11
+
 ### Added
 
 - `raise_for_status(response, error_model=...)`, from `clientx`, raises the `StatusError` an endpoint raises for a response no endpoint raised for, such as the login an `httpx2.Auth` flow sends, `api.get(...)`'s, or an endpoint's with `raise_for_status=False`, so `except StatusError` catches a failed login too. It raises wherever httpx2's `response.raise_for_status()` does, for any status but 2xx, with the same message, decodes the body into `error_model` as an endpoint does, and returns the response otherwise. See [Errors outside an endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-outside-an-endpoint).
@@ -201,7 +203,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/slatecipher/ClientX/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/slatecipher/ClientX/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/slatecipher/ClientX/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/slatecipher/ClientX/compare/v0.12.0...v0.13.0
