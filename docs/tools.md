@@ -521,7 +521,7 @@ A model gets `groups_delete`, the tool method, and never `_delete`, so it can't 
 
 ### Tools that use several clients
 
-A tool method on a client gets that client as `self`. For a tool that uses two APIs, or two instances of one, such as a primary and a replica, write its `@tool` methods on a `ToolSet` instead: a class of your own that holds the clients, wherever they were created, and isn't a client itself. `list_tools` lists its tools as it lists a client's:
+A tool method on a client gets that client as `self`. For a tool that uses two or more APIs, or two or more instances of one, such as a primary and a replica, write its `@tool` methods on a `ToolSet` instead: a class of your own that holds the clients, wherever they were created, and isn't a client itself. `list_tools` lists its tools as it lists a client's:
 
 <!-- docs_src/tools/tool_set.py -->
 ```python
@@ -569,11 +569,14 @@ class Delivery(ToolSet):
             order_id: The order's ID, as on its confirmation.
         """
         order = self.shop.order(order_id)
-        return self.carrier.parcel(order.tracking_number)
+        parcel = self.carrier.parcel(order.tracking_number)
+        return parcel
 
 
-shop, carrier = ShopAPI(), CarrierAPI()
-tools = list_tools(shop) + list_tools(Delivery(shop, carrier))
+shop = ShopAPI()
+carrier = CarrierAPI()
+delivery = Delivery(shop, carrier)
+tools = list_tools(shop) + list_tools(delivery)
 print([each.name for each in tools])  # ['order', 'track_order']
 ```
 

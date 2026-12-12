@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `ToolSet` and `AsyncToolSet`, from `clientx.tools`, hold `@tool` methods that aren't on a client, such as tools that use two APIs, or a primary and a replica, whose clients were created separately. Its own `__init__` takes the clients, and `list_tools(tool_set)` lists its tools as it lists a client's: `list_tools(shop) + list_tools(Delivery(shop, carrier))`. See [Tools that use several clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-use-several-clients).
+- `ToolSet` and `AsyncToolSet`, from `clientx.tools`, hold `@tool` methods that aren't on a client, such as tools that use two or more APIs, or a primary and a replica, whose clients were created separately. Its own `__init__` takes the clients, and `list_tools(tool_set)` lists its tools as it lists a client's: `list_tools(shop) + list_tools(Delivery(shop, carrier))`. See [Tools that use several clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-use-several-clients).
 
 ## [0.15.0] - 2026-12-11
 

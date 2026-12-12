@@ -34,8 +34,11 @@ class Delivery(ToolSet):
     @tool(read_only=True)
     def track_order(self, order_id: int) -> Parcel:
         """Find where an order is: its parcel's status with the carrier."""
-        return self.carrier.parcel(self.shop.order(order_id).tracking_number)
+        order = self.shop.order(order_id)
+        return self.carrier.parcel(order.tracking_number)
 
 
-shop, carrier = ShopAPI(), CarrierAPI()
-tools = list_tools(shop) + list_tools(Delivery(shop, carrier))
+shop = ShopAPI()
+carrier = CarrierAPI()
+delivery = Delivery(shop, carrier)
+tools = list_tools(shop) + list_tools(delivery)

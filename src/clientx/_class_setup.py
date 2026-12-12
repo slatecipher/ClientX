@@ -27,11 +27,12 @@ if TYPE_CHECKING:
 
     from clientx._client import AsyncClientX, AsyncResource, ClientX, Resource
     from clientx._endpoint import Endpoint
+    from clientx._tools import AsyncToolSet, ToolSet
 
 
 # --- Setting up a class -------------------------------------------------------
-# The sync and the async base of each kind of class, by `__clientx_is_async__`,
-# for error messages.
+# The sync and the async base of each kind of class, by `__clientx_is_async__`
+# (`__clientx_tool_set_is_async__` for tool sets), for error messages.
 _CLIENT_BASES = ("ClientX", "AsyncClientX")
 _RESOURCE_BASES = ("Resource", "AsyncResource")
 _TOOL_SET_BASES = ("ToolSet", "AsyncToolSet")
@@ -58,7 +59,7 @@ def set_up_client(
     stops a resource from taking one and joining its prefix onto the client's
     path. Each endpoint's request plan is worked out once its path is final.
     """
-    _check_one_kind(cls, _CLIENT_BASES)
+    _check_one_kind(cls, _CLIENT_BASES, "__clientx_is_async__")
     _check_member_names(cls, base, fix="Rename it, or put it on a Resource mounted on the client.")
     _check_resource_classes(cls)
     _check_kinds(cls, _CLIENT_BASES, is_async=cls.__clientx_is_async__)
@@ -112,7 +113,7 @@ def set_up_resource(
         caller binds to the client's. ``__clientx_declared__`` holds them with
         the parent's, for ``set_up_client`` to check.
     """
-    _check_one_kind(cls, _RESOURCE_BASES)
+    _check_one_kind(cls, _RESOURCE_BASES, "__clientx_is_async__")
     _check_member_names(cls, base, fix="Rename it.")
     _check_resource_classes(cls)
     _check_kinds(cls, _RESOURCE_BASES, is_async=cls.__clientx_is_async__)
@@ -144,17 +145,16 @@ def set_up_resource(
     return list(declared)
 
 
-def set_up_tool_set(cls: type, *, is_async: bool, other_base: type) -> None:
+def set_up_tool_set(cls: type[ToolSet] | type[AsyncToolSet]) -> None:
     """Check a new ``ToolSet`` or ``AsyncToolSet`` subclass's body.
 
-    ``other_base`` is the base of the other kind, which ``cls`` can't subclass
-    too, and it can't be a client or resource, whose ``@tool`` methods are
-    listed already. A tool set has no client to send through, so it can't have
-    endpoints, and its ``@tool`` methods are its kind. A resource in its body
-    raises in the resource's ``__set_name__``, as a tool set isn't a client.
+    It can't subclass both, nor be a client or resource, whose ``@tool``
+    methods are listed already. A tool set has no client to send through, so
+    it can't have endpoints, and its ``@tool`` methods are its kind. A resource
+    in its body raises in the resource's ``__set_name__``, as a tool set isn't
+    a client.
     """
-    if issubclass(cls, other_base):
-        raise DefinitionError(f"'{cls.__qualname__}' can't subclass both {' and '.join(_TOOL_SET_BASES)}: choose one.")
+    _check_one_kind(cls, _TOOL_SET_BASES, "__clientx_tool_set_is_async__")
     if hasattr(cls, "__clientx_is_async__"):  # Only clients and resources have it.
         raise DefinitionError(
             f"'{cls.__qualname__}' can't be both a tool set and a client or resource: list a client's @tool methods "
@@ -167,7 +167,7 @@ def set_up_tool_set(cls: type, *, is_async: bool, other_base: type) -> None:
                 "client to send the request through. Put the endpoint on a client or resource, and call it from a "
                 "@tool method here."
             )
-    _check_kinds(cls, _TOOL_SET_BASES, is_async=is_async)
+    _check_kinds(cls, _TOOL_SET_BASES, is_async=cls.__clientx_tool_set_is_async__)
 
 
 def _class_error_adapter(cls: type, error_model: Any) -> TypeAdapter[Any] | None:
@@ -217,14 +217,14 @@ def parse_base_url(base_url: URL | str) -> URL:
 
 
 # --- Checks on a class body ---------------------------------------------------
-def _check_one_kind(cls: type, bases: tuple[str, str]) -> None:
+def _check_one_kind(cls: type, bases: tuple[str, str], attribute: str) -> None:
     """Raise ``DefinitionError`` if ``cls`` has both a sync and an async base.
 
-    Each base, such as ``ClientX`` or ``AsyncClientX``, sets
-    ``__clientx_is_async__`` in its own body, so a class that inherits both has
-    both values among the classes in its MRO.
+    Each base, such as ``ClientX`` or ``AsyncClientX``, sets ``attribute``
+    (``__clientx_is_async__``) in its own body, so a class that inherits both
+    has both values among the classes in its MRO.
     """
-    kinds = {vars(class_)["__clientx_is_async__"] for class_ in cls.__mro__ if "__clientx_is_async__" in vars(class_)}
+    kinds = {vars(class_)[attribute] for class_ in cls.__mro__ if attribute in vars(class_)}
     if len(kinds) > 1:
         raise DefinitionError(f"'{cls.__qualname__}' can't subclass both {bases[0]} and {bases[1]}: choose one.")
 

@@ -408,7 +408,7 @@ with ExampleAPI.for_region("eu") as api:
 
 ### Workflows across clients
 
-**When:** a task uses two APIs, or two hosts of one, such as an order in a shop and its parcel with the carrier.
+**When:** a task uses two or more APIs, or two or more hosts of one, such as an order in a shop and its parcel with the carrier.
 
 A client's methods get that client as `self`. Put the task on a `ToolSet` instead, which holds clients created separately and isn't a client itself:
 
@@ -450,11 +450,14 @@ class Delivery(ToolSet):
     @tool(read_only=True)
     def track_order(self, order_id: int) -> Parcel:
         """Find where an order is: its parcel's status with the carrier."""
-        return self.carrier.parcel(self.shop.order(order_id).tracking_number)
+        order = self.shop.order(order_id)
+        return self.carrier.parcel(order.tracking_number)
 
 
-shop, carrier = ShopAPI(), CarrierAPI()
-tools = list_tools(shop) + list_tools(Delivery(shop, carrier))
+shop = ShopAPI()
+carrier = CarrierAPI()
+delivery = Delivery(shop, carrier)
+tools = list_tools(shop) + list_tools(delivery)
 ```
 
 - The clients are created wherever you like, then passed in. ClientX doesn't open or close them.

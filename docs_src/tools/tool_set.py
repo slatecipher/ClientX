@@ -42,9 +42,12 @@ class Delivery(ToolSet):
             order_id: The order's ID, as on its confirmation.
         """
         order = self.shop.order(order_id)
-        return self.carrier.parcel(order.tracking_number)
+        parcel = self.carrier.parcel(order.tracking_number)
+        return parcel
 
 
-shop, carrier = ShopAPI(), CarrierAPI()
-tools = list_tools(shop) + list_tools(Delivery(shop, carrier))
+shop = ShopAPI()
+carrier = CarrierAPI()
+delivery = Delivery(shop, carrier)
+tools = list_tools(shop) + list_tools(delivery)
 print([each.name for each in tools])  # ['order', 'track_order']

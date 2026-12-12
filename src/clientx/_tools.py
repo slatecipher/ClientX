@@ -538,10 +538,10 @@ def _check_tool_method(tool_method: ToolMethod) -> None:
 class ToolSet:
     """A class of ``@tool`` methods that isn't a client.
 
-    For tools that use more than one client, such as two instances of an API,
-    or two APIs, created separately. Write its ``__init__`` to take what the
-    tools use, and give the tool set to ``list_tools``, which lists its
-    ``@tool`` methods as it lists a client's.
+    For tools that use more than one client, such as two or more APIs, or two
+    or more instances of one, created separately. Write its ``__init__`` to
+    take what the tools use, and give the tool set to ``list_tools``, which
+    lists its ``@tool`` methods as it lists a client's.
 
     Its tools are ``def`` methods: subclass ``AsyncToolSet`` for ``async def``
     ones. It has no endpoints or resources, which would have no client to send
@@ -553,9 +553,12 @@ class ToolSet:
             ``AsyncToolSet``, a client or a resource too.
     """
 
+    # Not `__clientx_is_async__`, which marks clients and resources.
+    __clientx_tool_set_is_async__ = False
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        set_up_tool_set(cls, is_async=False, other_base=AsyncToolSet)
+        set_up_tool_set(cls)
 
 
 class AsyncToolSet:
@@ -569,9 +572,11 @@ class AsyncToolSet:
             a client or a resource too.
     """
 
+    __clientx_tool_set_is_async__ = True
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        set_up_tool_set(cls, is_async=True, other_base=ToolSet)
+        set_up_tool_set(cls)
 
 
 # --- Error messages -----------------------------------------------------------
