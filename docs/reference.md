@@ -24,7 +24,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
-| [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, and the hints an endpoint sets for its tool. |
+| [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`, `ToolSet`, `AsyncToolSet`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, the hints an endpoint sets for its tool, and the classes for tools that use several clients. |
 | [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
 | [`lazy_resource`, `load_lazy_resources`](#clientxlazy) | From `clientx.lazy`: mounting a resource on a client, imported the first time it's used, and a test helper that loads every such mount. |
 | [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
@@ -347,9 +347,9 @@ def test_resources_load() -> None:
 ## `clientx.tools`
 
 ```py
-from clientx.tools import Tool, ToolError, ToolOptions, list_tools
+from clientx.tools import AsyncToolSet, Tool, ToolError, ToolOptions, ToolSet, list_tools, tool
 
-list_tools(client: ClientX | AsyncClientX) -> list[Tool]
+list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[Tool]
 ToolOptions(*, read_only: bool | None = None, destructive: bool | None = None, idempotent: bool | None = None)
 @tool(*, read_only: bool = False, destructive: bool = False, idempotent: bool = False, tags: Sequence[str] | None = None)
 
@@ -386,7 +386,7 @@ await tool.acall(arguments: Mapping[str, Any] | None = None) -> Any  # on an Asy
 
 See [Where each hint comes from](tools.md#where-each-hint-comes-from).
 
-`@tool` makes a method of a client or resource a tool, listed and called as an endpoint is.
+`@tool` makes a method of a client, resource or tool set a tool, listed and called as an endpoint is.
 
 - It needs a docstring, its description, and a return annotation.
 - Its hints are `False` unless set, as there's no HTTP method to take them from.
@@ -394,6 +394,13 @@ See [Where each hint comes from](tools.md#where-each-hint-comes-from).
 - `@tool` on an endpoint, on a private name, or on a method that returns `bytes`, raises `DefinitionError`, and so does a parameter named like `json`, `model_config` or `_private`.
 
 See [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints).
+
+`ToolSet` and `AsyncToolSet` are the bases for a class of `@tool` methods that isn't a client, such as tools that use several clients, which its own `__init__` takes. `list_tools` lists its `@tool` methods.
+
+- A `ToolSet`'s tools are `def` methods, and an `AsyncToolSet`'s `async def` methods.
+- An endpoint in its body, a mounted resource, a tool of the other kind, or a class that subclasses both kinds, or a client or resource too, raises `DefinitionError` when the class is defined.
+
+See [Tools that use several clients](tools.md#tools-that-use-several-clients).
 
 ## `clientx.fastmcp`
 

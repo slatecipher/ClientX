@@ -519,6 +519,73 @@ print([each.name for each in list_tools(api)])  # ['groups_retrieve', 'groups_de
 
 A model gets `groups_delete`, the tool method, and never `_delete`, so it can't go around the check. A Python caller calls `api.groups.delete()` and gets the check too. The `ArgumentError` the check raises becomes a `ToolError` whose message the model sees (see [Errors](#errors)), and a Python caller gets the `ArgumentError` itself.
 
+### Tools that use several clients
+
+A tool method on a client gets that client as `self`. For a tool that uses two or more APIs, or two or more instances of one, such as a primary and a replica, write its `@tool` methods on a `ToolSet` instead: a class of your own that holds the clients, wherever they were created, and isn't a client itself. `list_tools` lists its tools as it lists a client's:
+
+<!-- docs_src/tools/tool_set.py -->
+```python
+from clientx import ClientX, method
+from clientx.tools import ToolSet, list_tools, tool
+from pydantic import BaseModel
+
+
+class Order(BaseModel):
+    id: int
+    tracking_number: str
+
+
+class Parcel(BaseModel):
+    status: str
+    estimated_delivery: str | None = None
+
+
+class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
+    @method.get("/orders/{order_id}")
+    def order(self, order_id: int) -> Order:
+        """Fetch an order, with its parcel's tracking number."""
+        ...
+
+
+class CarrierAPI(ClientX, base_url="https://api.carrier.example.com"):
+    @method.get("/parcels/{tracking_number}")
+    def parcel(self, tracking_number: str) -> Parcel:
+        """Fetch a parcel's status."""
+        ...
+
+
+class Delivery(ToolSet):
+    """Tools that follow an order from the shop to the door."""
+
+    def __init__(self, shop: ShopAPI, carrier: CarrierAPI) -> None:
+        self.shop = shop
+        self.carrier = carrier
+
+    @tool(read_only=True, idempotent=True)
+    def track_order(self, order_id: int) -> Parcel:
+        """Find where an order is: its parcel's status with the carrier.
+
+        Args:
+            order_id: The order's ID, as on its confirmation.
+        """
+        order = self.shop.order(order_id)
+        parcel = self.carrier.parcel(order.tracking_number)
+        return parcel
+
+
+shop = ShopAPI()
+carrier = CarrierAPI()
+delivery = Delivery(shop, carrier)
+tools = list_tools(shop) + list_tools(delivery)
+print([each.name for each in tools])  # ['order', 'track_order']
+```
+
+- **Its tools follow the rules above:** each is named, described, checked and called as a client's `@tool` method is, and its HTTP errors name the endpoint that failed, as in `to GET /parcels/{tracking_number}`.
+- **Its `__init__` is yours:** take the clients, or whatever else the tools use. ClientX doesn't open or close them.
+- **It has no endpoints or resources:** they'd have no client to send through, so one in its body raises `DefinitionError` when the class is defined. Declare them on a client, and call them from the tool set.
+- **Its tools are `def` methods:** for `async def` ones, which call `AsyncClientX` clients, subclass `AsyncToolSet`. A tool of the other kind raises `DefinitionError` when the class is defined.
+- **`list_tools` lists only its `@tool` methods:** add each client's tools that a model should have too, as the sample adds the shop's.
+
 ## Serving many users
 
 A tool calls the API through its client, with the client's `auth=`, so one client sends one user's credentials. A server that calls an API for many users, such as a public MCP server, can still use one client: give it an `httpx2.Auth` that sends the credentials of the user whose tool call is running.
