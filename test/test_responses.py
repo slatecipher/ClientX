@@ -9,7 +9,7 @@ import httpx2
 import pytest
 from pydantic import BaseModel, Field, ValidationError
 
-from clientx import AsyncClientX, ClientX, DefinitionError, Resource, Response, StatusError, method
+from clientx import AsyncClientX, ClientX, DefinitionError, Resource, Response, StatusError, method, raise_for_status
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -419,6 +419,44 @@ def test_an_error_model_that_cant_work_fails_when_the_class_is_defined(options: 
         class API(ClientX):
             @method.get("/items", **options)
             def items(self) -> None: ...
+
+
+@pytest.mark.parametrize(
+    ("status", "answer", "error_model", "body"),
+    [
+        pytest.param(200, {"json": {"code": "ok"}}, Problem, ..., id="success"),
+        pytest.param(302, {"headers": {"Location": "/login"}}, None, None, id="redirect"),
+        pytest.param(422, {"json": {"code": "bad"}}, Problem | FieldProblems, Problem(code="bad"), id="decoded"),
+        pytest.param(401, {"text": "<html>No</html>"}, Problem, None, id="body that doesn't fit"),
+        pytest.param(
+            500, {"json": {"code": "down"}}, Annotated[Problem, ["meta"]], Problem(code="down"), id="unhashable"
+        ),
+    ],
+)
+def test_raise_for_status_raises_as_httpx2_does_with_the_body_decoded(
+    status: int, answer: dict[str, Any], error_model: Any, body: object
+) -> None:
+    response = httpx2.Response(status, request=httpx2.Request("POST", f"{BASE_URL}/auth"), **answer)
+    if body is ...:
+        assert raise_for_status(response, error_model=error_model) is response
+        return
+    with pytest.raises(httpx2.HTTPStatusError) as expected:
+        response.raise_for_status()
+    with pytest.raises(StatusError) as caught:
+        raise_for_status(response, error_model=error_model)
+    assert str(caught.value) == str(expected.value)
+    assert caught.value.response is response
+    assert caught.value.body == body
+    assert isinstance(caught.value.__cause__, ValidationError) == (error_model is Problem)
+
+
+def test_raise_for_status_needs_a_model_pydantic_can_validate_and_a_read_body() -> None:
+    request = httpx2.Request("GET", BASE_URL)
+    with pytest.raises(DefinitionError, match="Pydantic can't validate the error_model= Opaque"):
+        raise_for_status(httpx2.Response(200, request=request), error_model=Opaque)
+    unread = httpx2.Response(404, request=request, stream=httpx2.ByteStream(b"{}"))
+    with pytest.raises(httpx2.ResponseNotRead):
+        raise_for_status(unread, error_model=Problem)
 
 
 def test_an_error_model_class_argument_pydantic_cant_validate_fails() -> None:

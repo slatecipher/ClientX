@@ -4,6 +4,7 @@ from httpx2 import Auth, Request, Response, Timeout
 
 from clientx import method
 from clientx._client import AsyncClientX, AsyncResource, ClientX, Resource
+from clientx._decoding import raise_for_status
 from clientx._transport import AsyncRetryTransport, Retry, RetryTransport
 from clientx._types import AsyncClientXOptions, ClientXOptions
 from clientx._version import __version__
@@ -23,6 +24,8 @@ __all__ = [
     "AsyncResource",
     "ClientX",
     "Resource",
+    # clientx._decoding
+    "raise_for_status",
     # clientx._transport
     "AsyncRetryTransport",
     "Retry",

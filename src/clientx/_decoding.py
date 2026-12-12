@@ -26,12 +26,18 @@ the JSON body into ``StatusError.body``. A body that doesn't fit, such as a
 proxy's HTML error page, leaves ``body`` as ``None``, with the
 ``ValidationError`` as the error's ``__cause__``: the HTTP error is what the
 caller handles, whatever the body.
+
+``raise_for_status``, public in ``clientx``, raises the same ``StatusError``
+for a response no endpoint raised for, such as an auth flow's login, wherever
+httpx2's ``Response.raise_for_status`` would. It caches each ``error_model``'s
+adapter, as it can be called on every request.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Iterable, Iterator
 from contextlib import AsyncExitStack
+from functools import cache
 from types import NoneType
 from typing import TYPE_CHECKING, Any, cast
 
@@ -160,7 +166,42 @@ def _achunks(response: Response) -> AsyncIterator[bytes]:
 
 
 # --- Errors for 4xx and 5xx ---------------------------------------------------
-def raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | None) -> None:
+def raise_for_status(response: Response, *, error_model: Any = None) -> Response:
+    """Return ``response``, or raise ``StatusError`` if it failed.
+
+    For a response no endpoint raised for, such as an ``httpx2.Auth`` flow's
+    login, so it raises what an endpoint would. It raises wherever
+    httpx2's ``response.raise_for_status()`` does, for any status but 2xx, with
+    the same message. ``error_model``, as for an endpoint's ``error_model=``,
+    such as a model or a union of models, decodes the JSON body into the
+    error's ``body``. A body that doesn't fit leaves ``body`` as ``None``, with
+    the ``ValidationError`` as the error's ``__cause__``.
+
+    Raises:
+        StatusError: If the status isn't 2xx.
+        DefinitionError: If Pydantic can't validate ``error_model``.
+        httpx2.ResponseNotRead: If the status isn't 2xx, ``error_model`` is
+            given and the body isn't read, as in an auth flow without
+            ``requires_response_body = True``.
+    """
+    adapter = _cached_error_adapter(error_model)
+    _raise_status_error(response, adapter)
+    return response
+
+
+def _cached_error_adapter(error_model: Any) -> TypeAdapter[Any] | None:
+    """Return ``error_adapter(error_model)``, built once per hashable model."""
+    try:
+        hash(error_model)
+    except TypeError:  # Such as Annotated with unhashable metadata.
+        return error_adapter(error_model)
+    return _error_adapter_cache(error_model)
+
+
+_error_adapter_cache = cache(error_adapter)
+
+
+def raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a 4xx or 5xx ``response``.
 
     The caller checks ``response.is_error`` first: called on a 3xx this would
@@ -173,10 +214,10 @@ def raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | Non
         response.read()
     finally:
         response.close()
-    _raise_status_error(response, error_adapter)
+    _raise_status_error(response, adapter)
 
 
-async def araise_status_error(response: Response, error_adapter: TypeAdapter[Any] | None) -> None:
+async def araise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a 4xx or 5xx async ``response``.
 
     See ``raise_status_error``.
@@ -185,10 +226,10 @@ async def araise_status_error(response: Response, error_adapter: TypeAdapter[Any
         await response.aread()
     finally:
         await response.aclose()
-    _raise_status_error(response, error_adapter)
+    _raise_status_error(response, adapter)
 
 
-def _raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | None) -> None:
+def _raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a read 4xx or 5xx ``response``.
 
     httpx2's own ``raise_for_status`` writes the message, so it's the same as a
@@ -200,20 +241,20 @@ def _raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | No
         message, request = str(error), error.request
     else:
         return
-    body, cause = _error_body(response, error_adapter)
+    body, cause = _error_body(response, adapter)
     raise StatusError(message, request=request, response=response, body=body) from cause
 
 
-def _error_body(response: Response, error_adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
-    """Return ``response``'s body decoded by ``error_adapter``, and why not.
+def _error_body(response: Response, adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
+    """Return ``response``'s body decoded by ``adapter``, and why not.
 
     The body is ``None`` without an adapter, and with the ``ValidationError``
     when it doesn't fit, which becomes the ``StatusError``'s ``__cause__``.
     """
-    if error_adapter is None:
+    if adapter is None:
         return None, None
     try:
-        return error_adapter.validate_json(response.content), None
+        return adapter.validate_json(response.content), None
     except ValidationError as error:
         return None, error
 

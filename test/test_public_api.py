@@ -40,6 +40,7 @@ def test_package_exports() -> None:
             "PagingError",
             "StatusError",
             "method",
+            "raise_for_status",
         ]
     )
     for name in clientx.__all__:
