@@ -201,7 +201,7 @@ def _cached_error_adapter(error_model: Any) -> TypeAdapter[Any] | None:
 _error_adapter_cache = cache(error_adapter)
 
 
-def raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | None) -> None:
+def raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a 4xx or 5xx ``response``.
 
     The caller checks ``response.is_error`` first: called on a 3xx this would
@@ -214,10 +214,10 @@ def raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | Non
         response.read()
     finally:
         response.close()
-    _raise_status_error(response, error_adapter)
+    _raise_status_error(response, adapter)
 
 
-async def araise_status_error(response: Response, error_adapter: TypeAdapter[Any] | None) -> None:
+async def araise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a 4xx or 5xx async ``response``.
 
     See ``raise_status_error``.
@@ -226,10 +226,10 @@ async def araise_status_error(response: Response, error_adapter: TypeAdapter[Any
         await response.aread()
     finally:
         await response.aclose()
-    _raise_status_error(response, error_adapter)
+    _raise_status_error(response, adapter)
 
 
-def _raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | None) -> None:
+def _raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a read 4xx or 5xx ``response``.
 
     httpx2's own ``raise_for_status`` writes the message, so it's the same as a
@@ -241,20 +241,20 @@ def _raise_status_error(response: Response, error_adapter: TypeAdapter[Any] | No
         message, request = str(error), error.request
     else:
         return
-    body, cause = _error_body(response, error_adapter)
+    body, cause = _error_body(response, adapter)
     raise StatusError(message, request=request, response=response, body=body) from cause
 
 
-def _error_body(response: Response, error_adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
-    """Return ``response``'s body decoded by ``error_adapter``, and why not.
+def _error_body(response: Response, adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
+    """Return ``response``'s body decoded by ``adapter``, and why not.
 
     The body is ``None`` without an adapter, and with the ``ValidationError``
     when it doesn't fit, which becomes the ``StatusError``'s ``__cause__``.
     """
-    if error_adapter is None:
+    if adapter is None:
         return None, None
     try:
-        return error_adapter.validate_json(response.content), None
+        return adapter.validate_json(response.content), None
     except ValidationError as error:
         return None, error
 
