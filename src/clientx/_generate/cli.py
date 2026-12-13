@@ -1,0 +1,78 @@
+"""The ``clientx`` command."""
+
+import shutil
+import subprocess  # noqa: S404 - runs ruff, found on PATH, on files it wrote
+from pathlib import Path
+from typing import Any, cast
+
+import click
+import yaml
+
+from clientx._generate.generator import Generator, UnsupportedError
+
+
+@click.group()
+@click.version_option(package_name="clientx")
+def main() -> None:
+    """ClientX's command-line tools."""
+
+
+@main.command()
+@click.argument("spec", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "-o",
+    "--output",
+    required=True,
+    type=click.Path(path_type=Path),
+    help="A .py file for one module, or a directory for a package.",
+)
+@click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
+@click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
+@click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
+def generate(spec: Path, output: Path, class_name: str | None, *, overwrite: bool, strict: bool) -> None:
+    """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
+
+    A small spec fits in one module; a large one reads better as a package,
+    with a module per tag. Experimental: the generated code may change.
+    """
+    document = cast(dict[str, Any], yaml.safe_load(spec.read_text()))
+    if not str(document.get("openapi", "")).startswith("3."):
+        msg = f"{spec} isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)"
+        raise click.ClickException(msg)
+    if output.suffix != ".py" and not output.name.isidentifier():
+        msg = f"{output.name!r} isn't a valid package name"
+        raise click.BadParameter(msg, param_hint="--output")
+    if output.exists() and not overwrite:
+        msg = f"{output} already exists: pass --overwrite to replace it"
+        raise click.ClickException(msg)
+    generator = Generator(document, spec.name, class_name)
+    try:
+        if output.suffix == ".py":
+            files = {output: generator.single_module()[""]}
+        else:
+            files = {output / path: code for path, code in generator.package(output.name).items()}
+    except UnsupportedError as error:
+        raise click.ClickException(f"{spec} can't be generated: {error}") from error
+    label = "error: can't generate" if strict else "warning: skipped"
+    for skipped in generator.skipped:
+        click.echo(f"{label} {skipped}", err=True)
+    if strict and generator.skipped:
+        msg = "nothing was written: ClientX can't express the operations above"
+        raise click.ClickException(msg)
+    if output.is_dir():
+        shutil.rmtree(output)
+    for path, code in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code)
+    _format(list(files))
+
+
+def _format(paths: list[Path]) -> None:
+    """Format ``paths`` with ruff if it's installed, else leave them as is."""
+    ruff = shutil.which("ruff")
+    if ruff is None:
+        return
+    command = [ruff, "format", "--line-length", "120", *map(str, paths)]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603 - our own paths
+    if result.returncode != 0:
+        click.echo(f"warning: ruff couldn't format the output:\n{result.stderr}", err=True)

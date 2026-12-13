@@ -46,6 +46,7 @@ Where the rules are written down:
 - `_lazy.py`'s module docstring: lazy mounts (`clientx.lazy`): how a `lazy_resource` counts as a mount, is skipped by the checks at class creation, and runs them when it loads.
 - `_paths.py` parses a path template; `_annotations.py` tells what a type is (plain value, file, model, helper metadata) for the rules and routes.
 - `_signature.py`: one `ParameterInfo` per parameter, with `Annotated` kept and PEP 695 `type` aliases expanded. A parameter's helper is the last `clientx.arguments` mark in its outermost `Annotated`. The helpers wrap `pydantic.Field` and append their `HttpxArgument` to its metadata (`_arguments.py`).
+- `_generate/`: the experimental `clientx generate` command (needs the `generate` extra): `generator.py`'s module docstring says how a spec maps to code, `modules.py` arranges the code into modules with their imports, `cli.py` is the Click command. It uses only ClientX's public API in what it writes; `docs_src/generate/` holds a spec and its generated client, which a test regenerates.
 - `_types.py`: shared types: `HttpxArgument`, `Send`, the type aliases, and TypedDicts that mirror httpx2's signatures (`HttpxClientOptions`, `AsyncHttpxClientOptions`, `BuildRequestKwargs`); a test in `test_clients.py` fails when httpx2's parameters change. It's the only module that imports httpx2's private modules or touches a client's private attributes (`client_transport` and `wrap_transports`, which `retry=` uses).
 
 Rules that span modules:

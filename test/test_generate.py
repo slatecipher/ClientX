@@ -1,0 +1,498 @@
+import importlib
+import json
+import sys
+from collections.abc import Callable, Iterator
+from enum import StrEnum
+from pathlib import Path
+from types import ModuleType
+from typing import Any, TypeAliasType
+
+import httpx2
+import pytest
+import yaml
+from click.testing import CliRunner, Result
+
+from clientx import ArgumentError
+from clientx._generate.cli import main
+from clientx.lazy import load_lazy_resources
+
+type Spec = dict[str, Any]
+
+OK = {"200": {"description": "OK"}}
+ITEM = {"$ref": "#/components/schemas/Item"}
+
+
+def api(paths: Spec | None = None, schemas: Spec | None = None, *, openapi: str = "3.1.0", **components: Any) -> Spec:
+    """Return a spec for the ``Shop`` API, whose client class is ``Shop``."""
+    return {
+        "openapi": openapi,
+        "info": {"title": "Shop", "version": "1.0"},
+        "servers": [{"url": "https://shop.example"}],
+        "paths": paths or {},
+        "components": {"schemas": schemas or {}, **components},
+    }
+
+
+def operation(operation_id: str, *, tag: str | None = None, **fields: Any) -> Spec:
+    return {"operationId": operation_id, "responses": OK, **({"tags": [tag]} if tag else {}), **fields}
+
+
+def parameter(name: str, where: str, schema: Spec | None = None, *, required: bool = False) -> Spec:
+    return {"name": name, "in": where, "required": required or where == "path", "schema": schema or {"type": "string"}}
+
+
+def json_body(schema: Spec) -> Spec:
+    return {"required": True, "content": {"application/json": {"schema": schema}}}
+
+
+@pytest.fixture
+def cli(tmp_path: Path) -> Callable[..., Result]:
+    """Return a function that writes a spec and runs ``clientx generate``."""
+
+    def run(spec: Spec, output: Path, *options: str, as_yaml: bool = False) -> Result:
+        path = tmp_path / ("spec.yaml" if as_yaml else "spec.json")
+        path.write_text(yaml.safe_dump(spec) if as_yaml else json.dumps(spec))
+        return CliRunner().invoke(main, ["generate", str(path), "-o", str(output), *options])
+
+    return run
+
+
+@pytest.fixture
+def generate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli: Callable[..., Result]
+) -> Iterator[Callable[..., ModuleType]]:
+    """Return a function that generates a client from a spec and imports it.
+
+    It writes one module, or a package with ``package=True``, under a name no
+    other test uses, and forgets the modules it imported afterwards.
+    """
+    monkeypatch.syspath_prepend(str(tmp_path))
+    names: list[str] = []
+
+    def run(spec: Spec, *, package: bool = False, as_yaml: bool = False) -> ModuleType:
+        name = f"generated_{tmp_path.name}_{len(names)}".replace("-", "_")
+        names.append(name)
+        result = cli(spec, tmp_path / (name if package else f"{name}.py"), as_yaml=as_yaml)
+        assert result.exit_code == 0, result.output
+        return importlib.import_module(name)
+
+    yield run
+    for module in [m for m in sys.modules if m.split(".")[0] in names]:
+        del sys.modules[module]
+
+
+# --- Models ---
+
+
+def test_an_object_schema_becomes_a_model_built_from_its_wire_names(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    item = {"type": "object", "required": ["itemId"], "properties": {"itemId": {"type": "integer"}, "displayName": {}}}
+    shop = generate(api({"/item": {"get": operation("getItem", responses={"200": json_body(ITEM)})}}, {"Item": item}))
+
+    result = shop.Shop(transport=mock_transport(json={"itemId": 1, "displayName": "Lamp"})).get_item()
+
+    assert isinstance(result, shop.Item)
+    assert (result.item_id, result.display_name) == (1, "Lamp")
+    assert result.model_dump() == {"itemId": 1, "displayName": "Lamp"}
+
+
+def test_an_all_of_reference_becomes_a_base_class(generate: Callable[..., ModuleType]) -> None:
+    pet = {"type": "object", "properties": {"name": {"type": "string"}}}
+    dog = {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"type": "object", "properties": {"barks": {}}}]}
+    shop = generate(api(schemas={"Dog": dog, "Pet": pet}))
+
+    assert issubclass(shop.Dog, shop.Pet)
+    assert set(shop.Dog.model_fields) == {"name", "barks"}
+
+
+def test_a_string_enum_becomes_a_str_enum(generate: Callable[..., ModuleType]) -> None:
+    shop = generate(api(schemas={"Color": {"type": "string", "enum": ["red", "light-blue"]}}))
+
+    assert issubclass(shop.Color, StrEnum)
+    assert shop.Color("light-blue").name == "LIGHT_BLUE"
+
+
+def test_any_other_schema_becomes_a_type_alias(generate: Callable[..., ModuleType]) -> None:
+    shop = generate(api(schemas={"Tags": {"type": "array", "items": {"type": "string"}}}))
+
+    assert isinstance(shop.Tags, TypeAliasType)
+    assert shop.Tags.__value__ == list[str]
+
+
+def test_an_inline_object_becomes_a_model_named_after_where_it_appears(generate: Callable[..., ModuleType]) -> None:
+    address = {"type": "object", "properties": {"city": {"type": "string"}}}
+    shop = generate(api(schemas={"Order": {"type": "object", "properties": {"shipTo": address}}}))
+
+    order = shop.Order.model_validate({"shipTo": {"city": "Oslo"}})
+
+    assert isinstance(order.ship_to, shop.OrderShipTo)
+
+
+def test_a_model_can_refer_to_itself(generate: Callable[..., ModuleType]) -> None:
+    children = {"type": "array", "items": {"$ref": "#/components/schemas/Node"}}
+    shop = generate(api(schemas={"Node": {"type": "object", "properties": {"children": children}}}))
+
+    node = shop.Node.model_validate({"children": [{"children": []}]})
+
+    assert isinstance(node.children[0], shop.Node)
+
+
+def test_a_schema_that_inherits_from_itself_is_an_error(cli: Callable[..., Result], tmp_path: Path) -> None:
+    looped = {"allOf": [{"$ref": "#/components/schemas/Looped"}, {"type": "object", "properties": {"x": {}}}]}
+
+    result = cli(api(schemas={"Looped": looped}), tmp_path / "shop.py")
+
+    assert result.exit_code == 1
+    assert "schema 'Looped' inherits from itself through allOf" in result.output
+
+
+# --- Bodies ---
+
+
+def test_a_json_body_sends_only_the_fields_that_were_set(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    new_item = {"type": "object", "properties": {"name": {"type": "string"}, "note": {"type": ["string", "null"]}}}
+    body = json_body({"$ref": "#/components/schemas/NewItem"})
+    shop = generate(api({"/items": {"post": operation("createItem", requestBody=body)}}, {"NewItem": new_item}))
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent))
+
+    client.create_item(shop.NewItem(name="Lamp"))
+    client.create_item(shop.NewItem(name="Lamp", note=None))
+
+    assert [json.loads(request.content) for request in sent] == [{"name": "Lamp"}, {"name": "Lamp", "note": None}]
+
+
+def test_a_form_body_sends_its_fields_as_form_data(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    form = {"type": "object", "required": ["title"], "properties": {"title": {}, "photo": {"format": "binary"}}}
+    body = {"content": {"multipart/form-data": {"schema": form}}}
+    shop = generate(api({"/uploads": {"post": operation("upload", requestBody=body)}}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(transport=mock_transport(sent)).upload(title="Lamp", photo=("lamp.png", b"PNG"))
+
+    content = sent[0].read()
+    assert sent[0].headers["Content-Type"].startswith("multipart/form-data")
+    assert b'name="title"\r\n\r\nLamp' in content
+    assert b'name="photo"; filename="lamp.png"' in content
+
+
+def test_a_body_that_isnt_json_or_form_is_sent_raw_with_its_content_type(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    body = {"required": True, "content": {"text/csv": {"schema": {"type": "string"}}}}
+    shop = generate(api({"/imports": {"post": operation("importCsv", requestBody=body)}}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(transport=mock_transport(sent)).import_csv("a,b\n")
+
+    assert (sent[0].content, sent[0].headers["Content-Type"]) == (b"a,b\n", "text/csv")
+
+
+# --- Parameters ---
+
+
+def test_path_placeholders_are_renamed_to_python_names(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    get_item = operation("getItem", parameters=[parameter("item-id", "path")])
+    shop = generate(api({"/items/{item-id}": {"get": get_item}}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(transport=mock_transport(sent)).get_item(item_id="7")
+
+    assert sent[0].url.path == "/items/7"
+
+
+def test_query_and_header_parameters_keep_their_wire_names(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    parameters = [parameter("pageSize", "query", {"type": "integer"}), parameter("X-Request-Id", "header")]
+    shop = generate(api({"/items": {"get": operation("listItems", parameters=parameters)}}))
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent))
+
+    client.list_items(page_size=5, x_request_id="r-1")
+    client.list_items()
+
+    assert (sent[0].url.params["pageSize"], sent[0].headers["X-Request-Id"]) == ("5", "r-1")
+    assert (dict(sent[1].url.params), "X-Request-Id" in sent[1].headers) == ({}, False)
+
+
+@pytest.mark.parametrize(
+    ("openapi", "limit"),
+    [
+        ("3.1.0", {"type": "integer", "minimum": 1, "exclusiveMaximum": 100}),
+        ("3.0.3", {"type": "integer", "minimum": 1, "maximum": 100, "exclusiveMaximum": True}),
+    ],
+)
+def test_a_parameters_constraints_are_checked_before_sending(
+    generate: Callable[..., ModuleType],
+    mock_transport: Callable[..., httpx2.MockTransport],
+    openapi: str,
+    limit: Spec,
+) -> None:
+    get_items = operation("listItems", parameters=[parameter("limit", "query", limit)])
+    shop = generate(api({"/items": {"get": get_items}}, openapi=openapi))
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent))
+
+    client.list_items(limit=99)
+    for out_of_range in (0, 100):
+        with pytest.raises(ArgumentError):
+            client.list_items(limit=out_of_range)
+
+    assert len(sent) == 1
+
+
+def test_a_parameter_that_repeats_an_api_key_scheme_is_dropped(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    scheme = {"type": "apiKey", "in": "header", "name": "X-Api-Key"}
+    get_items = operation("listItems", parameters=[parameter("X-Api-Key", "header", required=True)])
+    shop = generate(api({"/items": {"get": get_items}}, securitySchemes={"key": scheme}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(auth=shop.KeyAuth("secret"), transport=mock_transport(sent)).list_items()
+
+    assert sent[0].headers["X-Api-Key"] == "secret"
+
+
+# --- Responses ---
+
+
+@pytest.mark.parametrize(
+    ("responses", "expected"),
+    [
+        pytest.param({"200": json_body({"type": "integer"})}, 5, id="json"),
+        pytest.param({"200": {"content": {"text/plain": {}}}}, "5", id="text"),
+        pytest.param({"200": {"content": {"application/octet-stream": {}}}}, b"5", id="other content"),
+        pytest.param({"204": {"description": "No content"}}, None, id="no content"),
+        pytest.param({"201": {"content": {"text/plain": {}}}, "200": json_body({"type": "integer"})}, 5, id="lowest"),
+    ],
+)
+def test_the_return_type_is_the_lowest_2xx_response(
+    generate: Callable[..., ModuleType],
+    mock_transport: Callable[..., httpx2.MockTransport],
+    responses: Spec,
+    expected: object,
+) -> None:
+    shop = generate(api({"/count": {"get": operation("count", responses={**responses, "404": OK["200"]})}}))
+
+    assert shop.Shop(transport=mock_transport(content=b"5")).count() == expected
+
+
+# --- Operations ---
+
+
+def test_operations_go_on_a_resource_per_tag_with_their_shared_prefix(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    paths = {
+        "/store/orders": {"get": operation("listOrders", tag="store")},
+        "/store/orders/{id}": {"get": operation("getOrder", tag="store", parameters=[parameter("id", "path")])},
+    }
+    shop = generate(api(paths))
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent))
+
+    client.store.list_orders()
+    client.store.get_order("7")
+
+    assert shop.StoreResource.__clientx_prefix__ == "/store/orders"
+    assert [request.url.path for request in sent] == ["/store/orders", "/store/orders/7"]
+
+
+def test_an_operation_without_a_tag_goes_on_the_client(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    shop = generate(api({"/health": {"get": operation("getHealth")}}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(transport=mock_transport(sent)).get_health()
+
+    assert sent[0].url.path == "/health"
+
+
+def test_a_method_is_named_after_its_operation_id_without_the_tags_word(generate: Callable[..., ModuleType]) -> None:
+    by_id = [parameter("id", "path")]
+    paths = {
+        "/pets": {"get": operation("listPets", tag="pets"), "post": operation("pets", tag="pets")},
+        "/pets/{id}": {
+            "delete": operation("deletePet", tag="pets", parameters=by_id),
+            "get": operation("import", tag="pets", parameters=by_id),
+        },
+    }
+    shop = generate(api(paths))
+
+    # Without the tag's word: delete. That would leave a builtin (list), a
+    # keyword (import) or nothing (pets), so those keep the whole name.
+    assert {"delete", "list_pets", "import_", "pets"} <= set(vars(shop.PetsResource))
+
+
+def test_a_deprecated_operation_warns_when_called(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    shop = generate(api({"/legacy": {"get": operation("legacy", deprecated=True)}}))
+
+    with pytest.warns(DeprecationWarning, match="Deprecated in the API spec."):
+        shop.Shop(transport=mock_transport()).legacy()
+
+
+# --- Auth ---
+
+
+@pytest.mark.parametrize(
+    ("scheme", "credential"),
+    [
+        pytest.param(
+            {"type": "apiKey", "in": "header", "name": "X-Api-Key"}, ("headers", "X-Api-Key", "s3"), id="header"
+        ),
+        pytest.param({"type": "apiKey", "in": "query", "name": "key"}, ("url.params", "key", "s3"), id="query"),
+        pytest.param({"type": "http", "scheme": "bearer"}, ("headers", "Authorization", "Bearer s3"), id="bearer"),
+    ],
+)
+def test_api_key_and_bearer_schemes_become_auth_classes(
+    generate: Callable[..., ModuleType],
+    mock_transport: Callable[..., httpx2.MockTransport],
+    scheme: Spec,
+    credential: tuple[str, str, str],
+) -> None:
+    shop = generate(api({"/me": {"get": operation("getMe")}}, securitySchemes={"shop": scheme}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(auth=shop.ShopAuth("s3"), transport=mock_transport(sent)).get_me()
+
+    where, name, value = credential
+    values = sent[0].headers if where == "headers" else sent[0].url.params
+    assert values[name] == value
+
+
+# --- Unsupported operations ---
+
+
+@pytest.mark.parametrize(
+    ("unsupported", "reason"),
+    [
+        pytest.param({"parameters": [parameter("session", "cookie")]}, "cookie parameter 'session'", id="cookie"),
+        pytest.param(
+            {"parameters": [parameter("filter", "query", {"type": "object", "properties": {"a": {}}})]},
+            "object in the query string ('filter')",
+            id="query object",
+        ),
+        pytest.param(
+            {"requestBody": json_body({"type": "string"})}, "a JSON body that's a single plain value", id="plain json"
+        ),
+        pytest.param(
+            {"requestBody": {"content": {"application/xml": {"schema": {}}}}},
+            "a application/xml request body",
+            id="xml",
+        ),
+    ],
+)
+def test_an_unsupported_operation_is_skipped_with_a_warning(
+    cli: Callable[..., Result], generate: Callable[..., ModuleType], tmp_path: Path, unsupported: Spec, reason: str
+) -> None:
+    spec = api({"/odd": {"post": operation("odd", **unsupported)}, "/fine": {"get": operation("fine")}})
+
+    result = cli(spec, tmp_path / "check.py")
+    shop = generate(spec)
+
+    assert f"warning: skipped odd: {reason}" in result.stderr
+    assert f"- odd: {reason}" in (shop.__doc__ or "")
+    assert (hasattr(shop.Shop, "odd"), hasattr(shop.Shop, "fine")) == (False, True)
+
+
+# --- Packages and the command ---
+
+
+def test_a_package_imports_its_resources_and_models_lazily(generate: Callable[..., ModuleType]) -> None:
+    order = {"type": "object", "properties": {"id": {}}}
+    get_order = operation("getOrder", tag="store", responses={"200": json_body({"$ref": "#/components/schemas/Order"})})
+    shop = generate(api({"/store/order": {"get": get_order}}, {"Order": order}), package=True)
+    resource, models = f"{shop.__name__}._resources.store", f"{shop.__name__}.models._store"
+
+    assert (resource in sys.modules, models in sys.modules) == (False, False)
+    load_lazy_resources(shop.Shop)
+    assert (resource in sys.modules, models in sys.modules) == (True, True)
+
+
+def test_a_model_used_by_two_tags_goes_in_common(generate: Callable[..., ModuleType]) -> None:
+    returns_item = {"200": json_body(ITEM)}
+    paths = {
+        "/store/item": {"get": operation("getItem", tag="store", responses=returns_item)},
+        "/admin/item": {"get": operation("getItem", tag="admin", responses=returns_item)},
+    }
+    shop = generate(api(paths, {"Item": {"type": "object", "properties": {"id": {}}}}), package=True)
+
+    common = Path(shop.__file__ or "").parent / "models" / "_common.py"
+    assert "class Item(ApiModel):" in common.read_text()
+    assert importlib.import_module(f"{shop.__name__}.models").Item.__module__ == f"{shop.__name__}.models._common"
+
+
+def test_an_existing_output_is_replaced_only_with_overwrite(cli: Callable[..., Result], tmp_path: Path) -> None:
+    output = tmp_path / "shop"
+    (output / "_resources").mkdir(parents=True)
+    (output / "_resources" / "gone.py").write_text("")
+
+    refused = cli(api(), output)
+    replaced = cli(api(), output, "--overwrite")
+
+    assert refused.exit_code == 1
+    assert "already exists: pass --overwrite to replace it" in refused.output
+    assert replaced.exit_code == 0, replaced.output
+    assert not (output / "_resources" / "gone.py").exists()
+    assert (output / "_client.py").exists()
+
+
+def test_strict_fails_on_an_unsupported_operation_and_writes_nothing(
+    cli: Callable[..., Result], tmp_path: Path
+) -> None:
+    spec = api({"/odd": {"get": operation("odd", parameters=[parameter("session", "cookie")])}})
+
+    result = cli(spec, tmp_path / "shop.py", "--strict")
+
+    assert result.exit_code == 1
+    assert "error: can't generate odd: cookie parameter 'session'" in result.stderr
+    assert "nothing was written: ClientX can't express the operations above" in result.stderr
+    assert not (tmp_path / "shop.py").exists()
+
+
+def test_a_swagger_2_spec_is_rejected(cli: Callable[..., Result], tmp_path: Path) -> None:
+    result = cli({"swagger": "2.0", "info": {"title": "Shop"}, "paths": {}}, tmp_path / "shop.py")
+
+    assert result.exit_code == 1
+    assert "isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)" in result.output
+
+
+def test_an_output_directory_needs_a_valid_package_name(cli: Callable[..., Result], tmp_path: Path) -> None:
+    result = cli(api(), tmp_path / "shop-client")
+
+    assert result.exit_code == 2
+    assert "'shop-client' isn't a valid package name" in result.output
+
+
+def test_a_yaml_spec_works_like_json(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    shop = generate(api({"/health": {"get": operation("getHealth")}}), as_yaml=True)
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(transport=mock_transport(sent)).get_health()
+
+    assert sent[0].url.path == "/health"
+
+
+def test_the_docs_sample_is_what_the_generator_writes(tmp_path: Path) -> None:
+    samples = Path(__file__).parent.parent / "docs_src" / "generate"
+
+    result = CliRunner().invoke(main, ["generate", str(samples / "shop.yaml"), "-o", str(tmp_path / "shop.py")])
+
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "shop.py").read_text() == (samples / "shop.py").read_text(), (
+        "Regenerate docs_src/generate/shop.py from shop.yaml, then run make docs."
+    )

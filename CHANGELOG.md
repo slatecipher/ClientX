@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `clientx generate`, a command that writes a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON: one module for a small spec, or a package with a resource module per tag, loaded lazily, for a large one. Models come from the spec's schemas, a resource from each tag, an `httpx2.Auth` class from each API key or bearer scheme, and docstrings from its summaries and descriptions. An operation ClientX can't express, such as one with a cookie parameter, is skipped with a warning, or fails the command with `--strict`, and an output that exists is replaced only with `--overwrite`. It needs the new `generate` extra: `pip install 'clientx[generate]'`. It's experimental: the code it writes may change between minor versions. See [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md).
 - `-> Iterator[ServerSentEvent]` (`-> AsyncIterator[ServerSentEvent]` on an `async def` endpoint), with httpx2's `ServerSentEvent`, streams a `text/event-stream` response as server-sent events, parsed by httpx2's `EventSource`, so an endpoint of a streaming API, such as an LLM API's, needs no hand-written SSE decoder. The endpoint sends `Accept: text/event-stream` unless it sets `Accept` itself. See [Server-sent events](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#server-sent-events).
 
 ## [0.16.0] - 2026-12-11

@@ -1,0 +1,45 @@
+openapi: 3.1.0
+info: {title: Shop, version: "1.0"}
+servers: [{url: "https://api.shop.example"}]
+components:
+  securitySchemes:
+    token: {type: http, scheme: bearer}
+  schemas:
+    Order:
+      type: object
+      required: [id, status]
+      properties:
+        id: {type: integer}
+        status: {type: string, enum: [pending, shipped]}
+        shipTo: {type: [string, "null"], description: The delivery address.}
+    NewOrder:
+      type: object
+      required: [productId]
+      properties:
+        productId: {type: integer}
+        note: {type: string}
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      tags: [orders]
+      summary: List orders.
+      parameters:
+        - {name: pageSize, in: query, schema: {type: integer, maximum: 100}, description: Orders per page.}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Order"}}}}}
+    post:
+      operationId: createOrder
+      tags: [orders]
+      summary: Place an order.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/NewOrder"}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
+  /orders/{orderId}:
+    get:
+      operationId: getOrder
+      tags: [orders]
+      summary: Fetch an order.
+      parameters: [{name: orderId, in: path, required: true, schema: {type: integer}}]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: "#/components/schemas/Order"}}}}
