@@ -14,6 +14,14 @@ from clientx import AsyncClientX, ClientX, DefinitionError, Resource, Response, 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
 BASE_URL = "https://api.example.com"
+EVENT_STREAM = {"content-type": "text/event-stream"}
+# Two events split across chunks: a keepalive comment, then JSON data, then
+# an event with a name, an id and two data lines.
+EVENTS_BODY = (b': keepalive\n\ndata: {"a"', b": 1}\n\nevent: done\nid: 7\ndata: one\ndata: two\n\n")
+EVENTS = [
+    httpx2.ServerSentEvent(data='{"a": 1}'),
+    httpx2.ServerSentEvent(event="done", data="one\ntwo", id="7"),
+]
 
 
 class User(BaseModel):
@@ -53,12 +61,14 @@ class TrackedAsyncStream(httpx2.AsyncByteStream):
         self.closed = True
 
 
-def streaming(stream: httpx2.SyncByteStream | httpx2.AsyncByteStream, status: int = 200) -> httpx2.MockTransport:
+def streaming(
+    stream: httpx2.SyncByteStream | httpx2.AsyncByteStream, status: int = 200, headers: dict[str, str] | None = None
+) -> httpx2.MockTransport:
     """Return a transport that answers with ``stream`` as the body.
 
     The body is read only as it's iterated.
     """
-    return httpx2.MockTransport(lambda request: httpx2.Response(status, stream=stream))
+    return httpx2.MockTransport(lambda request: httpx2.Response(status, headers=headers, stream=stream))
 
 
 # Decoding by return annotation
@@ -162,6 +172,31 @@ def test_an_iterator_of_bytes_streams_chunks() -> None:
     assert stream.closed
 
 
+def test_an_iterator_of_server_sent_events_parses_the_stream() -> None:
+    class API(ClientX):
+        @method.post("/chat")
+        def chat(self) -> Iterator[httpx2.ServerSentEvent]: ...
+
+    stream = TrackedStream(*EVENTS_BODY)
+    assert list(API(BASE_URL, transport=streaming(stream, headers=EVENT_STREAM)).chat()) == EVENTS
+    assert stream.closed
+
+
+def test_server_sent_events_are_asked_for_unless_the_endpoint_says_otherwise(mock_transport: MockTransport) -> None:
+    class API(ClientX):
+        @method.post("/chat")
+        def chat(self) -> Iterator[httpx2.ServerSentEvent]: ...
+
+        @method.post("/chat", headers={"Accept": "text/plain"})
+        def chat_as_text(self) -> Iterator[httpx2.ServerSentEvent]: ...
+
+    sent: list[httpx2.Request] = []
+    api = API(BASE_URL, transport=mock_transport(sent, headers=EVENT_STREAM))
+    list(api.chat())
+    list(api.chat_as_text())
+    assert [request.headers["accept"] for request in sent] == ["text/event-stream", "text/plain"]
+
+
 def test_a_stream_left_early_is_closed() -> None:
     class API(ClientX):
         @method.get("/logs")
@@ -198,6 +233,9 @@ async def test_an_async_iterator_streams_and_closes_the_response() -> None:
         @method.get("/download")
         async def download(self) -> AsyncIterator[bytes]: ...
 
+        @method.post("/chat")
+        async def chat(self) -> AsyncIterator[httpx2.ServerSentEvent]: ...
+
     lines_stream = TrackedAsyncStream(b"first\nsec", b"ond\n")
     lines = await API(BASE_URL, transport=streaming(lines_stream)).logs()
     assert [line async for line in lines] == ["first", "second"]
@@ -207,6 +245,11 @@ async def test_an_async_iterator_streams_and_closes_the_response() -> None:
     chunks = await API(BASE_URL, transport=streaming(chunks_stream)).download()
     assert [chunk async for chunk in chunks] == [b"ab", b"cd"]
     assert chunks_stream.closed
+
+    events_stream = TrackedAsyncStream(*EVENTS_BODY)
+    events = await API(BASE_URL, transport=streaming(events_stream, headers=EVENT_STREAM)).chat()
+    assert [event async for event in events] == EVENTS
+    assert events_stream.closed
 
 
 @pytest.mark.anyio

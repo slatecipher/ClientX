@@ -112,7 +112,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 **Responses**
 
 - [Typed results](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#typed-results) from the return annotation: a model, a list of them, `str`, `bytes` or the `Response` itself.
-- [Streaming](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#streaming) lines or chunks with `-> Iterator[str]`, and [your own decoder](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#your-own-decoder) for anything else.
+- [Streaming](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#streaming) lines, chunks or server-sent events with `-> Iterator[str]` or `-> Iterator[ServerSentEvent]`, and [your own decoder](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#your-own-decoder) for anything else.
 - [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages): `paginate=` with a strategy from `clientx.paging`, such as `Cursor`, `NextUrl` or `LinkHeader`, yields the items on every page, fetched as you iterate.
 - [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies): `error_model=` decodes a 4xx or 5xx body into the `StatusError` it raises.
 

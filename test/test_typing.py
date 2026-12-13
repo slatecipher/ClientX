@@ -84,6 +84,9 @@ class API(ClientX):
     @method.get("/logs", headers={"Accept": "text/plain"})
     def logs(self) -> Iterator[str]: ...
 
+    @method.post("/chat")
+    def chat(self) -> Iterator[httpx2.ServerSentEvent]: ...
+
     @method.delete(
         "/users/{user_id}", tags=("users", "write"), dump_options=DumpOptions(exclude_none=True), retry=False
     )
@@ -111,6 +114,9 @@ class AsyncAPI(AsyncClientX):
 
     @method.get("/logs")
     async def logs(self) -> AsyncIterator[str]: ...
+
+    @method.post("/chat")
+    async def chat(self) -> AsyncIterator[httpx2.ServerSentEvent]: ...
 
 
 class Configured(ClientX, base_url="https://api.example.com", headers={"X-API-Version": "1"}): ...
@@ -144,6 +150,9 @@ class Groups(Resource, prefix="/groups", error_model=Problem):
 
 class WithErrors(ClientX, error_model=Problem):
     groups = Groups()
+
+
+EVENT_STREAM = {"content-type": "text/event-stream"}
 
 
 def answering(**response: Any) -> httpx2.MockTransport:
@@ -243,6 +252,10 @@ def test_streaming_endpoints_return_an_iterator() -> None:
     lines = api.logs()
     assert_type(lines, Iterator[str])
     assert list(lines) == ["a", "b"]
+    api = API("https://api.example.com", transport=answering(headers=EVENT_STREAM, content=b"data: a\n\n"))
+    events = api.chat()
+    assert_type(events, Iterator[httpx2.ServerSentEvent])
+    assert [event.data for event in events] == ["a"]
 
 
 @pytest.mark.anyio
@@ -259,6 +272,10 @@ async def test_async_streaming_endpoints_return_an_async_iterator() -> None:
     lines = await api.logs()
     assert_type(lines, AsyncIterator[str])
     assert [line async for line in lines] == ["a", "b"]
+    api = AsyncAPI("https://api.example.com", transport=answering(headers=EVENT_STREAM, content=b"data: a\n\n"))
+    events = await api.chat()
+    assert_type(events, AsyncIterator[httpx2.ServerSentEvent])
+    assert [event.data async for event in events] == ["a"]
 
 
 # paginate=: the endpoint yields the items on every page.

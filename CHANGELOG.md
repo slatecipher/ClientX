@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `-> Iterator[ServerSentEvent]` (`-> AsyncIterator[ServerSentEvent]` on an `async def` endpoint), with httpx2's `ServerSentEvent`, streams a `text/event-stream` response as server-sent events, parsed by httpx2's `EventSource`, so an endpoint of a streaming API, such as an LLM API's, needs no hand-written SSE decoder. The endpoint sends `Accept: text/event-stream` unless it sets `Accept` itself. See [Server-sent events](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#server-sent-events).
+
 ## [0.16.0] - 2026-12-11
 
 ### Added

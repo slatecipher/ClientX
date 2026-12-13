@@ -53,7 +53,7 @@ asyncio.run(main())
 
 ## Streaming
 
-An `async def` endpoint streams with `-> AsyncIterator[str]` (text lines) or `-> AsyncIterator[bytes]` (chunks). Await the endpoint to send the request, then iterate:
+An `async def` endpoint streams with `-> AsyncIterator[str]` (text lines), `-> AsyncIterator[bytes]` (chunks) or `-> AsyncIterator[ServerSentEvent]` ([server-sent events](responses.md#server-sent-events)). Await the endpoint to send the request, then iterate:
 
 <!-- docs_src/async_clients/streaming.py -->
 ```python
