@@ -3,15 +3,18 @@
 The return annotation decides how a response becomes the value an endpoint
 returns, so most endpoints need no ``decoder=``:
 
-    -> None             nothing
-    -> Response         the response, read (unread with ``stream=True``)
-    -> str / -> bytes   the body as text / as bytes
-    -> Iterator[str]    the body streamed as lines
-    -> Iterator[bytes]  the body streamed as chunks
-    -> anything else    the JSON body, validated by a ``TypeAdapter``
+    -> None                       nothing
+    -> Response                   the response, read (unread with
+                                  ``stream=True``)
+    -> str / -> bytes             the body as text / as bytes
+    -> Iterator[str]              the body streamed as lines
+    -> Iterator[bytes]            the body streamed as chunks
+    -> Iterator[ServerSentEvent]  the body streamed as httpx2's server-sent
+                                  events, parsed by its ``EventSource``
+    -> anything else              the JSON body, validated by a ``TypeAdapter``
 
-An ``async def`` endpoint streams with ``AsyncIterator[str]`` and
-``AsyncIterator[bytes]`` instead.
+An ``async def`` endpoint streams with ``AsyncIterator[str]``,
+``AsyncIterator[bytes]`` and ``AsyncIterator[ServerSentEvent]`` instead.
 
 An endpoint's own ``decoder=``, any callable that takes an ``httpx2.Response``,
 replaces the decoder the annotation implies. An ``Iterator`` or
@@ -41,7 +44,7 @@ from functools import cache
 from types import NoneType
 from typing import TYPE_CHECKING, Any, cast
 
-from httpx2 import HTTPStatusError, Response
+from httpx2 import EventSource, HTTPStatusError, Response, ServerSentEvent
 from pydantic import PydanticSchemaGenerationError, TypeAdapter, ValidationError
 
 from clientx.exceptions import DefinitionError, StatusError
@@ -93,18 +96,7 @@ def default_decoder(returns: ReturnInfo, *, is_async: bool) -> Decoder | None:
     if return_type is bytes:
         return _content
     if is_stream(returns, is_async=is_async):
-        item = returns.iterator_item
-        if item is None:
-            iterator = "AsyncIterator" if is_async else "Iterator"
-            raise DefinitionError(f"A stream needs its item type: annotate it -> {iterator}[str] or {iterator}[bytes].")
-        if item is str:
-            return _alines if is_async else _lines
-        if item is bytes:
-            return _achunks if is_async else _chunks
-        raise DefinitionError(
-            f"Streaming {_type_name(item)} items needs a decoder=: ClientX streams str (lines) and bytes "
-            "(chunks) by itself."
-        )
+        return _stream_decoder(returns.iterator_item, is_async=is_async)
     try:
         adapter = TypeAdapter[Any](returns.annotation)
     except PydanticSchemaGenerationError as error:
@@ -157,12 +149,48 @@ def _chunks(response: Response) -> Iterator[bytes]:
     return response.iter_bytes()
 
 
+def _events(response: Response) -> Iterator[ServerSentEvent]:
+    return iter(EventSource(response))
+
+
 def _alines(response: Response) -> AsyncIterator[str]:
     return response.aiter_lines()
 
 
 def _achunks(response: Response) -> AsyncIterator[bytes]:
     return response.aiter_bytes()
+
+
+def _aevents(response: Response) -> AsyncIterator[ServerSentEvent]:
+    return aiter(EventSource(response))
+
+
+def _stream_decoder(item: Any, *, is_async: bool) -> Decoder:
+    """Return ``item``'s stream decoder, raising ``DefinitionError`` if none.
+
+    There's none when the annotation has no item type, or one ClientX doesn't
+    stream by itself. Items are compared by identity, as an unhashable one,
+    such as ``Annotated`` with unhashable metadata, can't be a dict key.
+    """
+    iterator = "AsyncIterator" if is_async else "Iterator"
+    if item is None:
+        raise DefinitionError(f"A stream needs its item type: annotate it -> {iterator}[str] or {iterator}[bytes].")
+    decoders = _ASYNC_STREAM_DECODERS if is_async else _STREAM_DECODERS
+    decoder = next((decoder for streamed, decoder in decoders if item is streamed), None)
+    if decoder is None:
+        raise DefinitionError(
+            f"Streaming {_type_name(item)} items needs a decoder=: ClientX streams str (lines), bytes "
+            "(chunks) and httpx2.ServerSentEvent (events) by itself."
+        )
+    return decoder
+
+
+_STREAM_DECODERS: tuple[tuple[type, Decoder], ...] = ((str, _lines), (bytes, _chunks), (ServerSentEvent, _events))
+_ASYNC_STREAM_DECODERS: tuple[tuple[type, Decoder], ...] = (
+    (str, _alines),
+    (bytes, _achunks),
+    (ServerSentEvent, _aevents),
+)
 
 
 # --- Errors for 4xx and 5xx ---------------------------------------------------

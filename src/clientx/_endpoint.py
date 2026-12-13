@@ -17,7 +17,7 @@ from dataclasses import InitVar, dataclass, field
 from types import NoneType
 from typing import Any
 
-from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, Timeout
+from httpx2 import USE_CLIENT_DEFAULT, Headers, Response, ServerSentEvent, Timeout
 from pydantic import BaseModel, PydanticSchemaGenerationError, TypeAdapter
 
 from clientx._annotations import type_var_in
@@ -67,7 +67,9 @@ class Endpoint:
             joins its prefix onto it when its class is defined.
         headers: Headers sent with each request, under its ``Header()``
             arguments and over the client's: the decorator's ``headers=``,
-            merged over its resource's when the class is defined.
+            merged over its resource's when the class is defined. An endpoint
+            that streams ``ServerSentEvent`` items adds ``Accept:
+            text/event-stream`` under its decorator's.
         decoder: Turns the ``httpx2.Response`` into the endpoint's return value.
             It's the decorator's ``decoder=``, or else ``__post_init__`` sets
             the one the return annotation implies. It stays ``None`` for
@@ -191,6 +193,8 @@ class Endpoint:
                 self.stream = self.stream_response or is_stream(returns, is_async=is_async)
                 if self.decoder is None:
                     self.decoder = default_decoder(returns, is_async=is_async)
+                if self.stream and returns.iterator_item is ServerSentEvent:
+                    self.headers = merge_headers(Headers({"Accept": "text/event-stream"}), self.headers)
             if self.error_model is not False:
                 self.error_adapter = error_adapter(self.error_model)
         except DefinitionError as error:

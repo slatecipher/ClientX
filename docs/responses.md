@@ -13,6 +13,7 @@ An endpoint's return annotation decides what it returns:
 | `-> bytes` | the body as bytes |
 | `-> Iterator[str]` | the body, streamed line by line (see [Streaming](#streaming)) |
 | `-> Iterator[bytes]` | the body, streamed in chunks |
+| `-> Iterator[ServerSentEvent]` | the body, streamed as server-sent events (see [Server-sent events](#server-sent-events)) |
 | `-> Iterator[Item]` with `paginate=` | the items on every page, fetched as you iterate (see [Pages](#pages)) |
 | any other type | the JSON body, validated against the annotation (see [Typed results](#typed-results)) |
 
@@ -52,7 +53,7 @@ class UsersAPI(ClientX):
 
 ## Streaming
 
-`-> Iterator[str]` streams the body as text lines, and `-> Iterator[bytes]` as chunks of bytes, so a large or endless body is never held in memory. For an `async def` endpoint, annotate `-> AsyncIterator[str]` or `-> AsyncIterator[bytes]` instead (see [Async clients](async.md#streaming)).
+`-> Iterator[str]` streams the body as text lines, and `-> Iterator[bytes]` as chunks of bytes, so a large or endless body is never held in memory. `-> Iterator[ServerSentEvent]` streams it as [server-sent events](#server-sent-events). For an `async def` endpoint, annotate `-> AsyncIterator[...]` instead (see [Async clients](async.md#streaming)).
 
 <!-- docs_src/responses/streaming.py -->
 ```python
@@ -73,7 +74,7 @@ with LogsAPI("https://api.example.com") as api:
 
 - Calling the endpoint sends the request, and raises for a 4xx or 5xx response, before it returns the iterator.
 - The response is closed when iteration finishes, when the loop exits early (`break` or an exception), or when you call `.close()` on the iterator. An iterator that's never started, or that you keep partly consumed, holds its connection until it's closed or garbage-collected.
-- To stream anything other than text lines or bytes, such as a model per line, pass a [generator decoder](#your-own-decoder). An annotation such as `-> Iterator[Event]` without one raises `DefinitionError`.
+- To stream anything other than text lines, bytes or events, such as a model per line, pass a [generator decoder](#your-own-decoder). An annotation such as `-> Iterator[Event]` without one raises `DefinitionError`.
 
 httpx2 2.18 and later limit a line to 1 MiB: a longer one raises `httpx2.DecodingError`. For an endpoint whose lines can be longer, such as one JSON document per line, pass a decoder that reads lines with httpx2's `max_line_length`, `None` for no limit or a number of characters. The annotation stays `-> Iterator[str]`:
 
@@ -95,6 +96,45 @@ with ExportsAPI("https://api.example.com") as api:
 ```
 
 For an `async def` endpoint, use `response.aiter_lines(max_line_length=None)`.
+
+### Server-sent events
+
+Many APIs stream as [server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) (`text/event-stream`), such as an LLM API's `stream: true` option. `-> Iterator[ServerSentEvent]`, with httpx2's `ServerSentEvent`, yields one event per message, parsed by httpx2's [`EventSource`](https://pydantic.dev/docs/httpx2/guides/sse/): its `event`, `data`, `id` and `retry`, and `.json()` to decode the data. What the events carry is the API's own, such as a marker for the end of the stream, so turn them into models in a function of your own:
+
+<!-- docs_src/responses/server_sent_events.py -->
+```python
+from collections.abc import Iterator
+from typing import Annotated
+
+from clientx import ClientX, Json, method
+from httpx2 import ServerSentEvent
+from pydantic import BaseModel
+
+
+class Chunk(BaseModel):
+    text: str
+
+
+class CompletionsAPI(ClientX):
+    @method.post("/completions")
+    def stream_completion(self, prompt: Annotated[str, Json()]) -> Iterator[ServerSentEvent]: ...
+
+
+def chunks(events: Iterator[ServerSentEvent]) -> Iterator[Chunk]:
+    for event in events:
+        if event.data == "[DONE]":  # this API's end-of-stream marker, not part of SSE
+            return
+        yield Chunk.model_validate_json(event.data)
+
+
+with CompletionsAPI("https://api.example.com") as api:
+    for chunk in chunks(api.stream_completion("Write a haiku")):
+        print(chunk.text, end="", flush=True)
+```
+
+- The endpoint sends `Accept: text/event-stream`. Set `Accept` in the decorator's `headers=` or with a `Header()` argument to send another.
+- httpx2 raises `httpx2.SSEError` for a response that isn't `text/event-stream`, such as a JSON error sent with a 200, and for an event over 1 MiB.
+- ClientX doesn't reconnect a dropped stream: a request that started a job, such as a completion, can't be resumed by sending it again.
 
 ## Pages
 
