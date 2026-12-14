@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess  # noqa: S404 - runs ruff, found on PATH, on files it wrote
+import tomllib
 from pathlib import Path
 from typing import Any, cast
 
@@ -35,11 +36,17 @@ def main() -> None:
     help="The schema of the API's error bodies, for a spec whose error responses don't name one.",
 )
 @click.option("--sync-only", is_flag=True, help="Write only the sync client, not the async one beside it.")
+@click.option(
+    "--names",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="A TOML file whose [methods] table maps an operationId to its method's name.",
+)
 def generate(  # noqa: PLR0913 - one per option
     spec: Path,
     output: Path,
     class_name: str | None,
     error_model: str | None,
+    names: Path | None,
     *,
     overwrite: bool,
     strict: bool,
@@ -61,7 +68,9 @@ def generate(  # noqa: PLR0913 - one per option
         msg = f"{output} already exists: pass --overwrite to replace it"
         raise click.ClickException(msg)
     try:
-        generator = Generator(document, spec.name, class_name, error_model, with_async=not sync_only)
+        generator = Generator(
+            document, spec.name, class_name, error_model, with_async=not sync_only, method_names=_method_names(names)
+        )
         if output.suffix == ".py":
             files = {output: generator.single_module()[""]}
         else:
@@ -75,6 +84,25 @@ def generate(  # noqa: PLR0913 - one per option
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code)
     _format(list(files))
+
+
+def _method_names(path: Path | None) -> dict[str, str]:
+    """Return the ``[methods]`` table of a ``--names`` file.
+
+    Raise ``click.BadParameter`` if it isn't a table of strings.
+    """
+    if path is None:
+        return {}
+    try:
+        methods: Any = tomllib.loads(path.read_text()).get("methods", {})
+    except tomllib.TOMLDecodeError as error:
+        raise click.BadParameter(f"{path} isn't valid TOML: {error}", param_hint="--names") from error
+    if not isinstance(methods, dict) or not all(
+        isinstance(name, str) for name in cast(dict[str, Any], methods).values()
+    ):
+        msg = f'{path}\'s [methods] must map each operationId to a name, such as getUserPage = "list"'
+        raise click.BadParameter(msg, param_hint="--names")
+    return cast(dict[str, str], methods)
 
 
 def _report(generator: Generator, *, strict: bool) -> None:

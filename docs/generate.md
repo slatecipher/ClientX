@@ -31,6 +31,7 @@ clientx generate openapi.yaml -o shop      # a package, for a large one
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
 | `--error-model` | The schema of the API's error bodies, such as `--error-model "Error Message"`, for a spec whose error responses don't name one. It becomes the client's [`error_model=`](responses.md#error-bodies). |
+| `--names` | A TOML file whose `[methods]` table maps an `operationId` to its method's name, so names you've chosen survive regenerating: `getTrafficMatchingLists = "find"`. A name its class already has, or a builtin such as `list`, which would hide the type from the annotations after it, is an error; an `operationId` the spec doesn't have is a warning. |
 | `--sync-only` | Write only the sync client. Without it, an [async client](async.md), such as `AsyncShop`, is written beside it: an `AsyncResource` twin of each resource, with `async def` endpoints and `AsyncIterator` for pages. Both mount the same resources and share the models. |
 | `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 

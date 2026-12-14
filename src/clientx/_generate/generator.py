@@ -61,6 +61,7 @@ with a warning, and listed in the generated module's docstring.
 
 import builtins
 import json
+import keyword
 import re
 import textwrap
 from collections.abc import Iterator
@@ -179,12 +180,15 @@ class Generator:
         error_model: str | None = None,
         *,
         with_async: bool = False,
+        method_names: dict[str, str] | None = None,
     ) -> None:
         """Read ``spec``; ``error_model`` names the schema of its error bodies.
 
         With ``with_async``, each class gets an async twin, such as
-        ``AsyncShop`` beside ``Shop``. Raise ``UnsupportedError`` if
-        ``error_model`` isn't one of the spec's schemas.
+        ``AsyncShop`` beside ``Shop``. ``method_names`` maps an
+        ``operationId`` to the method name it gets instead of its own. Raise
+        ``UnsupportedError`` if ``error_model`` isn't one of the spec's
+        schemas, or a method name isn't an identifier.
         """
         self.spec = spec
         self.source = source
@@ -197,6 +201,9 @@ class Generator:
             self.schema_names[name] = unique(pascal(name), self.taken)
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), self.taken)
         self.with_async = with_async
+        self.method_names = method_names or {}
+        if bad := [name for name in self.method_names.values() if not name.isidentifier() or keyword.iskeyword(name)]:
+            raise UnsupportedError(f"{bad[0]!r} in --names isn't a valid method name")
         # Known up front, so a reference before its definition is opened too.
         self.enum_names = {
             self.schema_names[spec_name]
@@ -1109,8 +1116,21 @@ class Generator:
     # --- Module ---
 
     def method_name(self, operation: Schema, verb: str, path: str, tag: str | None, taken: set[str]) -> str:
-        base = snake(operation.get("operationId") or f"{verb}_{path}")
+        """Return an operation's method name, ``--names`` first.
+
+        Raise ``UnsupportedError`` if the name ``--names`` gives is taken, or
+        is one the class has already.
+        """
         reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)
+        if (chosen := self.method_names.get(operation.get("operationId", ""))) is not None:
+            if chosen in taken or chosen in reserved or chosen.startswith("_"):
+                # A builtin, such as list, would hide it from the annotations
+                # after the method in its class.
+                msg = f"--names gives {chosen!r}, which its class has already or which is a builtin it would hide"
+                raise UnsupportedError(msg)
+            taken.add(chosen)
+            return chosen
+        base = snake(operation.get("operationId") or f"{verb}_{path}")
         candidates = [base]
         if tag:
             tag_words = words(tag_name(tag))
@@ -1151,6 +1171,8 @@ class Generator:
         if webhooks := cast(dict[str, Any], self.spec.get("webhooks") or {}):
             names = ", ".join(map(repr, webhooks))
             self.unused.append(f"webhooks aren't generated ({names}): the schemas they refer to are models")
+        operation_ids = {operation.get("operationId") for _, _, operation, _ in operations}
+        self.unused += [f"--names: no operation {op!r}" for op in self.method_names if op not in operation_ids]
         module_names = {"base", "common"}
         resources: list[ResourceBlock] = []
         client_methods: list[str] = []

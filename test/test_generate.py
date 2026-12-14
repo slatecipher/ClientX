@@ -854,6 +854,27 @@ def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_ab
     assert "warning: webhooks aren't generated ('orderShipped')" in result.stderr
 
 
+def test_a_names_file_renames_methods_and_warns_about_unknown_operations(
+    cli: Callable[..., Result], tmp_path: Path
+) -> None:
+    paths = {
+        "/lists": {"get": operation("getTrafficMatchingLists", tag="lists")},
+        "/lists/{id}": {"get": operation("getTrafficMatchingList", tag="lists", parameters=[parameter("id", "path")])},
+    }
+    names = tmp_path / "names.toml"
+    names.write_text('[methods]\ngetTrafficMatchingLists = "find"\ngetTrafficMatchingList = "fetch"\nmissing = "x"\n')
+    clash = tmp_path / "clash.toml"
+    clash.write_text('[methods]\ngetTrafficMatchingLists = "list"\n')
+
+    result = cli(api(paths), tmp_path / "shop.py", "--names", str(names))
+    clashed = cli(api(paths), tmp_path / "other.py", "--names", str(clash))
+
+    code = (tmp_path / "shop.py").read_text()
+    assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
+    assert "warning: --names: no operation 'missing'" in result.stderr
+    assert "--names gives 'list', which its class has already or which is a builtin" in clashed.output
+
+
 # --- Packages and the command ---
 
 
