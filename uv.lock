@@ -332,12 +332,14 @@ source = { editable = "packages/clientx-generate" }
 dependencies = [
     { name = "click" },
     { name = "clientx" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.2.0" },
     { name = "clientx", editable = "." },
+    { name = "pyyaml", specifier = ">=6.0.1" },
 ]
 
 [[package]]

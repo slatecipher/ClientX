@@ -29,10 +29,13 @@ dependencies = [
     # before 1.0: each release supports the ClientX versions it was tested with.
     "clientx>=0.17.0,<0.18",
     "click>=8.2.0",
+    "pyyaml>=6.0.1",
 ]
 
 [project.scripts]
 clientx = "clientx_generate._cli:main"
+# The same command under the package's name, so `uvx clientx-generate ...` works.
+clientx-generate = "clientx_generate._cli:generate"
 
 [project.urls]
 Repository = "https://github.com/slatecipher/ClientX"
