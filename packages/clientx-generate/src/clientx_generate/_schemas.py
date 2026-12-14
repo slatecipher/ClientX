@@ -1,14 +1,19 @@
 """Turn a spec's schemas into annotations and the definitions they need.
 
 - ``components.schemas`` become pydantic models (objects, with ``allOf``
-  references as base classes) or ``type`` aliases (anything else, string
-  enums as a ``Literal``, opened as ``Name | str`` where received). Inline
-  objects become models named after where they appear: an operation's after
-  its ``operationId``, and a ``oneOf`` or ``anyOf`` arm after its ``title``
-  when every arm has a different one. Models are ordered so bases come first;
-  a module whose models refer to a later one postpones its annotations, and
-  those models are rebuilt once all are defined. An alias's value is evaluated
+  references as base classes, and a one-arm ``allOf`` that requires more of
+  its model) or ``type`` aliases (anything else, string enums as a
+  ``Literal``, opened as ``Name | str`` where received). Inline objects become
+  models named after where they appear: an operation's after its
+  ``operationId``, and a ``oneOf`` or ``anyOf`` arm after its ``title`` when
+  every arm has a different one. Models are ordered so bases come first; a
+  module whose models refer to a later one postpones its annotations, and those
+  models are rebuilt once all are defined. An alias's value is evaluated
   lazily, so it names later models too.
+- A schema with a ``discriminator`` makes each variant a model with a
+  ``Literal`` tag; a reference to it is ``Any<Name>``, a discriminated union,
+  where it's sent, and ``Received<Name>``, which also decodes an unknown variant
+  into ``Other<Name>``, where it's received.
 - An inline enum is a ``Literal``, open (``Literal[...] | str``) in a model a
   response reaches, and closed in parameters and models only sent. Which is
   which is known only once every endpoint is rendered: until then the code
@@ -41,6 +46,31 @@ from clientx_generate._names import (
 )
 
 type Schema = dict[str, Any]
+
+
+# The tag a union's callable discriminator gives a variant it doesn't know.
+OTHER_TAG = "__other__"
+
+
+@dataclass
+class Group:
+    """A discriminated schema and its variants.
+
+    Attributes:
+        name: The schema's Python name: a base model, or a ``oneOf`` alias.
+        prop: The tag property's name in the API.
+        variants: Each variant's Python name, with the tags that select it.
+        closed: The union alias sent, ``Any<name>``.
+        received: The union alias received, ``Received<name>``.
+        other: The model an unknown variant decodes into, ``Other<name>``.
+    """
+
+    name: str
+    prop: str
+    variants: dict[str, list[str]]
+    closed: str = ""
+    received: str = ""
+    other: str = ""
 
 
 STRING_FORMATS = {
@@ -177,6 +207,7 @@ MODULE_NAMES = frozenset(
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
     | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
+    | {"Discriminator", "Tag", "cast", "variant_of"}
 )
 
 
@@ -200,6 +231,11 @@ class Schemas:
         }
         # The definitions a response names, whose enums are open.
         self.received: set[str] = set()
+        self.groups = self.discriminated_groups()
+        # Each variant's tag property and the tags that select it.
+        self.variant_tags = {
+            variant: (group.prop, tags) for group in self.groups.values() for variant, tags in group.variants.items()
+        }
 
     def components(self, kind: str) -> dict[str, Any]:
         return cast(dict[str, Any], self.spec.get("components", {}).get(kind, {}))
@@ -263,6 +299,10 @@ class Schemas:
         )
 
     def ref_type(self, schema: Schema, *, name: str, refs: set[str]) -> str:
+        if (group := self.groups.get(name)) is not None:
+            self.define_group(group)
+            refs.update({group.closed, group.received})
+            return choice(reference(group.closed), open_=reference(group.received))
         refs.add(name)
         # A model or enum drops its schema's nullable: references keep it.
         nullable = is_nullable(self.resolve(schema))
@@ -286,6 +326,8 @@ class Schemas:
 
     def composite_type(self, schema: Schema, *, context: str, refs: set[str], nullable: bool) -> str | None:
         """Return the annotation for a ``const``, ``enum`` or combinator."""
+        if "x-clientx-tags" in schema:  # A variant's tag, from its group.
+            return f"Literal[{', '.join(repr(tag) for tag in schema['x-clientx-tags'])}]"
         if "const" in schema:
             return self.union([f"Literal[{schema['const']!r}]"], nullable=nullable)
         if "enum" in schema:
@@ -364,7 +406,7 @@ class Schemas:
         schema = schema if isinstance(schema, dict) else {}  # pyright: ignore[reportUnnecessaryIsInstance]
         if is_string_enum(schema):
             self.define_enum(name, schema=schema)
-        elif self.is_model(schema):
+        elif self.is_model(schema, name=name):
             self.define_model(name, schema=schema)
         else:
             refs: set[str] = set()
@@ -375,15 +417,18 @@ class Schemas:
             # A type alias is evaluated lazily, so it can refer forward.
             self.definitions[name] = Definition(name, "alias", lines, refs=refs)
 
-    def is_model(self, schema: Schema) -> bool:
+    def is_model(self, schema: Schema, *, name: str) -> bool:
         """Return whether a component schema that isn't an enum is a model.
 
         An object is, unless it has only ``additionalProperties``, which make
-        it a ``dict``; so is an ``allOf`` of objects.
+        it a ``dict``; so are an ``allOf`` of objects, one that narrows a
+        model, and a discriminated union's variant, whose tag selects it.
         """
         if is_object(schema) and (schema.get("properties") or not schema.get("additionalProperties")):
             return True
-        return self.is_object_all_of(schema)
+        if self.is_object_all_of(schema) or self.narrows_one_model(schema):
+            return True
+        return name in self.variant_tags and (is_object(schema) or "allOf" in schema)
 
     def is_object_all_of(self, schema: Schema, *, seen: frozenset[int] = frozenset()) -> bool:
         """Return whether every ``allOf`` arm is an object, so it's a model.
@@ -403,6 +448,118 @@ class Schemas:
                 return False
         return True
 
+    def discriminated_groups(self) -> dict[str, Group]:
+        """Return each schema with a ``discriminator``, by Python name.
+
+        A schema ``group_targets`` finds no variants for is left as it is.
+        """
+        groups: dict[str, Group] = {}
+        for spec_name, raw in self.components("schemas").items():
+            schema = cast(Schema, raw) if isinstance(raw, dict) else {}
+            discriminator: Any = schema.get("discriminator")
+            prop = cast(Schema, discriminator).get("propertyName") if isinstance(discriminator, dict) else None
+            if not isinstance(prop, str):
+                continue
+            variants: dict[str, list[str]] = {}
+            for tag, target in self.group_targets(spec_name, schema=schema, prop=prop):
+                if target in self.schema_names and target != spec_name:
+                    variants.setdefault(self.schema_names[target], []).append(tag)
+            if variants:
+                groups[self.schema_names[spec_name]] = Group(self.schema_names[spec_name], prop, variants)
+        return groups
+
+    def group_targets(self, spec_name: str, *, schema: Schema, prop: str) -> list[tuple[str, str]]:
+        """Return a discriminated schema's variants, as ``(tag, schema name)``.
+
+        They come from the ``mapping``, or else the ``oneOf`` arms, each
+        selected by its tag's ``const`` or else its name, or else the schemas
+        whose ``allOf`` refers to it, by name, as OpenAPI says.
+        """
+        mapping = cast(dict[str, str], schema["discriminator"].get("mapping", {}))
+        if mapping:
+            return [(tag, target.rsplit("/", 1)[-1]) for tag, target in mapping.items()]
+        arms = cast(list[Schema], schema.get("oneOf") or schema.get("anyOf") or [])
+        if arms:
+            targets: list[tuple[str, str]] = []
+            for arm in arms:
+                if (ref := arm.get("$ref", "")).startswith("#/components/schemas/"):
+                    target = ref.rsplit("/", 1)[1]
+                    const = self.resolve(arm).get("properties", {}).get(prop, {}).get("const")
+                    targets.append((const if isinstance(const, str) else target, target))
+            return targets
+        own = f"#/components/schemas/{spec_name}"
+        return [
+            (other, other)
+            for other, other_schema in self.components("schemas").items()
+            if any(arm.get("$ref") == own for arm in cast(list[Schema], other_schema.get("allOf", [])))
+        ]
+
+    def define_group(self, group: Group) -> None:
+        """Define a discriminated schema's unions and its unknown variant.
+
+        ``Any<name>``, sent, is a closed discriminated union. ``Received<name>``
+        also decodes a variant it doesn't know into ``Other<name>``, a
+        subclass that keeps every field, so a variant a newer server adds
+        doesn't fail the response.
+        """
+        if group.closed:
+            return
+        group.closed = unique(f"Any{group.name}", taken=self.taken)
+        group.received = unique(f"Received{group.name}", taken=self.taken)
+        group.other = unique(f"Other{group.name}", taken=self.taken)
+        spec_names = {python: spec for spec, python in self.schema_names.items()}
+        for variant in group.variants:
+            self.define_component(spec_names[variant], schema=self.components("schemas")[spec_names[variant]])
+        self.define_component(spec_names[group.name], schema=self.components("schemas")[spec_names[group.name]])
+        attribute = field_name(group.prop)
+        variants = sorted(group.variants)
+        is_model = self.definitions[group.name].kind == "model"
+        other_lines = [
+            f"class {group.other}({reference(group.name) if is_model else 'ApiModel'}):",
+            docstring([f"A {group.name} of a kind this client doesn't know, with every field kept."], indent=4),
+            "",
+            '    model_config = ConfigDict(extra="allow")',
+        ]
+        if not is_model:
+            alias = f", Field(alias={group.prop!r})" if attribute != group.prop else ""
+            other_lines.append(f"    {attribute}: Annotated[str{alias}]" if alias else f"    {attribute}: str")
+        self.definitions[group.other] = Definition(
+            group.other, "model", other_lines, bases={group.name} if is_model else set(), fields={attribute}
+        )
+        union = " | ".join(reference(variant) for variant in variants)
+        self.definitions[group.closed] = Definition(
+            group.closed,
+            "alias",
+            [f"type {group.closed} = Annotated[{union}, Field(discriminator={attribute!r})]"],
+            refs=set(variants),
+        )
+        tags = {tag: variant for variant, variant_tags in group.variants.items() for tag in variant_tags}
+        tagged = " | ".join(
+            [
+                *(f"Annotated[{reference(v)}, Tag({v!r})]" for v in variants),
+                f"Annotated[{reference(group.other)}, Tag({OTHER_TAG!r})]",
+            ]
+        )
+        selector = f"lambda value: variant_of(value, {group.prop!r}, {attribute!r}, {tags!r})"
+        self.definitions[group.received] = Definition(
+            group.received,
+            "alias",
+            [f"type {group.received} = Annotated[{tagged}, Discriminator({selector})]"],
+            refs={*variants, group.other},
+        )
+
+    def narrows_one_model(self, schema: Schema) -> bool:
+        """Return whether a one-arm ``allOf`` of a model adds ``required``.
+
+        Such a schema is a subclass, so the fields it requires are required: a
+        type alias would drop them.
+        """
+        arms = cast(list[Schema], schema.get("allOf", []))
+        if len(arms) != 1 or not schema.get("required") or self.schema_ref(arms[0]) is None:
+            return False
+        target = self.resolve(arms[0])
+        return bool(target.get("properties")) or self.is_object_all_of(target)
+
     def define_enum(self, name: str, *, schema: Schema) -> None:
         """Define a string enum as a ``Literal`` alias.
 
@@ -420,6 +577,15 @@ class Schemas:
         definition = Definition(name, "model", [])
         self.definitions[name] = definition  # Before the fields, for cycles.
         properties, required, bases = self.model_parts(schema)
+        if name in self.variant_tags:  # Its tag is a Literal, and required.
+            prop, tags = self.variant_tags[name]
+            properties[prop] = {"x-clientx-tags": tags}
+            required.add(prop)
+        # A field a base declares and this schema requires is declared again,
+        # required.
+        for wire_name in sorted(required - properties.keys()):
+            if (inherited_prop := self.inherited_property(bases, wire_name=wire_name)) is not None:
+                properties[wire_name] = inherited_prop
         definition.bases = set(bases)
         spec_names = {python: spec for spec, python in self.schema_names.items()}
         for base in bases:  # Defined first, for their field names.
@@ -435,6 +601,8 @@ class Schemas:
         taken: set[str] = set()
         for wire_name, prop in properties.items():
             python_name = unique(field_name(wire_name), taken=taken)
+            if python_name in inherited:
+                prop = self.narrowed_property(bases, wire_name=wire_name, prop=prop)
             definition.fields.add(python_name)
             line = self.field_line(
                 definition, python_name=python_name, wire_name=wire_name, prop=prop, is_required=wire_name in required
@@ -445,6 +613,7 @@ class Schemas:
             # reports.
             ignore = "  # fmt: skip  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]"
             body.append(line + (ignore if python_name in inherited else ""))
+        body += self.extra_lines(schema, definition=definition)
         definition.lines = lines + (body or ["    pass"])
 
     def model_parts(self, schema: Schema) -> tuple[dict[str, Schema], set[str], list[str]]:
@@ -458,16 +627,60 @@ class Schemas:
         bases: list[str] = []
         for part in [schema, *cast(list[Schema], schema.get("allOf", []))]:
             if base := self.schema_ref(part):
-                target = self.resolve(part)
-                if self.is_object_all_of(target) or target.get("properties"):
+                if self.is_model_ref(part):
                     bases.append(base)
                     continue
-                part = target
+                part = self.resolve(part)
             elif "$ref" in part:
                 part = self.resolve(part)
             properties.update(cast(dict[str, Schema], part.get("properties", {})))
             required.update(cast(list[str], part.get("required", [])))
         return properties, required, bases
+
+    def narrowed_property(self, bases: list[str], *, wire_name: str, prop: Schema) -> Schema:
+        """Return a property an ``allOf`` arm redeclares, with its base's.
+
+        Both apply, as ``allOf`` says: an inline object that narrows a base's
+        model property, or an array whose inline items narrow its items,
+        becomes a subclass of that model, keeping its fields.
+        """
+        base_prop = self.inherited_property(bases, wire_name=wire_name)
+        if base_prop is None or not isinstance(prop, dict) or "$ref" in prop:  # pyright: ignore[reportUnnecessaryIsInstance]
+            return prop
+        items = prop.get("items")
+        if isinstance(items, dict) and "$ref" not in items:
+            base_items = self.resolve(base_prop).get("items")
+            if isinstance(base_items, dict) and self.is_model_ref(cast(Schema, base_items)):
+                return {**prop, "items": {"allOf": [base_items, items]}}
+        if prop.get("properties") and self.is_model_ref(base_prop):
+            return {"allOf": [base_prop, prop]}
+        return prop
+
+    def is_model_ref(self, schema: Schema) -> bool:
+        """Return whether ``schema`` refers to a component that's a model."""
+        if self.schema_ref(schema) is None:
+            return False
+        target = self.resolve(schema)
+        return bool(target.get("properties")) or self.is_object_all_of(target)
+
+    def extra_lines(self, schema: Schema, *, definition: Definition) -> list[str]:
+        """Return the lines that keep a model's extra keys, if it has any.
+
+        ``additionalProperties`` beside ``properties`` are kept, and validated
+        as their schema says: ``__pydantic_extra__`` gives their type.
+        """
+        extra = schema.get("additionalProperties")
+        if not extra:
+            return []
+        lines = ['    model_config = ConfigDict(extra="allow")']
+        if isinstance(extra, dict) and extra:
+            annotation = self.type_of(cast(Schema, extra), context=f"{definition.name}Value", refs=definition.refs)
+            if annotation != "Any":
+                # Pydantic's documented way to type the extras, which pyright
+                # reports as narrowing BaseModel's attribute.
+                ignore = "  # fmt: skip  # pyright: ignore[reportIncompatibleVariableOverride]"
+                lines.append(f"    __pydantic_extra__: dict[str, {annotation}] = Field(init=False){ignore}")
+        return lines
 
     def field_names_of(self, name: str, *, seen: frozenset[str] = frozenset()) -> set[str]:
         """Return a model's field names, its bases' included, from the spec.
@@ -482,7 +695,20 @@ class Schemas:
             return set(self.definitions[name].fields) if name in self.definitions else set()
         properties, _, bases = self.model_parts(self.components("schemas")[spec_names[name]])
         names = {field_name(wire_name) for wire_name in properties}
+        if name in self.variant_tags:
+            names.add(field_name(self.variant_tags[name][0]))
         return names.union(*(self.field_names_of(base, seen=seen | {name}) for base in bases))
+
+    def inherited_property(self, bases: list[str], *, wire_name: str) -> Schema | None:
+        """Return the schema of a property one of ``bases`` declares."""
+        spec_names = {python: spec for spec, python in self.schema_names.items()}
+        for base in bases:
+            properties, _, base_bases = self.model_parts(self.components("schemas")[spec_names[base]])
+            if wire_name in properties:
+                return properties[wire_name]
+            if (found := self.inherited_property(base_bases, wire_name=wire_name)) is not None:
+                return found
+        return None
 
     def field_line(
         self, definition: Definition, *, python_name: str, wire_name: str, prop: Schema, is_required: bool

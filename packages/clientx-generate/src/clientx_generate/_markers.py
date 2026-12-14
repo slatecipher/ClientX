@@ -7,7 +7,8 @@ them in the text and resolves them once it does:
   the generator collects the names each piece of code refers to, to place each
   model in a module and to write the imports, then writes the names bare.
 - ``⟪closed¦open⟫``, a type with a closed and an open form: an enum as
-  ``Literal["a", "b"]`` or ``Literal["a", "b"] | str``. What's sent is
+  ``Literal["a", "b"]`` or ``Literal["a", "b"] | str``, and a discriminated
+  union without or with a variant for a tag it doesn't know. What's sent is
   closed and what's received open, so a value the API adds later decodes. A
   parameter is closed and a return type open; a model is open if a response
   reaches it, which is known only once every endpoint is rendered.
