@@ -138,6 +138,39 @@ def test_a_model_can_refer_to_itself(generate: Callable[..., ModuleType]) -> Non
     assert isinstance(node.children[0], shop.Node)
 
 
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_an_alias_can_name_models_defined_after_it(generate: Callable[..., ModuleType], package: bool) -> None:
+    schemas = {
+        "Area": {"oneOf": [{"$ref": "#/components/schemas/State"}, {"$ref": "#/components/schemas/Marine"}]},
+        "Wrapped": {"allOf": [{"$ref": "#/components/schemas/State"}], "description": "A state, wrapped."},
+        "State": {"type": "object", "properties": {"state": {"type": "string"}}},
+        "Marine": {"type": "object", "properties": {"zone": {"type": "string"}}},
+    }
+    area = {
+        "get": operation("getArea", tag="areas", responses={"200": json_body({"$ref": "#/components/schemas/Area"})})
+    }
+    wrapped = {
+        "get": operation(
+            "getWrapped", tag="areas", responses={"200": json_body({"$ref": "#/components/schemas/Wrapped"})}
+        )
+    }
+    shop = generate(api({"/area": area, "/wrapped": wrapped}, schemas), package=package)
+    models = importlib.import_module(f"{shop.__name__}.models") if package else shop
+
+    assert models.Area.__value__ == models.State | models.Marine
+    assert models.Wrapped.__value__ is models.State
+
+
+def test_a_one_arm_all_of_that_requires_a_field_is_a_subclass(generate: Callable[..., ModuleType]) -> None:
+    state = {"type": "object", "properties": {"state": {"type": "string"}, "name": {"type": "string"}}}
+    create = {"allOf": [{"$ref": "#/components/schemas/State"}], "required": ["state"]}
+    shop = generate(api(schemas={"StateCreate": create, "State": state}))
+
+    assert issubclass(shop.StateCreate, shop.State)
+    assert shop.StateCreate.model_fields["state"].is_required()
+    assert not shop.StateCreate.model_fields["name"].is_required()
+
+
 def test_a_schema_that_inherits_from_itself_is_an_error(cli: Callable[..., Result], tmp_path: Path) -> None:
     looped = {"allOf": [{"$ref": "#/components/schemas/Looped"}, {"type": "object", "properties": {"x": {}}}]}
 

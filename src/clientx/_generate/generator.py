@@ -11,10 +11,12 @@ other in a cycle. Each module imports what its code uses, read from its AST.
 How the spec maps to code:
 
 - ``components.schemas`` become pydantic models (objects, with ``allOf``
-  references as base classes), ``StrEnum`` classes (string enums) or ``type``
-  aliases (anything else). Inline objects become models named after where
-  they appear. Models are ordered so bases come first; a reference back to a
-  model not yet defined is quoted, and the model rebuilt after all are defined.
+  references as base classes, and a one-arm ``allOf`` that requires more of
+  its model), ``StrEnum`` classes (string enums) or ``type`` aliases (anything
+  else). Inline objects become models named after where they appear. Models
+  are ordered so bases come first; a model's reference to a model not yet
+  defined is quoted, and the model rebuilt after all are defined. An alias's
+  value is evaluated lazily, so it names later models unquoted.
 - A property that isn't required defaults to ``None``. An endpoint with a
   JSON body has ``dump_options={"exclude_unset": True}``, so a field that was
   never set isn't sent, and one set to ``None`` is sent as ``null``. Field
@@ -263,7 +265,11 @@ class Generator:
         is_object = schema.get("type") == "object" or "properties" in schema
         if enum and all(isinstance(value, str) for value in enum):
             self.define_enum(name, schema)
-        elif (is_object and not schema.get("additionalProperties")) or self.is_object_all_of(schema):
+        elif (
+            (is_object and not schema.get("additionalProperties"))
+            or self.is_object_all_of(schema)
+            or self.narrows_one_model(schema)
+        ):
             self.define_model(name, schema)
         else:
             refs: set[str] = set()
@@ -292,6 +298,18 @@ class Generator:
                 return False
         return True
 
+    def narrows_one_model(self, schema: Schema) -> bool:
+        """Return whether a one-arm ``allOf`` of a model adds ``required``.
+
+        Such a schema is a subclass, so the fields it requires are required: a
+        type alias would drop them.
+        """
+        arms = cast(list[Schema], schema.get("allOf", []))
+        if len(arms) != 1 or not schema.get("required") or self.schema_ref(arms[0]) is None:
+            return False
+        target = self.resolve(arms[0])
+        return bool(target.get("properties")) or self.is_object_all_of(target)
+
     def define_enum(self, name: str, schema: Schema) -> None:
         lines = [f"class {name}(StrEnum):"]
         if description := schema.get("description"):
@@ -308,6 +326,11 @@ class Generator:
         definition = Definition(name, "model", [])
         self.definitions[name] = definition  # Before the fields, for cycles.
         properties, required, bases = self.model_parts(schema)
+        # A field a base declares and this schema requires is declared again,
+        # required.
+        for wire_name in sorted(required - properties.keys()):
+            if (inherited_prop := self.inherited_property(bases, wire_name)) is not None:
+                properties[wire_name] = inherited_prop
         definition.bases = set(bases)
         spec_names = {python: spec for spec, python in self.schema_names.items()}
         for base in bases:  # Defined first, for their field names.
@@ -349,6 +372,17 @@ class Generator:
             properties.update(cast(dict[str, Schema], part.get("properties", {})))
             required.update(cast(list[str], part.get("required", [])))
         return properties, required, bases
+
+    def inherited_property(self, bases: list[str], wire_name: str) -> Schema | None:
+        """Return the schema of a property one of ``bases`` declares."""
+        spec_names = {python: spec for spec, python in self.schema_names.items()}
+        for base in bases:
+            properties, _, base_bases = self.model_parts(self.components("schemas")[spec_names[base]])
+            if wire_name in properties:
+                return properties[wire_name]
+            if (found := self.inherited_property(base_bases, wire_name)) is not None:
+                return found
+        return None
 
     def field_line(
         self, definition: Definition, python_name: str, wire_name: str, prop: Schema, is_required: bool
@@ -798,12 +832,18 @@ class Generator:
         for definition in self.ordered_definitions():
             if definition.name not in names:
                 continue
-            # A reference to a model later in this module is quoted.
-            forward = {
-                ref
-                for ref in definition.refs
-                if ref in names and ref not in defined and self.definitions[ref].kind != "alias"
-            }
+            # A model's reference to a model later in this module is quoted, and
+            # the model rebuilt. A type alias's value is evaluated lazily, so it
+            # names any model as it is.
+            forward = (
+                {
+                    ref
+                    for ref in definition.refs
+                    if ref in names and ref not in defined and self.definitions[ref].kind != "alias"
+                }
+                if definition.kind == "model"
+                else set[str]()
+            )
             defined.add(definition.name)
             text = "\n".join(definition.lines)
             blocks.append(TOKEN.sub(lambda m, forward=forward: f'"{m[1]}"' if m[1] in forward else m[1], text))
