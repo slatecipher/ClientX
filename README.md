@@ -128,7 +128,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 
 - [Metrics and tracing by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint): every request carries its endpoint's label, such as `GET /users/{user_id}`, to log and count requests by endpoint rather than by URL.
 - [Testing without the network](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md), with a mock transport that can [answer by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md#answering-by-endpoint).
-- [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md) with `clientx generate` (experimental), as the same ClientX code you'd write by hand.
+- [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md) with `clientx generate`, from the separate `clientx-generate` package (experimental), as the same ClientX code you'd write by hand.
 
 **AI tools**
 

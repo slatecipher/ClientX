@@ -1,6 +1,6 @@
 # Generating a Client from an OpenAPI Spec
 
-> **Experimental.** `clientx generate` is new, and the code it writes may change between minor versions, such as the names it gives inline models. Regenerate after upgrading ClientX, and review the diff.
+> **Experimental.** `clientx generate` is new, and the code it writes may change between minor versions, such as the names it gives inline models. Regenerate after upgrading it, and review the diff.
 
 `clientx generate` writes a ClientX client from an OpenAPI 3.0 or 3.1 spec, in YAML or JSON. The output is ordinary ClientX code, the same classes and decorators you'd write by hand, so the rest of this guide applies to it: [AI tools](tools.md), [retries](configuration.md#retries), [testing](testing.md) and so on.
 
@@ -8,13 +8,20 @@ A generated client is a starting point when an API publishes a spec. A hand-writ
 
 ## Install
 
-The command needs the `generate` extra, which adds [Click](https://click.palletsprojects.com/) and [PyYAML](https://pyyaml.org/):
+The generator is its own package, `clientx-generate`, in [this repository](https://github.com/slatecipher/ClientX/tree/mainline/packages/clientx-generate). It's a tool for development: the code it writes needs only `clientx`, so a project that uses a generated client never installs the generator. It isn't on PyPI yet; until it is, run it from GitHub with [uv](https://docs.astral.sh/uv/), installing nothing:
 
 ```bash
-pip install 'clientx[generate]'
+uvx --from "git+https://github.com/slatecipher/ClientX#subdirectory=packages/clientx-generate" \
+    clientx-generate openapi.yaml -o shop.py
 ```
 
-If [Ruff](https://docs.astral.sh/ruff/) is installed, the command formats what it writes with it.
+or install it, so the command is on your `PATH`:
+
+```bash
+pip install "clientx-generate @ git+https://github.com/slatecipher/ClientX#subdirectory=packages/clientx-generate"
+```
+
+It installs the command under two names, `clientx generate` and `clientx-generate`, which do the same. If [Ruff](https://docs.astral.sh/ruff/) is installed, the command formats what it writes with it.
 
 ## Generating
 
