@@ -11,6 +11,7 @@ Every pattern below follows from one of these.
 3. **Strict in what you send, open in what you receive.** A typo in an argument should fail before sending. A value the API adds later shouldn't break an old client.
 4. **Logic lives in methods, not endpoints.** Endpoint bodies never run. Normalizing arguments, combining requests and guarding calls go in [plain methods](resources.md#plain-methods) or [`@tool` methods](tools.md#tools-that-arent-endpoints).
 5. **httpx2 owns the transport.** Authentication, sessions, proxies and hooks are httpx2's, configured on the client. ClientX adds what's specific to an endpoint.
+6. **Pydantic owns the values.** Validating, serializing, aliasing, leaving out and joining values are Pydantic's, through its types, `Field` and serializers. ClientX adds a setting only for what's specific to HTTP, or where a real API needs what Pydantic can't do. Where a Pydantic type does the job, the guide shows it, as in [Comma-separated lists](requests.md#comma-separated-lists).
 
 ## Modelling the API
 
@@ -674,6 +675,53 @@ with PaymentsAPI() as api:
 - A policy retries a failed connection for any method, so `retry=False` matters even without `status_forcelist`.
 
 *Principle 5. Details: [Retries by endpoint](configuration.md#retries-by-endpoint).*
+
+### Read-only clients
+
+**When:** a client mustn't change anything, such as in live tests against a real account, or behind an MCP server with read access only.
+
+Refuse every other method in an httpx2 request hook, which runs before anything is sent:
+
+<!-- docs_src/patterns/read_only.py -->
+```python
+import httpx2
+from clientx import ClientX, method
+from clientx.tools import list_tools
+from pydantic import BaseModel
+
+
+class Device(BaseModel):
+    id: str
+    name: str
+
+
+class NetworkAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/devices")
+    def devices(self) -> list[Device]:
+        """List the network's devices."""
+        ...
+
+    @method.delete("/devices/{device_id}")
+    def remove_device(self, device_id: str) -> None:
+        """Remove a device from the network."""
+        ...
+
+
+def refuse_writes(request: httpx2.Request) -> None:
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        raise PermissionError(f"Read-only client: {request.method} {request.url.path} wasn't sent.")
+
+
+with NetworkAPI(event_hooks={"request": [refuse_writes]}) as api:
+    tools = [tool for tool in list_tools(api) if tool.read_only]
+    devices = api.devices()
+```
+
+- The hook sees every request the client sends: each endpoint's, one-off requests such as `api.request("DELETE", ...)`, and those through `mounts=`. It runs once per request, before `retry=` could send it again.
+- A [tool's](tools.md) `read_only` hint comes from its HTTP method unless `tool_options=` says otherwise, so the filter above leaves the write endpoints out of what a model sees. The hint alone doesn't stop a call: the hook does.
+- On an `AsyncClientX`, the hook must be `async def`.
+
+*Principle 5: the guard is httpx2's request hook, not a ClientX setting. Details: [Logging and event hooks](configuration.md#logging-and-event-hooks), and httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/).*
 
 ## Testing
 

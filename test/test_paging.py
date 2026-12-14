@@ -146,6 +146,14 @@ NEXT = "https://api.example.com/items?page=2"
             },
             id="offset",
         ),
+        pytest.param(
+            Offset(total="meta.total"),
+            {
+                "/items": {"json": {"data": [1, 2], "meta": {"total": 3}}},
+                "/items?offset=2": {"json": {"data": [3], "meta": {"total": 3}}},
+            },
+            id="offset to a total, without the empty page",
+        ),
     ],
 )
 def test_each_strategy_follows_the_pages_until_the_last(
@@ -162,6 +170,21 @@ def test_each_strategy_follows_the_pages_until_the_last(
     with API(transport=mock_transport(sent, answer)) as api:
         assert list(api.items()) == [1, 2, 3]
     assert [request.url.raw_path.decode() for request in sent] == list(pages)
+
+
+def test_an_empty_page_ends_the_pages_whatever_it_links_to(mock_transport: MockTransport) -> None:
+    class API(ClientX, base_url=BASE_URL):
+        @method.get("/items", paginate=NextUrl())
+        def items(self) -> Iterator[int]: ...
+
+    def link_past_the_end(request: httpx2.Request) -> httpx2.Response:
+        page = int(request.url.params.get("page", 1))
+        return httpx2.Response(200, json={"results": [1] if page == 1 else [], "next": f"/items?page={page + 1}"})
+
+    sent: list[httpx2.Request] = []
+    with API(transport=mock_transport(sent, link_past_the_end)) as api:
+        assert list(api.items()) == [1]
+    assert len(sent) == 2
 
 
 def test_a_next_page_on_another_server_raises(mock_transport: MockTransport) -> None:

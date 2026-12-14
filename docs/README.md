@@ -12,6 +12,7 @@ One page per topic. Start with the [README](../README.md) for an overview, insta
 - [Recommended package layout](package-layout.md): where to put the client, resources, models and an MCP server, for small, medium and large APIs.
 - [Generating a client from an OpenAPI spec](generate.md): `clientx generate`, its options, how the spec maps to code, what isn't generated, and regenerating. Experimental.
 - [AI tools](tools.md): a client's endpoints as tools a model can call.
+- [Example: an LLM API client](example-llm-client.md): a client for OpenRouter's chat API, step by step: typed errors, retries, streaming with server-sent events, and the client's own endpoint as a model's tool.
 - [Design patterns](patterns.md): recommended ways to handle polymorphic endpoints, envelopes, API changes, workflows, sessions and more, and what ClientX deliberately doesn't support.
 - [Errors](errors.md): the errors ClientX raises, and when.
 - [API reference](reference.md): every public name, with its signature and arguments.

@@ -312,3 +312,22 @@ async def test_the_async_transport_retries_errors_and_statuses(
     assert len(sent) == 3
     assert waits == [0.0, 2.0]
     assert traced == ["clientx.retry", "clientx.retry"]
+
+
+def test_a_request_hook_runs_once_however_often_a_request_is_retried(waits: list[float]) -> None:
+    # The read-only pattern relies on it: the hook refuses a write before
+    # anything is sent, and sees a retried read once.
+    seen: list[str] = []
+
+    def refuse_writes(request: Request) -> None:
+        seen.append(request.method)
+        if request.method != "GET":
+            raise PermissionError(request.method)
+
+    server = Server(BUSY_RETRY_AFTER, (200, {"content-type": "text/plain"}))
+    api = StatusAPI(BASE_URL, transport=server, retry=Retry(), event_hooks={"request": [refuse_writes]})
+    assert api.status() == "body"
+    with pytest.raises(PermissionError):
+        api.request("DELETE", "/status")
+    assert seen == ["GET", "DELETE"]
+    assert len(server.bodies) == 2  # the GET twice, the DELETE never

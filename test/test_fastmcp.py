@@ -2,12 +2,12 @@
 
 import json
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 import httpx2
 import pytest
 from fastmcp import Client, FastMCP
-from pydantic import BaseModel
+from pydantic import BaseModel, Discriminator, Tag
 
 from clientx import AsyncClientX, ClientX, Query, Response, method
 from clientx.fastmcp import fastmcp_tool
@@ -149,6 +149,42 @@ async def test_a_result_that_isnt_an_object_is_wrapped_as_fastmcp_wraps_its_own(
     assert json.loads(users.content[0].text) == [{"id": 1, "name": "Ada"}]  # pyright: ignore[reportAttributeAccessIssue]
     # A string is the text as it is, and FastMCP's client unwraps the result.
     assert (motto.content[0].text, motto.data) == ("Ship it.", "Ship it.")  # pyright: ignore[reportAttributeAccessIssue]
+
+
+class Card(BaseModel):
+    kind: Literal["card"]
+    last4: str
+
+
+class OtherPayment(BaseModel):
+    kind: str
+
+
+def payment_kind(value: Any) -> str:
+    kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)  # pyright: ignore[reportUnknownMemberType]
+    return "card" if kind == "card" else "other"
+
+
+type Payment = Annotated[
+    Annotated[Card, Tag("card")] | Annotated[OtherPayment, Tag("other")], Discriminator(payment_kind)
+]
+
+
+@pytest.mark.anyio
+async def test_an_open_unions_known_variant_passes_fastmcps_output_check(mock_transport: MockTransport) -> None:
+    # The fallback's str tag matches a known variant's too, so a oneOf schema
+    # would reject it.
+    class API(ClientX):
+        @method.get("/payment")
+        def payment(self) -> Payment:
+            """Fetch the payment."""
+            ...
+
+    api = API(BASE_URL, transport=mock_transport(json={"kind": "card", "last4": "4242"}))
+    async with Client(serve(api)) as client:
+        result = await client.call_tool("payment", {})
+
+    assert result.structured_content == {"result": {"kind": "card", "last4": "4242"}}
 
 
 @pytest.mark.anyio

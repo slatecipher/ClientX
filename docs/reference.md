@@ -312,18 +312,18 @@ Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "da
 NextUrl(next: str = "next", items: str | None = "results")
 LinkHeader(items: str | None = None)
 PageNumber(param: str = "page", start: int = 1, items: str | None = "data")
-Offset(param: str = "offset", items: str | None = "data")
+Offset(param: str = "offset", items: str | None = "data", total: str | None = None)
 ```
 
 The strategies a verb's `paginate=` takes. Pick one by how the API points to the next page:
 
 | Strategy | Next page | Ends after |
 |---|---|---|
-| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty. |
-| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty. |
-| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link. |
+| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty, or an empty page. |
+| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty, or an empty page. |
+| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link, or an empty page. |
 | `PageNumber` | The `param` query parameter one more than this page's, which is `start` when the call gives none. | An empty page. A short page doesn't end it. |
-| `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page. |
+| `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page, or one that reaches the integer at `total` in the body, when `total` is set. |
 
 A call returns a lazy iterator, which an `async def` endpoint's call is awaited for, as in `async for item in await api.items()`: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
 

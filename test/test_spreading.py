@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
-from pydantic import BaseModel, Field, SkipValidation, computed_field, field_serializer, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, SkipValidation, computed_field, field_serializer, model_serializer
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from clientx import ArgumentError, ClientX, DefinitionError, File, Form, Header, Json, Query, method
@@ -196,6 +196,11 @@ class WithOpaque:
     thing: Opaque
 
 
+class OpenFilters(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    name: str
+
+
 @pytest.mark.parametrize(
     ("annotation", "message"),
     [
@@ -219,6 +224,11 @@ class WithOpaque:
             Annotated[WithOpaque, Query()],
             "Field 'thing' of parameter 'p' has a type ClientX can't tell the dumped form of",
             id="field of your own class",
+        ),
+        pytest.param(
+            Annotated[OpenFilters, Query()],
+            'but OpenFilters has extra="allow": its extra fields would be dropped',
+            id="model that allows extra fields",
         ),
     ],
 )

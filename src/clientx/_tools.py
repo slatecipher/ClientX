@@ -46,13 +46,14 @@ framework can build on it.
   message, so a model prefers the replacement, and ``Tool.deprecated`` holds the
   message, to leave it out by. An argument's description is
   its helper's ``description=``, or else its entry in the docstring's
-  ``Args:``.
+  ``Args:``, or else what its type gives, such as a model's docstring.
 - Schemas: arguments are named as in the method, not by their helpers'
   aliases, and a model's fields by their names, not their aliases, in both
   schemas: the aliases are the API's names, and a tool speaks Python's.
-  Pydantic's ``title`` on each property is left out, and a model or ``type``
-  alias is written in place rather than behind a ``$ref``, unless it refers to
-  itself.
+  Pydantic's ``title`` on each property and a union's ``discriminator`` are
+  left out, a union's ``oneOf`` is written as ``anyOf``, and a model or
+  ``type`` alias is written in place rather than behind a ``$ref``, unless it
+  refers to itself.
 - Calls: a model's arguments are validated leniently, so ``"7"`` fits an
   ``int``, with a pydantic model of the parameters: an endpoint's request
   model, or a ``@tool`` method's own, built by the same ``arguments_model``.
@@ -365,7 +366,9 @@ def _tool(
     doc = inspect.cleandoc(signature.doc or "")
     argument_docs = _argument_docs(doc)
     for parameter_name, schema in input_schema.get("properties", {}).items():
-        if "description" not in schema and parameter_name in argument_docs:
+        # The Args: entry wins over a description the type gives, such as a
+        # model's docstring, but not over the helper's description=.
+        if model.model_fields[parameter_name].description is None and parameter_name in argument_docs:
             schema["description"] = argument_docs[parameter_name]
     positional = tuple(p for p in parameters if p.kind is inspect.Parameter.POSITIONAL_ONLY)
     description = _description(doc) or request or ""
@@ -648,12 +651,26 @@ def _argument_docs(doc: str) -> dict[str, str]:
 # --- Compact schemas ----------------------------------------------------------
 # Keys whose value maps names to schemas, not a schema itself.
 _SCHEMA_MAPS = frozenset({"$defs", "patternProperties", "properties"})
+# Keys left out: Pydantic's titles, and OpenAPI's discriminator, whose mapping
+# names $defs entries written in place; each variant's const tag says the same.
+_LEFT_OUT = frozenset({"discriminator", "title"})
 # Keys whose value is data, not a schema, so it's kept as it is.
 _DATA = frozenset({"const", "default", "enum", "examples"})
 
 
 def _compact(schema: dict[str, Any]) -> dict[str, Any]:
     """Return a JSON Schema without titles, with each ``$ref`` written in place.
+
+    A union's ``discriminator`` is left out too: its ``mapping`` refers to the
+    definitions written in place, and each variant's ``const`` tag says the
+    same.
+
+    A union's ``oneOf`` is written as ``anyOf``. Pydantic writes ``oneOf`` for
+    a discriminated union, and for one with a callable discriminator, such as
+    an open union whose fallback takes any tag, a known variant matches the
+    fallback too, so a client that checks a result against ``oneOf``, as
+    FastMCP does, would reject it. Pydantic has already checked the value, so
+    the schema only informs the model.
 
     A definition that refers to itself, directly or not, can't be written in
     place, so it stays in ``$defs``, and so do the references to it.
@@ -672,7 +689,7 @@ def _compact(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept: dict[str, Any]) -> Any:
-    """Return ``node`` with titles left out and references written in place.
+    """Return ``node`` with ``_LEFT_OUT`` keys left out, references in place.
 
     ``stack`` holds the definitions being written in place around ``node``: a
     reference to one of them is kept, and its name added to ``kept``.
@@ -694,8 +711,10 @@ def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept:
         }
     compact: dict[str, Any] = {}
     for key, value in node.items():  # pyright: ignore[reportUnknownVariableType]
-        if key == "title":
+        if key in _LEFT_OUT:
             continue
+        if key == "oneOf" and "anyOf" not in node:
+            key = "anyOf"
         if key in _DATA:
             compact[key] = value
         elif key in _SCHEMA_MAPS and isinstance(value, dict):
