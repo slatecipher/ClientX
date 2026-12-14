@@ -66,7 +66,7 @@ import re
 import textwrap
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import httpx2
 
@@ -170,6 +170,14 @@ class Definition:
     refs: set[str] = field(default_factory=lambda: set[str]())
     # A model's field names, its bases' included.
     fields: set[str] = field(default_factory=lambda: set[str]())
+
+
+class ArgEntry(NamedTuple):
+    """An operation's ``Args:`` entry, such as ``name: The pet's name.``."""
+
+    text: str
+    # False for one written for a parameter the spec doesn't describe.
+    documented: bool = True
 
 
 class Generator:
@@ -814,7 +822,7 @@ class Generator:
         # the spec, so two resources' ``create`` don't number their models.
         context = pascal(operation.get("operationId") or name)
         taken = {"self"}
-        args_doc: list[str] = []
+        args_doc: list[ArgEntry] = []
         required, optional, template = self.render_parameters(path, verb, operation, shared, context, taken, args_doc)
         if paging and paging.limit is not None:
             # The largest page, so every page takes the fewest requests.
@@ -853,7 +861,7 @@ class Generator:
         shared: list[Any],
         context: str,
         taken: set[str],
-        args_doc: list[str],
+        args_doc: list[ArgEntry],
     ) -> tuple[list[str], list[str], str]:
         """Return the required and optional parameters, and the path."""
         params: dict[tuple[str, str], Schema] = {}
@@ -913,7 +921,7 @@ class Generator:
         return properties
 
     def render_parameter(
-        self, where: str, wire_name: str, param: Schema, context: str, taken: set[str], args_doc: list[str]
+        self, where: str, wire_name: str, param: Schema, context: str, taken: set[str], args_doc: list[ArgEntry]
     ) -> tuple[str, str, bool]:
         """Return a parameter's Python name, line, and whether it's required.
 
@@ -932,9 +940,8 @@ class Generator:
         python_name = unique(python_name, taken)
         annotation = self.parameter_annotation(where, wire_name, param, schema, f"{context}{pascal(wire_name)}")
         description = self.parameter_description(where, param, schema)
-        args_doc.append(
-            f"{python_name}: {' '.join(description.split()) or UNDOCUMENTED + where_text(where, wire_name)}"
-        )
+        text = " ".join(description.split())
+        args_doc.append(ArgEntry(f"{python_name}: {text or where_text(where, wire_name)}", documented=bool(text)))
         if where == "path":
             return python_name, f"{python_name}: {annotation}", True
         helper = {"query": "Query", "header": "Header"}[where]
@@ -985,7 +992,7 @@ class Generator:
             description = f"{description} Server default: {json.dumps(schema['default'])}.".strip()
         return description
 
-    def operation_doc(self, path: str, verb: str, operation: Schema, args_doc: list[str]) -> list[str]:
+    def operation_doc(self, path: str, verb: str, operation: Schema, args_doc: list[ArgEntry]) -> list[str]:
         summary = operation.get("summary") or operation.get("description") or f"Call {verb.upper()} {path}"
         doc = [sentence_case(summary_line(summary))]
         description = (operation.get("description") or "").strip()
@@ -993,8 +1000,8 @@ class Generator:
             doc += ["", *paragraphs(description)]
         # An undocumented parameter gets an entry only beside documented ones,
         # as Args: has to name each parameter once it's there.
-        if any(UNDOCUMENTED not in line for line in args_doc):
-            doc += ["", "Args:", *[f"    {line.replace(UNDOCUMENTED, '')}" for line in args_doc]]
+        if any(entry.documented for entry in args_doc):
+            doc += ["", "Args:", *[f"    {entry.text}" for entry in args_doc]]
         return doc
 
     def constraints(self, schema: Schema) -> list[str]:
@@ -1033,7 +1040,7 @@ class Generator:
         return python_name, self.type_of(raw, f"{context}Request", set())
 
     def render_body(  # noqa: PLR0913 - an operation, and what its lines share
-        self, operation: Schema, context: str, taken: set[str], args_doc: list[str], label: str
+        self, operation: Schema, context: str, taken: set[str], args_doc: list[ArgEntry], label: str
     ) -> tuple[list[str], list[str]]:
         """Return the body's required and optional parameters."""
         if "requestBody" not in operation:
@@ -1050,7 +1057,7 @@ class Generator:
             raw = content[json_type]["schema"]
             python_name, annotation = self.json_body(raw, context, taken)
             if description:
-                args_doc.append(f"{python_name}: {description}")
+                args_doc.append(ArgEntry(f"{python_name}: {description}"))
             if is_required:
                 return [f"{python_name}: Annotated[{annotation}, Json()]"], []
             return [], [f"{python_name}: Annotated[{annotation} | None, Json()] = None"]
@@ -1071,7 +1078,7 @@ class Generator:
         annotation = "str" if raw_type.startswith("text/") else "bytes"
         python_name = unique("content", taken)
         if description:
-            args_doc.append(f"{python_name}: {description}")
+            args_doc.append(ArgEntry(f"{python_name}: {description}"))
         content_type = unique("content_type", taken)
         return (
             [f"{python_name}: Annotated[{annotation}, Body()]"],
@@ -1079,7 +1086,7 @@ class Generator:
         )
 
     def render_form(
-        self, form: "FormBody", context: str, taken: set[str], args_doc: list[str]
+        self, form: "FormBody", context: str, taken: set[str], args_doc: list[ArgEntry]
     ) -> tuple[list[str], list[str]]:
         """Return a form's fields, required as the schema says, not the body.
 
@@ -1116,7 +1123,7 @@ class Generator:
                 helper = "Form"
                 annotation = self.type_of(prop, f"{context}{pascal(wire_name)}", set())
             if description := (prop_schema.get("description") or "").strip():
-                args_doc.append(f"{python_name}: {' '.join(description.split())}")
+                args_doc.append(ArgEntry(f"{python_name}: {' '.join(description.split())}"))
             argument = f"{helper}({', '.join(options)})" + (", Send(json_part=True)" if nested else "")
             if wire_name in required_names:
                 required.append(f"{python_name}: Annotated[{annotation}, {argument}]")
@@ -1813,10 +1820,6 @@ def enum_type(values: list[Any], declared: str | None) -> str:
 def closed_enums(text: str) -> str:
     """Return ``text`` with each inline enum closed, for what's sent."""
     return ENUM_TOKEN.sub(r"\1", text)
-
-
-# Marks an ``Args:`` entry written for a parameter the spec doesn't describe.
-UNDOCUMENTED = "\x00"
 
 
 def where_text(where: str, wire_name: str) -> str:
