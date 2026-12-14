@@ -26,7 +26,9 @@ builds its error next to it.
   schema, so a serializer's ``return_type`` counts: a plain value dumps to a
   string, number or boolean. The query string and a form take a plain value
   or a list of them, and headers a plain value. A spread model, dataclass or
-  mapping is spread into them, each field or value fitting the same way. A
+  mapping is spread into them, each field or value fitting the same way, but
+  a model with ``extra="allow"`` can't be: only its declared fields would be
+  sent. A
   type whose dump can't be known, such as a class of your own without a
   serializer, raises.
 - A file (``File()``) is ``bytes``, a binary file, or a ``(filename,
@@ -387,11 +389,18 @@ def _find_spread_field_error(
     Each field of a spread model or dataclass, computed fields included, or
     each value of a mapping, is sent under its own key, so it must fit as a
     parameter would. A model with its own model serializer decides its keys at
-    the call, so it isn't checked.
+    the call, so it isn't checked. A model with ``extra="allow"`` raises: its
+    extra fields would be dropped.
     """
     cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
     if has_model_serializer(cls):
         return None
+    if issubclass(cls, BaseModel) and cls.model_config.get("extra") == "allow":
+        return DefinitionError(
+            f"Parameter {name!r} is marked {_HELPER_NAMES[argument]}, so each field of {cls.__name__} is sent "
+            f'under its own key, but {cls.__name__} has extra="allow": its extra fields would be dropped, since '
+            "only the declared ones are sent. Declare the fields it sends, or send it as JSON with Json()."
+        )
     # Each part's schema and type: a mapping's values, under an empty name for
     # messages, or each field. A bare dict's values are True: anything.
     parts: dict[str, tuple[JsonSchemaValue, Any]]

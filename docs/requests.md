@@ -316,6 +316,7 @@ class IssuesAPI(ClientX):
 - Each field follows the part's rules, as a parameter would: it must be a plain value or, except in a header, a list of them. A field that doesn't fit raises `DefinitionError` when the class is defined. A field that's `None` is left out.
 - Every other field is sent, defaults included. To leave a field out, give it `Field(exclude_if=...)` in the model.
 - A model's own serializers apply, and its fields are sent by alias. A computed field is sent like a field. A model with a `model_serializer` is spread by what it dumps, each key as it is, like a mapping: its keys are known only at the call, so a clash with them isn't caught when the class is defined.
+- A model with `extra="allow"` raises `DefinitionError`: only its declared fields would be sent, and its extra fields dropped without a word. Declare the fields it sends, or send it as JSON with `Json()`, which keeps the extras.
 - A list in a header, from a field or mapping typed `Any`, is sent as one value, JSON text.
 - A helper on a model's field, such as `assignee: Annotated[str, Header()]`, raises `DefinitionError`: the parameter's helper decides where all of the model's fields go.
 
