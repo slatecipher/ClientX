@@ -1,6 +1,6 @@
 # clientx-generate
 
-Generate a [ClientX](https://github.com/slatecipher/ClientX) client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON. The output is the same ClientX code you'd write by hand: typed models, a resource per tag, auth classes, and the client.
+Generate a [ClientX](https://github.com/slatecipher/ClientX) client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON. The output is the same ClientX code you'd write by hand: typed models, a resource per tag, auth classes, and sync and async clients.
 
 ```bash
 pip install clientx-generate

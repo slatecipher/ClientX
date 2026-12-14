@@ -207,7 +207,8 @@ MODULE_NAMES = frozenset(
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
     | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
-    | {"Discriminator", "Tag", "cast", "variant_of"}
+    | {"Discriminator", "Tag", "cast", "variant_of", "ToolOptions", "Iterator", "Offset"}
+    | {"AsyncClientX", "AsyncClientXOptions", "AsyncResource", "AsyncIterator"}
 )
 
 

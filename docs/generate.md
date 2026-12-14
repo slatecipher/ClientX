@@ -38,6 +38,8 @@ clientx generate openapi.yaml -o shop      # a package, for a large one
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
 | `--error-model` | The schema of the API's error bodies, such as `--error-model "Error Message"`, for a spec whose error responses don't name one. It becomes the client's [`error_model=`](responses.md#error-bodies). |
+| `--names` | A TOML file whose `[methods]` table maps an `operationId` to its method's name, so names you've chosen survive regenerating: `getTrafficMatchingLists = "find"`. A name its class already has, or a builtin such as `list`, which would hide the type from the annotations after it, is an error; an `operationId` the spec doesn't have is a warning. |
+| `--sync-only` | Write only the sync client. Without it, an [async client](async.md), such as `AsyncShop`, is written beside it: an `AsyncResource` twin of each resource, with `async def` endpoints and `AsyncIterator` for pages. Both mount the same resources and share the models. |
 | `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 
 ## What it writes
@@ -106,7 +108,7 @@ from collections.abc import Generator
 from typing import Annotated, Literal
 
 import httpx2
-from clientx import ClientX, Json, Query, Resource, method
+from clientx import AsyncClientX, AsyncResource, ClientX, Json, Query, Resource, method
 from pydantic import BaseModel, ConfigDict, Field
 
 # --- Models ---
@@ -167,6 +169,29 @@ class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
         ...
 
 
+class AsyncOrdersResource(AsyncResource, prefix="/orders", tags=["orders"]):
+    @method.get()
+    async def list_orders(
+        self, page_size: Annotated[int | None, Query(alias="pageSize", le=100)] = None
+    ) -> list[Order]:
+        """List orders.
+
+        Args:
+            page_size: Orders per page.
+        """
+        ...
+
+    @method.post(dump_options={"exclude_unset": True})
+    async def create(self, body: Annotated[NewOrder, Json()]) -> Order:
+        """Place an order."""
+        ...
+
+    @method.get("/{order_id}")
+    async def get(self, order_id: int) -> Order:
+        """Fetch an order."""
+        ...
+
+
 # --- Client ---
 
 
@@ -174,6 +199,12 @@ class Shop(ClientX, base_url="https://api.shop.example"):
     """Shop 1.0."""
 
     orders = OrdersResource()
+
+
+class AsyncShop(AsyncClientX, base_url="https://api.shop.example"):
+    """Shop 1.0."""
+
+    orders = AsyncOrdersResource()
 ```
 
 It's used like any ClientX client, with the generated auth class passed as `auth=`:
@@ -185,6 +216,8 @@ with Shop(auth=TokenAuth(token)) as shop:
     order = shop.orders.create(NewOrder(product_id=7))
     print(shop.orders.get(order.id).status)
 ```
+
+`AsyncShop` is the same client for `async` code: `async with AsyncShop(auth=TokenAuth(token)) as shop:`, then `await shop.orders.create(...)`. The auth class works with both.
 
 ## How the spec maps to code
 
@@ -211,14 +244,17 @@ with Shop(auth=TokenAuth(token)) as shop:
 | Several servers, or variables in one | A constructor per server, named after its description, such as `UniFiNetworkApi.for_local_console(console_ip, **options)`, as in [Several hosts or regions](patterns.md#several-hosts-or-regions). A variable with an `enum` is a `Literal`, with its default; any other is a required `str`. |
 | An `apiKey` scheme on the `User-Agent` header | No auth class: a line in the client's docstring asking you to pass [`user_agent=`](configuration.md), which ClientX puts before its own. It isn't a secret, and an auth class would replace the whole header. |
 | An API key or bearer security scheme | An `httpx2.Auth` class, such as `TokenAuth`. A parameter that repeats an API key is dropped: the key goes through `auth=`. Other schemes, such as basic auth and OAuth, are described in the client's docstring, with what to pass as `auth=`. |
+| A `GET` with integer `offset` and `limit` query parameters whose response has one list of models, such as `{"data": [...], "totalCount": 450}` | The page endpoint, a tool, and an `iter_` twin with [`paginate=Offset(...)`](responses.md#pages) that yields every page's items, asking for the largest `limit` the spec allows: `getAclRulePage` gets `iter_acl_rule`. |
 | 4xx, 5xx and `default` responses | The client's [`error_model=`](responses.md#error-bodies): the schema they refer to, or a union of several. |
+| An operation's `x-clientx-tool`, such as `{destructive: true}` | Its [`tool_options=`](tools.md#hints): `read_only`, `destructive` and `idempotent` hints that correct what its HTTP method implies, such as on a `POST` that restarts a device. Add it to your copy of the spec, or with an [Overlay](https://spec.openapis.org/overlay/latest.html). |
 | `summary`, `description` | The docstrings, which also become the [tools'](tools.md) descriptions. A Title Case summary is written in sentence case, HTML tags are dropped and a Markdown table becomes a list, an item per row. A parameter's description goes in `Args:`, which tools read too; once one parameter has one, the others get an entry saying where they're sent. |
 
 ## What to review
 
 Where the spec is silent, the generator guesses. These are the guesses worth checking in the diff:
 
-- **Method names.** The tag's word is taken out of each `operationId`, which can leave a name that reads poorly, such as a verb and a path.
+- **Method names.** The tag's word is taken out of each `operationId`. If a name reads poorly, such as a verb and a path, choose your own in a [`--names`](#generating) file.
+- **Pages.** Only `offset` and `limit` pages are detected. An API that pages another way, such as with a cursor (`starting_after` and `has_more`) or a link to the next page, gets plain methods that return one page: to iterate over every page, declare the endpoint with [`paginate=`](responses.md#pages) in your own code.
 - **Errors.** `error_model=` is a union of every schema the error responses refer to. Pick one with `--error-model` if they share a shape.
 - **What's left out.** The module's docstring lists every skipped operation and left-out parameter.
 
