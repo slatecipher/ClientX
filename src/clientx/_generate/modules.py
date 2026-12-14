@@ -40,11 +40,13 @@ NAME_SOURCES = {
     ),
     "lazy_resource": "clientx.lazy",
     "ToolOptions": "clientx.tools",
+    "Offset": "clientx.paging",
+    "Iterator": "collections.abc",
     **dict.fromkeys(("BaseModel", "ConfigDict", "Discriminator", "Field", "PlainSerializer", "Tag"), "pydantic"),
     "cast": "typing",
 }
 STDLIB_MODULES = ("collections.abc", "enum", "typing")
-THIRD_PARTY_MODULES = ("clientx", "clientx.lazy", "clientx.tools", "pydantic")
+THIRD_PARTY_MODULES = ("clientx", "clientx.lazy", "clientx.paging", "clientx.tools", "pydantic")
 
 
 @dataclass

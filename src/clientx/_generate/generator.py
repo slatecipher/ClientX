@@ -133,7 +133,7 @@ MODULE_NAMES = frozenset(
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
     | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
-    | {"Discriminator", "Tag", "cast", "variant_of", "ToolOptions"}
+    | {"Discriminator", "Tag", "cast", "variant_of", "ToolOptions", "Iterator", "Offset"}
 )
 # Hints an operation's ``x-clientx-tool`` extension can set, as ``ToolOptions``
 # takes them.
@@ -746,22 +746,72 @@ class Generator:
         prefix = common_prefix(paths)
         return prefix if all(len(path) > len(prefix) for path in paths) else ""
 
-    def render_operation(
-        self, path: str, verb: str, operation: Schema, shared: list[Any], prefix: str, name: str
+    def render_operation(  # noqa: PLR0913 - an operation, where it's mounted, and how
+        self,
+        path: str,
+        verb: str,
+        operation: Schema,
+        shared: list[Any],
+        prefix: str,
+        name: str,
+        paging: "Paging | None" = None,
     ) -> list[str]:
-        """Return an endpoint's lines, or raise ``UnsupportedError``."""
+        """Return an endpoint's lines, or raise ``UnsupportedError``.
+
+        With ``paging``, it's the operation's ``iter_`` twin, which yields the
+        items of every page.
+        """
         context = pascal(name)
+        taken = {"self"}
+        args_doc: list[str] = []
+        required, optional, template = self.render_parameters(path, verb, operation, shared, context, taken, args_doc)
+        if paging and paging.limit is not None:
+            # The largest page, so every page takes the fewest requests.
+            limit = re.compile(r"^(limit: Annotated\[int) \| None(.*) = None$")
+            optional = [limit.sub(rf"\1\2 = {paging.limit}", line) for line in optional]
+        body_required, body_optional = self.render_body(operation, context, taken, args_doc)
+        required.extend(body_required)
+        optional.extend(body_optional)
+        if paging:
+            returns = f"Iterator[{open_enums(self.type_of(paging.item, context, set()))}]"
+        else:
+            returns = open_enums(self.render_response(operation, context))
+        self.received.update(TOKEN.findall(returns))
+        required = [closed_enums(line) for line in required]
+        optional = [closed_enums(line) for line in optional]
+        relative = template[len(prefix) :] if prefix else template
+        has_json = any("Json()]" in line for line in (*body_required, *body_optional))
+        decorator_args = endpoint_options(relative, operation, paging, has_json=has_json)
+        doc = self.operation_doc(path, verb, operation, args_doc)
+        if paging:
+            doc[0] = f"{doc[0].removesuffix('.')}, every page."
+        signature = ", ".join(["self", *required, *optional])
+        return [
+            f"    @method.{verb}({', '.join(decorator_args)})",
+            f"    def {name}({signature}) -> {returns}:",
+            docstring(doc, 8),
+            "        ...",
+        ]
+
+    def render_parameters(  # noqa: PLR0913 - an operation, and what its lines share
+        self,
+        path: str,
+        verb: str,
+        operation: Schema,
+        shared: list[Any],
+        context: str,
+        taken: set[str],
+        args_doc: list[str],
+    ) -> tuple[list[str], list[str], str]:
+        """Return the required and optional parameters, and the path."""
         params: dict[tuple[str, str], Schema] = {}
         for raw in [*shared, *operation.get("parameters", [])]:
             param = self.resolve(raw)
             params[(param["in"], param["name"])] = param
-        params = path_first(params, path)
-        taken = {"self"}
         required: list[str] = []
         optional: list[str] = []
-        args_doc: list[str] = []
         template = path
-        for (where, wire_name), param in params.items():
+        for (where, wire_name), param in path_first(params, path).items():
             if (where, wire_name.lower()) in self.credential_params:
                 continue
             try:
@@ -777,28 +827,39 @@ class Generator:
             if where == "path":
                 template = template.replace(f"{{{wire_name}}}", f"{{{python_name}}}")
             (required if is_required else optional).append(line)
-        body_required, body_optional = self.render_body(operation, context, taken, args_doc)
-        required.extend(body_required)
-        optional.extend(body_optional)
-        returns = open_enums(self.render_response(operation, context))
-        self.received.update(TOKEN.findall(returns))
-        required = [closed_enums(line) for line in required]
-        optional = [closed_enums(line) for line in optional]
-        relative = template[len(prefix) :] if prefix else template
-        decorator_args = [repr(relative)] if relative else []
-        if any("Json()]" in line for line in (*body_required, *body_optional)):
-            decorator_args.append('dump_options={"exclude_unset": True}')
-        if operation.get("deprecated"):
-            decorator_args.append('deprecated="Deprecated in the API spec."')
-        if hints := tool_hints(operation):
-            decorator_args.append(f"tool_options=ToolOptions({hints})")
-        signature = ", ".join(["self", *required, *optional])
-        return [
-            f"    @method.{verb}({', '.join(decorator_args)})",
-            f"    def {name}({signature}) -> {returns}:",
-            docstring(self.operation_doc(path, verb, operation, args_doc), 8),
-            "        ...",
-        ]
+        return required, optional, template
+
+    def offset_paging(self, verb: str, operation: Schema, shared: list[Any]) -> "Paging | None":
+        """Return how an operation pages, if it pages by offset.
+
+        It does when it's a ``GET`` with integer ``offset`` and ``limit`` query
+        parameters, and its response refers to an object with one list of
+        models, such as ``{"data": [...], "totalCount": 450}``.
+        """
+        params = {(p["in"], p["name"]): p for p in map(self.resolve, [*shared, *operation.get("parameters", [])])}
+        limit = self.resolve(params.get(("query", "limit"), {}).get("schema", {}))
+        offset = self.resolve(params.get(("query", "offset"), {}).get("schema", {}))
+        if verb != "get" or limit.get("type") != "integer" or offset.get("type") != "integer":
+            return None
+        response = self.resolve(cast(dict[str, Any], operation.get("responses", {})).get("200", {}))
+        schema = cast(Schema, response.get("content", {}).get("application/json", {}).get("schema", {}))
+        if self.schema_ref(schema) is None:
+            return None
+        properties = self.all_properties(self.resolve(schema))
+        lists = [key for key, prop in properties.items() if self.resolve(prop).get("type") == "array"]
+        item = cast(Schema, self.resolve(properties[lists[0]]).get("items", {})) if len(lists) == 1 else {}
+        if self.schema_ref(item) is None:
+            return None
+        total = next((key for key in ("totalCount", "total") if key in properties), None)
+        maximum = limit.get("maximum")
+        return Paging(lists[0], total, item, maximum if isinstance(maximum, int) else None)
+
+    def all_properties(self, schema: Schema) -> dict[str, Schema]:
+        """Return a schema's properties, those of its ``allOf`` parts too."""
+        properties = dict(cast(dict[str, Schema], schema.get("properties", {})))
+        for part in cast(list[Schema], schema.get("allOf", [])):
+            properties |= self.all_properties(self.resolve(part))
+        return properties
 
     def render_parameter(
         self, where: str, wire_name: str, param: Schema, context: str, taken: set[str], args_doc: list[str]
@@ -1054,18 +1115,9 @@ class Generator:
         for tag, operations in sorted(groups.items(), key=lambda kv: (kv[0] is not None, kv[0] or "")):
             prefix = common_prefix([path for path, *_ in operations]) if tag else ""
             method_taken: set[str] = set() if tag else set(self.constructors)
-            methods: list[str] = []
-            for path, verb, operation, shared in operations:
-                name = self.method_name(operation, verb, path, tag, method_taken)
-                label = operation.get("operationId") or f"{verb.upper()} {path}"
-                try:
-                    text = "\n".join(self.render_operation(path, verb, operation, shared, prefix, name))
-                except UnsupportedError as error:
-                    self.skipped.append(f"{label}: {error}")
-                    continue
-                methods.append(text)
-                for ref in TOKEN.findall(text):
-                    usage.setdefault(ref, set()).add(tag)
+            methods = self.render_methods(tag, operations, prefix, method_taken)
+            for ref in TOKEN.findall("\n".join(methods)):
+                usage.setdefault(ref, set()).add(tag)
             if not methods:
                 continue
             if tag is None:
@@ -1077,6 +1129,27 @@ class Generator:
             usage.setdefault(ref, set()).add(None)
         self.received.update(TOKEN.findall(self.error_annotation))
         return Rendered(auth, resources, client_methods, self.place_models(usage, resources))
+
+    def render_methods(
+        self, tag: str | None, operations: list[tuple[str, str, Schema, list[Any]]], prefix: str, taken: set[str]
+    ) -> list[str]:
+        """Return a group's endpoints, skipping those ClientX can't express.
+
+        An operation that pages by offset is followed by its ``iter_`` twin.
+        """
+        methods: list[str] = []
+        for path, verb, operation, shared in operations:
+            name = self.method_name(operation, verb, path, tag, taken)
+            try:
+                text = "\n".join(self.render_operation(path, verb, operation, shared, prefix, name))
+            except UnsupportedError as error:
+                self.skipped.append(f"{operation.get('operationId') or f'{verb.upper()} {path}'}: {error}")
+                continue
+            if paging := self.offset_paging(verb, operation, shared):
+                twin = unique(f"iter_{name.removeprefix('get_').removesuffix('_page')}", taken)
+                text += "\n\n" + "\n".join(self.render_operation(path, verb, operation, shared, prefix, twin, paging))
+            methods.append(text)
+        return methods
 
     def error_type(self) -> str:
         """Return the client's ``error_model``, or ``""`` for none.
@@ -1600,6 +1673,32 @@ def path_groups(operations: list[tuple[str, str, Schema, list[Any]]]) -> dict[st
     if len(set(segments.values()) - {""}) < 2:  # noqa: PLR2004 - more than one resource
         return {}
     return {path: segment for path, segment in segments.items() if segment}
+
+
+@dataclass
+class Paging:
+    """How an operation pages by offset, for its ``iter_`` twin."""
+
+    items: str
+    total: str | None
+    item: Schema
+    limit: int | None
+
+
+def endpoint_options(relative: str, operation: Schema, paging: Paging | None, *, has_json: bool) -> list[str]:
+    """Return an endpoint's decorator arguments."""
+    options = [repr(relative)] if relative else []
+    if has_json:
+        options.append('dump_options={"exclude_unset": True}')
+    if operation.get("deprecated"):
+        options.append('deprecated="Deprecated in the API spec."')
+    if paging:
+        total = f", total={paging.total!r}" if paging.total else ""
+        options.append(f"paginate=Offset(items={paging.items!r}{total})")
+    elif hints := tool_hints(operation):
+        # A paginated endpoint isn't a tool, so it takes no hints.
+        options.append(f"tool_options=ToolOptions({hints})")
+    return options
 
 
 def tool_hints(operation: Schema) -> str:

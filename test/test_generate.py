@@ -756,6 +756,38 @@ def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[...
     assert "no schema named 'Missing' for --error-model" in unknown.output
 
 
+def test_an_offset_paged_operation_gets_an_iter_twin_that_reads_every_page(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    rule = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    page = {
+        "type": "object",
+        "properties": {
+            "data": {"type": "array", "items": {"$ref": "#/components/schemas/Rule"}},
+            "totalCount": {"type": "integer"},
+        },
+    }
+    integer = {"type": "integer"}
+    get_rule_page = operation(
+        "getRulePage",
+        parameters=[parameter("offset", "query", integer), parameter("limit", "query", {**integer, "maximum": 2})],
+        responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/RulePage"})}},
+    )
+    shop = generate(api({"/rules": {"get": get_rule_page}}, {"Rule": rule, "RulePage": page}))
+    pages = iter([{"data": [{"id": 1}, {"id": 2}], "totalCount": 3}, {"data": [{"id": 3}], "totalCount": 3}])
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent, lambda request: httpx2.Response(200, json=next(pages))))
+
+    rules = list(client.iter_rule())
+
+    assert [rule.id for rule in rules] == [1, 2, 3]
+    assert [str(request.url) for request in sent] == [
+        "https://shop.example/rules?limit=2",
+        "https://shop.example/rules?limit=2&offset=2",
+    ]
+    assert [tool.name for tool in list_tools(client)] == ["get_rule_page"]
+
+
 # --- Packages and the command ---
 
 
