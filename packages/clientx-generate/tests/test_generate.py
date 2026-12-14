@@ -12,6 +12,7 @@ import httpx2
 import pytest
 import yaml
 from click.testing import CliRunner, Result
+from clientx_generate import _generator
 from clientx_generate._cli import main
 from pydantic import ValidationError
 
@@ -308,6 +309,27 @@ def test_an_alias_can_name_models_defined_after_it(generate: Callable[..., Modul
 
     assert models.Area.__value__ == models.State | models.Marine
     assert models.Wrapped.__value__ is models.State
+
+
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., ModuleType], package: bool) -> None:
+    account = {"anyOf": [{"type": "string"}, {"$ref": "#/components/schemas/Account"}], "nullable": True}
+    schemas = {
+        "Card": {"type": "object", "properties": {"account": account}},
+        # A cycle, so one of the two names the other before it's defined.
+        "Account": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}, "card": {"$ref": "#/components/schemas/Card"}},
+        },
+    }
+    card = {
+        "get": operation("getCard", tag="cards", responses={"200": json_body({"$ref": "#/components/schemas/Card"})})
+    }
+    shop = generate(api({"/card": card}, schemas, openapi="3.0.3"), package=package)
+    models = importlib.import_module(f"{shop.__name__}.models") if package else shop
+
+    assert models.Card.model_validate({"account": "acct_1"}).account == "acct_1"
+    assert models.Card.model_validate({"account": {"id": "acct_1"}}).account == models.Account(id="acct_1")
 
 
 def test_a_one_arm_all_of_that_requires_a_field_is_a_subclass(generate: Callable[..., ModuleType]) -> None:
@@ -873,6 +895,78 @@ def test_a_names_file_renames_methods_and_warns_about_unknown_operations(
     assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
     assert "warning: --names: no operation 'missing'" in result.stderr
     assert "--names gives 'list', which its class has already or which is a builtin" in clashed.output
+
+
+def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_would_be_flattened(
+    cli: Callable[..., Result],
+    generate: Callable[..., ModuleType],
+    mock_transport: Callable[..., httpx2.MockTransport],
+    tmp_path: Path,
+) -> None:
+    meta = {"type": "object", "properties": {"tag": {"type": "string"}}}
+    multipart = {"properties": {"name": {"type": "string"}, "meta": meta}, "required": ["name"]}
+    metadata = {
+        "anyOf": [{"type": "object", "additionalProperties": {"type": "string"}}, {"enum": [""], "type": "string"}]
+    }
+    expand = {"type": "array", "items": {"type": "string"}}
+    urlencoded = {"properties": {"name": {"type": "string"}, "metadata": metadata, "expand": expand}}
+    created = {"anyOf": [{"type": "object", "properties": {"gt": {"type": "integer"}}}, {"type": "integer"}]}
+    deep = {**parameter("expand", "query", expand), "style": "deepObject", "explode": True}
+    paths = {
+        "/upload": {
+            "post": operation(
+                "upload",
+                tag="store",
+                requestBody={"content": {"multipart/form-data": {"schema": multipart}}, "required": True},
+            )
+        },
+        "/customers": {
+            "post": operation(
+                "createCustomer",
+                tag="store",
+                requestBody={
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": urlencoded,
+                            "encoding": {"expand": {"style": "deepObject", "explode": True}},
+                        }
+                    }
+                },
+            )
+        },
+        "/charges": {
+            "get": operation("listCharges", tag="store", parameters=[parameter("created", "query", created), deep])
+        },
+    }
+
+    result = cli(api(paths), tmp_path / "check.py")
+    shop = generate(api(paths))
+    sent: list[httpx2.Request] = []
+    shop.Shop(transport=mock_transport(sent)).store.upload(name="a", meta=shop.UploadMeta(tag="x"))
+
+    assert 'Content-Type: application/json\r\n\r\n{"tag":"x"}' in sent[0].content.decode()
+    assert list(inspect.signature(type(shop.Shop.store).create_customer).parameters) == ["self", "name"]
+    assert list(inspect.signature(type(shop.Shop.store).list_charges).parameters) == ["self"]
+    for warning in (
+        "createCustomer: left out optional object in a URL-encoded form ('metadata')",
+        "createCustomer: left out optional deepObject list in a URL-encoded form ('expand')",
+        "listCharges: left out optional object in the query string ('created')",
+        "listCharges: left out optional deepObject list in the query string ('expand')",
+    ):
+        assert f"warning: {warning}" in result.stderr
+
+
+def test_a_module_too_large_to_type_check_is_warned_about(
+    cli: Callable[..., Result], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_generator, "MODULE_SIZE", 1)
+    schemas = {name: {"type": "object", "properties": {"id": {"type": "string"}}} for name in ("Pet", "Toy")}
+
+    as_module = cli(api(schemas=schemas), tmp_path / "shop.py")
+    as_package = cli(api(schemas=schemas), tmp_path / "shop")
+
+    assert "warning: 2 models and aliases in one module: type checkers such as pyright" in as_module.stderr
+    assert "in one module" not in as_package.stderr
 
 
 # --- Packages and the command ---

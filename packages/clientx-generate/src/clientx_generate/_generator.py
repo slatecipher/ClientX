@@ -138,6 +138,9 @@ MODULE_NAMES = frozenset(
     | {"Discriminator", "Tag", "cast", "variant_of", "ToolOptions", "Iterator", "Offset"}
     | {"AsyncClientX", "AsyncClientXOptions", "AsyncResource", "AsyncIterator"}
 )
+# The definitions one module holds before a warning: pyright gave up on
+# GitHub's spec as one module at about 2,000, and checks UniFi's 650 cleanly.
+MODULE_SIZE = 1500
 # Hints an operation's ``x-clientx-tool`` extension can set, as ``ToolOptions``
 # takes them.
 TOOL_HINTS = ("read_only", "destructive", "idempotent")
@@ -217,8 +220,9 @@ class Generator:
         self.skipped: list[str] = []
         # Optional parameters left out of an operation that's kept.
         self.dropped: list[str] = []
-        # What else in the spec isn't in the output, such as webhooks.
-        self.unused: list[str] = []
+        # Anything else worth a warning, such as webhooks, which aren't
+        # generated, or a module too large for type checkers.
+        self.warnings: list[str] = []
         # A classmethod per server, by name, when the client has a choice.
         self.constructors: dict[str, str] = {}
         self.api_prefix = self.shared_prefix()
@@ -809,7 +813,8 @@ class Generator:
             # The largest page, so every page takes the fewest requests.
             limit = re.compile(r"^(limit: Annotated\[int) \| None(.*) = None$")
             optional = [limit.sub(rf"\1\2 = {paging.limit}", line) for line in optional]
-        body_required, body_optional = self.render_body(operation, context, taken, args_doc)
+        label = operation.get("operationId") or f"{verb.upper()} {path}"
+        body_required, body_optional = self.render_body(operation, context, taken, args_doc, label)
         required.extend(body_required)
         optional.extend(body_optional)
         if paging:
@@ -861,10 +866,7 @@ class Generator:
             except UnsupportedError as error:
                 if param.get("required") or where == "path":
                     raise
-                label = operation.get("operationId") or f"{verb.upper()} {path}"
-                # An iter_ twin renders the same parameters again.
-                if (message := f"{label}: left out optional {error}") not in self.dropped:
-                    self.dropped.append(message)
+                self.leave_out(operation.get("operationId") or f"{verb.upper()} {path}", str(error))
                 continue
             if where == "path":
                 template = template.replace(f"{{{wire_name}}}", f"{{{python_name}}}")
@@ -915,7 +917,7 @@ class Generator:
         schema = self.resolve(param.get("schema", {}))
         if "content" in param:
             raise UnsupportedError(f"parameter {wire_name!r} with content instead of a schema")
-        if where == "query" and (schema.get("type") == "object" or schema.get("properties")):
+        if where == "query" and self.holds_object(param.get("schema", {})):
             raise UnsupportedError(f"object in the query string ({wire_name!r})")
         python_name = field_name(wire_name)
         if python_name in BUILTIN_NAMES:  # Such as filter: ruff's A002.
@@ -960,6 +962,8 @@ class Generator:
         if where == "header":
             return True
         style = param.get("style", "form")
+        if style == "deepObject":  # Sent as ids[]=1&ids[]=2, which ClientX doesn't.
+            raise UnsupportedError(f"deepObject list in the query string ({wire_name!r})")
         if param.get("explode", style == "form"):
             return False
         if style != "form":
@@ -1021,8 +1025,8 @@ class Generator:
         python_name = unique("body", taken)
         return python_name, self.type_of(raw, f"{context}Request", set())
 
-    def render_body(
-        self, operation: Schema, context: str, taken: set[str], args_doc: list[str]
+    def render_body(  # noqa: PLR0913 - an operation, and what its lines share
+        self, operation: Schema, context: str, taken: set[str], args_doc: list[str], label: str
     ) -> tuple[list[str], list[str]]:
         """Return the body's required and optional parameters."""
         if "requestBody" not in operation:
@@ -1047,7 +1051,13 @@ class Generator:
             (t for t in ("multipart/form-data", "application/x-www-form-urlencoded") if t in content), None
         )
         if form_type:
-            return self.render_form(content[form_type].get("schema", {}), context, taken, args_doc)
+            form = FormBody(
+                content[form_type].get("schema", {}),
+                cast(dict[str, Schema], content[form_type].get("encoding", {})),
+                multipart=form_type == "multipart/form-data",
+                label=label,
+            )
+            return self.render_form(form, context, taken, args_doc)
         raw_type = next(iter(content), None)
         if raw_type is None or raw_type.endswith("/xml"):
             raise UnsupportedError(f"a {raw_type or 'missing'} request body")
@@ -1062,10 +1072,16 @@ class Generator:
         )
 
     def render_form(
-        self, raw: Schema, context: str, taken: set[str], args_doc: list[str]
+        self, form: "FormBody", context: str, taken: set[str], args_doc: list[str]
     ) -> tuple[list[str], list[str]]:
-        """Return a form's fields, required as the schema says, not the body."""
-        schema = self.resolve(raw)
+        """Return a form's fields, required as the schema says, not the body.
+
+        A field that holds an object is a JSON part of a multipart form. A
+        URL-encoded form would flatten it into keys such as ``address[city]``,
+        which ClientX doesn't send: it's left out, or the operation skipped if
+        it's required.
+        """
+        schema = self.resolve(form.schema)
         required_names = set(cast(list[str], schema.get("required", [])))
         required: list[str] = []
         optional: list[str] = []
@@ -1076,6 +1092,14 @@ class Generator:
                 s.get("format") == "binary" or "contentMediaType" in s or s.get("contentEncoding") == "binary"
                 for s in (prop_schema, item)
             )
+            nested = not is_file and self.holds_object(prop)
+            deep = form.encoding.get(wire_name, {}).get("style") == "deepObject"
+            if (nested or deep) and not form.multipart:
+                error = f"{'object' if nested else 'deepObject list'} in a URL-encoded form ({wire_name!r})"
+                if wire_name in required_names:
+                    raise UnsupportedError(error)
+                self.leave_out(form.label, error)
+                continue
             python_name = unique(field_name(wire_name), taken)
             options = [f"alias={wire_name!r}"] if python_name != wire_name else []
             if is_file:
@@ -1084,11 +1108,9 @@ class Generator:
             else:
                 helper = "Form"
                 annotation = self.type_of(prop, f"{context}{pascal(wire_name)}", set())
-                if prop_schema.get("type") == "object" or prop_schema.get("properties") or self.schema_ref(prop):
-                    options.append("send=Send(json_part=True)")
             if description := (prop_schema.get("description") or "").strip():
                 args_doc.append(f"{python_name}: {' '.join(description.split())}")
-            argument = f"{helper}({', '.join(options)})"
+            argument = f"{helper}({', '.join(options)})" + (", Send(json_part=True)" if nested else "")
             if wire_name in required_names:
                 required.append(f"{python_name}: Annotated[{annotation}, {argument}]")
             else:
@@ -1096,6 +1118,31 @@ class Generator:
                     annotation = f"{annotation} | None"
                 optional.append(f"{python_name}: Annotated[{annotation}, {argument}] = None")
         return required, optional
+
+    def leave_out(self, label: str, error: str) -> None:
+        """Record an optional parameter left out, once.
+
+        An ``iter_`` twin renders the same parameters again.
+        """
+        if (message := f"{label}: left out optional {error}") not in self.dropped:
+            self.dropped.append(message)
+
+    def holds_object(self, raw: Schema, seen: frozenset[str] = frozenset()) -> bool:
+        """Return whether a value of ``raw`` can be or contain an object.
+
+        Unions and list items count, so ``dict[str, str] | Literal[""]`` or a
+        list of models does; a reference to an enum doesn't.
+        """
+        if (ref := self.schema_ref(raw)) is not None:
+            if ref in seen:
+                return True  # A cycle runs through an object.
+            seen = seen | {ref}
+        schema = self.resolve(raw)
+        if schema.get("type") == "object" or "properties" in schema or "additionalProperties" in schema:
+            return True
+        arms = [*schema.get("anyOf", []), *schema.get("oneOf", []), *schema.get("allOf", [])]
+        items = [schema["items"]] if isinstance(schema.get("items"), dict) else []
+        return any(self.holds_object(cast(Schema, arm), seen) for arm in [*arms, *items])
 
     def render_response(self, operation: Schema, context: str) -> str:
         responses = cast(dict[str, Any], operation.get("responses", {}))
@@ -1165,14 +1212,14 @@ class Generator:
             tags = cast(list[str], operation.get("tags") or [by_path.get(path)])
             groups.setdefault(tags[0], []).append((path, verb, operation, shared))
         tag_info = {t["name"]: t for t in cast(list[dict[str, Any]], self.spec.get("tags", []))}
-        self.unused += [
+        self.warnings += [
             f"tag {tag!r} has no operations, so its description isn't written" for tag in tag_info if tag not in groups
         ]
         if webhooks := cast(dict[str, Any], self.spec.get("webhooks") or {}):
             names = ", ".join(map(repr, webhooks))
-            self.unused.append(f"webhooks aren't generated ({names}): the schemas they refer to are models")
+            self.warnings.append(f"webhooks aren't generated ({names}): the schemas they refer to are models")
         operation_ids = {operation.get("operationId") for _, _, operation, _ in operations}
-        self.unused += [f"--names: no operation {op!r}" for op in self.method_names if op not in operation_ids]
+        self.warnings += [f"--names: no operation {op!r}" for op in self.method_names if op not in operation_ids]
         module_names = {"base", "common"}
         resources: list[ResourceBlock] = []
         client_methods: list[str] = []
@@ -1334,9 +1381,11 @@ class Generator:
         for definition in self.ordered_definitions():
             if definition.name not in names:
                 continue
-            # A model's reference to a model later in this module is quoted, and
-            # the model rebuilt. A type alias's value is evaluated lazily, so it
-            # names any model as it is.
+            # A model that refers to a model later in this module is rebuilt
+            # once all are defined; the module's annotations are postponed
+            # (``from __future__ import annotations``, which ``with_imports``
+            # adds), so a forward name works anywhere, such as in a union. A
+            # type alias's value is evaluated lazily, so it names any model.
             forward = (
                 {
                     ref
@@ -1349,7 +1398,7 @@ class Generator:
             defined.add(definition.name)
             text = "\n".join(definition.lines)
             text = open_enums(text) if definition.name in received else closed_enums(text)
-            blocks.append(TOKEN.sub(lambda m, forward=forward: f'"{m[1]}"' if m[1] in forward else m[1], text))
+            blocks.append(TOKEN.sub(r"\1", text))
             if forward:
                 rebuild.append(f"{definition.name}.model_rebuild()")
         code = "\n\n\n".join(blocks)
@@ -1524,8 +1573,17 @@ class Generator:
         return lines
 
     def single_module(self) -> dict[str, str]:
-        """Return the whole client as one module, for a small spec."""
+        """Return the whole client as one module, for a small spec.
+
+        Past ``MODULE_SIZE`` definitions it warns: pyright gives up on a module
+        that large, and every type in it becomes unknown.
+        """
         rendered = self.render()
+        if len(self.definitions) > MODULE_SIZE:
+            self.warnings.append(
+                f"{len(self.definitions)} models and aliases in one module: type checkers such as pyright "
+                "can give up on a module this large, so write a package instead (-o a directory)"
+            )
         title = self.spec.get("info", {}).get("title", "API")
         resources = "\n\n\n".join(TOKEN.sub(r"\1", block.text) for block in rendered.resources)
         uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
@@ -1773,6 +1831,17 @@ def path_groups(operations: list[tuple[str, str, Schema, list[Any]]]) -> dict[st
     if len(set(segments.values()) - {""}) < 2:  # noqa: PLR2004 - more than one resource
         return {}
     return {path: segment for path, segment in segments.items() if segment}
+
+
+@dataclass
+class FormBody:
+    """A request body's form: its schema, its kind, and its operation."""
+
+    schema: Schema
+    # Each field's ``encoding``, such as ``{"style": "deepObject"}``.
+    encoding: dict[str, Schema]
+    multipart: bool
+    label: str
 
 
 @dataclass

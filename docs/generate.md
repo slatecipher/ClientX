@@ -251,7 +251,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 
 ## Large specs: a package
 
-A directory as the output gets a package laid out as [Recommended package layout](package-layout.md) describes, with a resource module per tag:
+A directory as the output gets a package laid out as [Recommended package layout](package-layout.md) describes, with a resource module per tag. Use one for a spec with more than a few hundred schemas: pyright gives up on a module of a couple of thousand models, so every type in it becomes unknown, and the command warns past 1,500. A package's modules stay small enough to check. It looks like this:
 
 ```text
 github/
@@ -277,8 +277,9 @@ Each resource is mounted with [`lazy_resource`](resources.md#loading-a-resource-
 An operation ClientX can't express is skipped, with a warning, and listed in the generated module's docstring. When what ClientX can't express is an optional parameter, only that parameter is left out, with a warning and a line in the docstring, and the operation is kept: leave it out and the server uses its default. Here's what ClientX can't express:
 
 - A cookie parameter.
-- An object in the query string.
-- A query list joined another way than by commas, such as `spaceDelimited` or `pipeDelimited` with `explode: false`.
+- An object in the query string, or a union that can hold one, such as an integer or a `{gt, lt}` range.
+- A query list joined another way than by commas, such as `spaceDelimited` or `pipeDelimited` with `explode: false`, or sent with brackets, as `deepObject` does (`expand[]=a`).
+- An object in a URL-encoded form, or a list of them, which would be flattened into keys such as `address[city]`, and a form field whose `encoding` is `deepObject`. In a multipart form, an object is sent as a JSON part.
 - A JSON body that's a single plain value, such as a string.
 - A body that's only XML.
 

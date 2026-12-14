@@ -114,7 +114,7 @@ def _report(generator: Generator, *, strict: bool) -> None:
     label = "error: can't generate" if strict else "warning: skipped"
     for skipped in generator.skipped:
         click.echo(f"{label} {skipped}", err=True)
-    for dropped in [*generator.dropped, *generator.unused]:
+    for dropped in [*generator.dropped, *generator.warnings]:
         click.echo(f"warning: {dropped}", err=True)
     if strict and generator.skipped:
         msg = "nothing was written: ClientX can't express the operations above"

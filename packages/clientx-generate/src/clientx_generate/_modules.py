@@ -141,6 +141,17 @@ def import_order(name: str) -> tuple[int, str]:
     return (1 if name[0].isupper() else 2), name
 
 
+def rebuilds_models(tree: ast.Module) -> bool:
+    """Return whether a module calls ``model_rebuild()`` at its top level."""
+    return any(
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Attribute)
+        and node.value.func.attr == "model_rebuild"
+        for node in tree.body
+    )
+
+
 def with_imports(doc: list[str], body: str, local: dict[str, str]) -> str:
     """Return a module: ``doc``, the imports ``body`` uses, then ``body``.
 
@@ -174,7 +185,10 @@ def with_imports(doc: list[str], body: str, local: dict[str, str]) -> str:
         [m for m in THIRD_PARTY_MODULES if m in sources]
     )
     first = from_lines(sorted(m for m in sources if m not in STDLIB_MODULES and m not in THIRD_PARTY_MODULES))
-    imports = "\n\n".join("\n".join(group) for group in (stdlib, third, first) if group)
+    # A model rebuilt at the end refers to a model defined after it, which
+    # postponed annotations let it name without quotes, even in a union.
+    future = ["from __future__ import annotations"] if rebuilds_models(tree) else []
+    imports = "\n\n".join("\n".join(group) for group in (future, stdlib, third, first) if group)
     # One blank line before a comment, two before code, as isort wants.
     gap = "\n\n" if body.startswith("#") else "\n\n\n"
     return f"{docstring(doc, 0)}\n\n{imports}{gap}{body}\n"
