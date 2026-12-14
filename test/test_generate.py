@@ -654,6 +654,30 @@ def test_an_optional_parameter_that_cant_be_sent_is_left_out_and_strict_passes(
     assert list(inspect.signature(shop.Shop.list_tags).parameters) == ["self", "limit"]
 
 
+def test_names_keep_known_words_and_path_parameters_follow_the_path(generate: Callable[..., ModuleType]) -> None:
+    radio = {
+        "type": "object",
+        "properties": {
+            "channelWidthMHz": {"type": "integer"},
+            "bytes": {"type": "integer"},
+            "legacy": {"type": "string", "deprecated": True},
+        },
+    }
+    get_port = operation(
+        "getPort",
+        tag="UniFi Devices (Switches)",
+        parameters=[parameter("portIdx", "path"), parameter("deviceId", "path")],
+    )
+    shop = generate(api({"/devices/{deviceId}/ports/{portIdx}": {"get": get_port}}, {"Radio": radio}))
+
+    radio = shop.Radio.model_validate({"channelWidthMHz": 80, "bytes": 1, "legacy": "x"})
+
+    assert radio.channel_width_mhz == 80
+    assert radio.bytes_ == 1
+    assert shop.Radio.model_fields["legacy"].deprecated
+    assert list(inspect.signature(shop.Shop.unifi_devices.get_port).parameters) == ["device_id", "port_idx"]
+
+
 # --- Packages and the command ---
 
 

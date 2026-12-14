@@ -85,6 +85,7 @@ from clientx._generate.names import (
     pascal,
     snake,
     summary_line,
+    tag_name,
     unique,
     words,
 )
@@ -638,6 +639,8 @@ class Generator:
             options.append(f"alias={wire_name!r}")
         if description := self.resolve(prop).get("description"):
             options.append(f"description={description.strip()!r}")
+        if prop.get("deprecated") or self.resolve(prop).get("deprecated"):
+            options.append("deprecated=True")
         if options:
             annotation = f"Annotated[{annotation}, Field({', '.join(options)})]"
         return f"    {python_name}: {annotation}{default}"
@@ -741,6 +744,7 @@ class Generator:
         for raw in [*shared, *operation.get("parameters", [])]:
             param = self.resolve(raw)
             params[(param["in"], param["name"])] = param
+        params = path_first(params, path)
         taken = {"self"}
         required: list[str] = []
         optional: list[str] = []
@@ -995,7 +999,7 @@ class Generator:
         reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)
         candidates = [base]
         if tag:
-            tag_words = words(tag)
+            tag_words = words(tag_name(tag))
             plural = [*tag_words[:-1], tag_words[-1] + "s"] if tag_words else []
             singular = [*tag_words[:-1], tag_words[-1].removesuffix("s")] if tag_words else []
             tokens = base.rstrip("_").split("_")
@@ -1064,8 +1068,8 @@ class Generator:
         module_names: set[str],
     ) -> "ResourceBlock":
         """Return a tag's resource class, named and placed in its module."""
-        class_name = unique(f"{pascal(tag)}Resource", self.taken)
-        attribute = snake(tag)
+        class_name = unique(f"{pascal(tag_name(tag))}Resource", self.taken)
+        attribute = snake(tag_name(tag))
         if attribute in CLIENT_NAMES or attribute.startswith("_"):
             attribute = f"{attribute.strip('_')}_api"
         attribute = unique(attribute, attribute_names)
@@ -1077,7 +1081,7 @@ class Generator:
             summary = summary_line(description)
             lines += [docstring([summary], 4), ""]
         text = "\n".join(lines) + "\n" + "\n\n".join(methods)
-        module = unique(snake(tag).strip("_") or "default", module_names)
+        module = unique(attribute.strip("_") or "default", module_names)
         return ResourceBlock(tag, class_name, attribute, module, summary, text)
 
     def place_models(self, usage: dict[str, set[str | None]], resources: list["ResourceBlock"]) -> dict[str, str]:
@@ -1526,6 +1530,21 @@ def enum_type(values: list[Any], declared: str | None) -> str:
 def closed_enums(text: str) -> str:
     """Return ``text`` with each inline enum closed, for what's sent."""
     return ENUM_TOKEN.sub(r"\1", text)
+
+
+def path_first(params: dict[tuple[str, str], Schema], path: str) -> dict[tuple[str, str], Schema]:
+    """Return ``params`` with the path's first, in the path's order.
+
+    The spec's array can list them in any order, and two in swapped order can
+    still type-check, such as two UUIDs.
+    """
+    placeholders = re.findall(r"{([^}]+)}", path)
+
+    def position(key: tuple[str, str]) -> int:
+        where, name = key
+        return placeholders.index(name) if where == "path" and name in placeholders else len(placeholders)
+
+    return dict(sorted(params.items(), key=lambda item: position(item[0])))
 
 
 def open_enums(text: str) -> str:

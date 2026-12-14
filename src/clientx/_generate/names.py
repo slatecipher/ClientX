@@ -7,10 +7,21 @@ import textwrap
 from pydantic import BaseModel
 
 MODEL_NAMES = frozenset(dir(BaseModel))
+# Types a field could be named after, hiding them from the annotations after it
+# in its class.
+TYPE_NAMES = frozenset({"bool", "bytes", "date", "datetime", "dict", "float", "int", "list", "str", "time", "uuid"})
+# Brand and unit words written in mixed case, kept whole rather than split at
+# each capital: ``UniFi`` is ``unifi``, not ``uni_fi``.
+KNOWN_WORDS = re.compile(r"(UniFi|WiFi|OAuth|IPv4|IPv6|MBytes|GBytes|KBytes|MHz|GHz|KHz|dBm)(?![a-z])")
 
 
 def words(name: str) -> list[str]:
     """Split camelCase, PascalCase, snake_case, kebab-case or prose."""
+    return split(KNOWN_WORDS.sub(lambda match: f" {match[1].capitalize()} ", name))
+
+
+def split(name: str) -> list[str]:
+    """Split ``name`` at each capital, keeping no word whole."""
     name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
     name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", name)
     return [word.lower() for word in re.split(r"[^A-Za-z0-9]+", name) if word]
@@ -25,8 +36,14 @@ def snake(name: str) -> str:
 
 
 def pascal(name: str) -> str:
-    result = "".join(word.capitalize() for word in words(name)) or "Value"
+    # A class name keeps a known word's capitals: ``UniFi``, not ``Unifi``.
+    result = "".join(word.capitalize() for word in split(name)) or "Value"
     return f"N{result}" if result[0].isdigit() else result
+
+
+def tag_name(tag: str) -> str:
+    """Return ``tag`` without a parenthetical, such as ``Access Control``."""
+    return re.sub(r"\s*\([^)]*\)", "", tag).strip() or tag
 
 
 def unique(name: str, taken: set[str]) -> str:
@@ -41,9 +58,7 @@ def unique(name: str, taken: set[str]) -> str:
 def field_name(name: str) -> str:
     """Return a name a pydantic model can hold for the wire name ``name``."""
     result = snake(name)
-    # A field named after an imported module would hide it from the
-    # annotations after it in the class.
-    shadows = result in MODEL_NAMES or result in ("datetime", "uuid") or result.startswith("model_")
+    shadows = result in MODEL_NAMES or result in TYPE_NAMES or result.startswith("model_")
     return f"{result}_" if shadows else result
 
 
