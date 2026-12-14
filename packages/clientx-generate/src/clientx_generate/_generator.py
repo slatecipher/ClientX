@@ -71,7 +71,7 @@ from typing import Any, cast
 import httpx2
 
 from clientx._client import ClientX, Resource
-from clientx._generate.modules import (
+from clientx_generate._modules import (
     COMMON_MODULE_SIZE,
     TOKEN,
     Rendered,
@@ -80,7 +80,7 @@ from clientx._generate.modules import (
     strongly_connected,
     with_imports,
 )
-from clientx._generate.names import (
+from clientx_generate._names import (
     docstring,
     field_name,
     paragraphs,

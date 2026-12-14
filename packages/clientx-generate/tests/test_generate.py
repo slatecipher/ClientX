@@ -12,10 +12,10 @@ import httpx2
 import pytest
 import yaml
 from click.testing import CliRunner, Result
+from clientx_generate._cli import main
 from pydantic import ValidationError
 
 from clientx import ArgumentError, StatusError
-from clientx._generate.cli import main
 from clientx.lazy import load_lazy_resources
 from clientx.tools import list_tools
 
@@ -956,7 +956,7 @@ def test_a_yaml_spec_works_like_json(
 
 
 def test_the_docs_sample_is_what_the_generator_writes(tmp_path: Path) -> None:
-    samples = Path(__file__).parent.parent / "docs_src" / "generate"
+    samples = Path(__file__).parents[3] / "docs_src" / "generate"
 
     result = CliRunner().invoke(main, ["generate", str(samples / "shop.yaml"), "-o", str(tmp_path / "shop.py")])
 

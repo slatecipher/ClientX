@@ -9,11 +9,11 @@ from typing import Any, cast
 import click
 import yaml
 
-from clientx._generate.generator import Generator, UnsupportedError
+from clientx_generate._generator import Generator, UnsupportedError
 
 
 @click.group()
-@click.version_option(package_name="clientx")
+@click.version_option(package_name="clientx-generate")
 def main() -> None:
     """ClientX's command-line tools."""
 

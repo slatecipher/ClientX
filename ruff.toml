@@ -12,6 +12,7 @@ fixable = ["ALL"]
 
 [lint.per-file-ignores]
 "test/**" = ["D", "S101", "S105"]
+"packages/*/tests/**" = ["D", "S101", "S105"]
 
 [lint.pydocstyle]
 convention = "google"

@@ -33,11 +33,6 @@ dependencies = [
 [project.optional-dependencies]
 # `clientx.fastmcp`: serve a client's tools with FastMCP.
 fastmcp = ["fastmcp>=4.2.0,<5"]
-# `clientx generate`: write a client from an OpenAPI spec.
-generate = ["click>=8.2.0", "pyyaml>=6.0.1"]
-
-[project.scripts]
-clientx = "clientx._generate:main"
 
 [project.urls]
 Repository = "https://github.com/slatecipher/ClientX"
@@ -51,33 +46,41 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "click>=8.2.0",
+    # The generator, from this workspace, so its tests and checks run here too.
+    "clientx-generate",
     "fastmcp>=4.2.0",
     "mypy>=2.4.1",
     "pyright>=1.1.411",
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",
-    "pyyaml>=6.0.1",
     "ruff>=0.14.10",
 ]
 
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+clientx-generate = { workspace = true }
+
 [tool.pytest]
-addopts = ["--import-mode=importlib", "-vv", "--cov=clientx", "--cov-report=term-missing"]
+addopts = ["--import-mode=importlib", "-vv", "--cov=clientx", "--cov=clientx_generate", "--cov-report=term-missing"]
+# ClientX's tests, and the generator's, which live with its package.
+testpaths = ["test", "packages/clientx-generate/tests"]
 # All of pytest's strictness checks. pytest may add more in a release; uv.lock pins it,
 # so a new one shows up in the Dependabot PR that upgrades pytest, not on mainline.
 strict = true
 
 [tool.pyright]
-# Editors check every tree. CI splits them: `make typecheck` passes `src`,
-# `docs_src` and `scripts` on the command line (which overrides this list) and
-# gates the build, while `make typecheck-tests` covers `test` as a non-blocking
-# report.
-include = ["src", "test", "docs_src", "scripts"]
+# Editors check every tree. CI splits them: `make typecheck` passes the
+# packages' sources, `docs_src` and `scripts` on the command line (which
+# overrides this list) and gates the build, while `make typecheck-tests` covers
+# the tests as a non-blocking report.
+include = ["src", "test", "docs_src", "scripts", "packages/clientx-generate/src", "packages/clientx-generate/tests"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 # The shipped package, the docs' samples and scripts are held to strict mode;
 # tests stay on standard.
-strict = ["src", "docs_src", "scripts"]
+strict = ["src", "docs_src", "scripts", "packages/clientx-generate/src"]
 # Pyright reads only `# pyright: ignore[...]` comments, and mypy only `# type: ignore[...]`.
 # test/test_typing.py marks each expected error for both checkers, and each checker reports
 # its own comment if it's unused, which it couldn't if pyright also honoured mypy's.

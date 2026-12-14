@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from clientx._generate.names import docstring
+from clientx_generate._names import docstring
 
 TOKEN = re.compile("⟦([A-Za-z0-9_]+)⟧")
 # The most shared definitions in one module: pyright stops analyzing a module
