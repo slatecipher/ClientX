@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
 ### Added
 
 - `clientx generate`, a command that writes a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON: one module for a small spec, or a package with a resource module per tag, loaded lazily, for a large one. Models come from the spec's schemas, a resource from each tag, an `httpx2.Auth` class from each API key or bearer scheme, and docstrings from its summaries and descriptions. A discriminated schema becomes a union that also decodes a variant it doesn't know, an operation that pages by offset gets an `iter_` twin, error responses give the client its `error_model=`, or `--error-model` names one, `--names` keeps method names you choose, and an async client is written beside the sync one, unless `--sync-only`. An operation ClientX can't express, such as one with a cookie parameter, is skipped with a warning, or fails the command with `--strict`; an optional parameter it can't express is left out, with a warning. An output that exists is replaced only with `--overwrite`. It needs the new `generate` extra: `pip install 'clientx[generate]'`. It's experimental: the code it writes may change between minor versions. See [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md).
@@ -218,7 +220,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/slatecipher/ClientX/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/slatecipher/ClientX/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/slatecipher/ClientX/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/slatecipher/ClientX/compare/v0.13.0...v0.14.0
