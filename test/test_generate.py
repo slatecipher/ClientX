@@ -1,4 +1,5 @@
 import importlib
+import inspect
 import json
 import sys
 from collections.abc import Callable, Iterator
@@ -594,16 +595,22 @@ def test_api_key_and_bearer_schemes_become_auth_classes(
 @pytest.mark.parametrize(
     ("unsupported", "reason"),
     [
-        pytest.param({"parameters": [parameter("session", "cookie")]}, "cookie parameter 'session'", id="cookie"),
         pytest.param(
-            {"parameters": [parameter("filter", "query", {"type": "object", "properties": {"a": {}}})]},
+            {"parameters": [parameter("session", "cookie", required=True)]}, "cookie parameter 'session'", id="cookie"
+        ),
+        pytest.param(
+            {"parameters": [parameter("filter", "query", {"type": "object", "properties": {"a": {}}}, required=True)]},
             "object in the query string ('filter')",
             id="query object",
         ),
         pytest.param(
             {
                 "parameters": [
-                    {**parameter("ids", "query", {"type": "array"}), "style": "pipeDelimited", "explode": False}
+                    {
+                        **parameter("ids", "query", {"type": "array"}, required=True),
+                        "style": "pipeDelimited",
+                        "explode": False,
+                    }
                 ]
             },
             "pipeDelimited list in the query string ('ids')",
@@ -630,6 +637,21 @@ def test_an_unsupported_operation_is_skipped_with_a_warning(
     assert f"warning: skipped odd: {reason}" in result.stderr
     assert f"- odd: {reason}" in (shop.__doc__ or "")
     assert (hasattr(shop.Shop, "odd"), hasattr(shop.Shop, "fine")) == (False, True)
+
+
+def test_an_optional_parameter_that_cant_be_sent_is_left_out_and_strict_passes(
+    cli: Callable[..., Result], generate: Callable[..., ModuleType], tmp_path: Path
+) -> None:
+    odd = parameter("filter", "query", {"type": "object", "properties": {"a": {}}})
+    spec = api({"/tags": {"get": operation("listTags", parameters=[odd, parameter("limit", "query")])}})
+
+    result = cli(spec, tmp_path / "check.py", "--strict")
+    shop = generate(spec)
+
+    assert result.exit_code == 0, result.output
+    assert "warning: listTags: left out optional object in the query string ('filter')" in result.stderr
+    assert "left out optional object in the query string ('filter')" in (shop.__doc__ or "")
+    assert list(inspect.signature(shop.Shop.list_tags).parameters) == ["self", "limit"]
 
 
 # --- Packages and the command ---
@@ -677,7 +699,7 @@ def test_an_existing_output_is_replaced_only_with_overwrite(cli: Callable[..., R
 def test_strict_fails_on_an_unsupported_operation_and_writes_nothing(
     cli: Callable[..., Result], tmp_path: Path
 ) -> None:
-    spec = api({"/odd": {"get": operation("odd", parameters=[parameter("session", "cookie")])}})
+    spec = api({"/odd": {"get": operation("odd", parameters=[parameter("session", "cookie", required=True)])}})
 
     result = cli(spec, tmp_path / "shop.py", "--strict")
 

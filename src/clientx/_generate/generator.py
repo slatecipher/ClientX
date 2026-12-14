@@ -50,7 +50,9 @@ How the spec maps to code:
   used unless it's one of an ``enum``, as it's often only an example.
 - API key and bearer schemes get an ``httpx2.Auth`` class each.
 
-An operation ClientX can't express (cookie parameters, objects in a query
+An optional parameter ClientX can't express is left out, with a warning, and
+the operation kept. An operation ClientX can't express otherwise (cookie
+parameters, objects in a query
 string, space- or pipe-delimited lists, a JSON body that's a single plain value,
 an XML-only body) is skipped
 with a warning, and listed in the generated module's docstring.
@@ -174,6 +176,8 @@ class Generator:
             self.schema_names[name] = unique(pascal(name), self.taken)
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), self.taken)
         self.skipped: list[str] = []
+        # Optional parameters left out of an operation that's kept.
+        self.dropped: list[str] = []
         # A classmethod per server, by name, when the client has a choice.
         self.constructors: dict[str, str] = {}
         self.api_prefix = self.shared_prefix()
@@ -745,7 +749,16 @@ class Generator:
         for (where, wire_name), param in params.items():
             if (where, wire_name.lower()) in self.credential_params:
                 continue
-            python_name, line, is_required = self.render_parameter(where, wire_name, param, context, taken, args_doc)
+            try:
+                python_name, line, is_required = self.render_parameter(
+                    where, wire_name, param, context, taken, args_doc
+                )
+            except UnsupportedError as error:
+                if param.get("required") or where == "path":
+                    raise
+                label = operation.get("operationId") or f"{verb.upper()} {path}"
+                self.dropped.append(f"{label}: left out optional {error}")
+                continue
             if where == "path":
                 template = template.replace(f"{{{wire_name}}}", f"{{{python_name}}}")
             (required if is_required else optional).append(line)
@@ -1295,6 +1308,9 @@ class Generator:
         if self.skipped:
             lines += ["", "Skipped operations, which ClientX can't express:", ""]
             lines += [f"- {line}" for line in self.skipped]
+        if self.dropped:
+            lines += ["", "Optional parameters left out, which ClientX can't express:", ""]
+            lines += [f"- {line}" for line in self.dropped]
         return lines
 
     def single_module(self) -> dict[str, str]:

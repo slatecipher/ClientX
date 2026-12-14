@@ -53,18 +53,29 @@ def generate(spec: Path, output: Path, class_name: str | None, *, overwrite: boo
             files = {output / path: code for path, code in generator.package(output.name).items()}
     except UnsupportedError as error:
         raise click.ClickException(f"{spec} can't be generated: {error}") from error
-    label = "error: can't generate" if strict else "warning: skipped"
-    for skipped in generator.skipped:
-        click.echo(f"{label} {skipped}", err=True)
-    if strict and generator.skipped:
-        msg = "nothing was written: ClientX can't express the operations above"
-        raise click.ClickException(msg)
+    _report(generator, strict=strict)
     if output.is_dir():
         shutil.rmtree(output)
     for path, code in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code)
     _format(list(files))
+
+
+def _report(generator: Generator, *, strict: bool) -> None:
+    """Print what was left out; raise if ``strict`` and an operation was.
+
+    A left-out optional parameter is a warning, even with ``strict``: the
+    operation is still generated, and the warning names what's missing.
+    """
+    label = "error: can't generate" if strict else "warning: skipped"
+    for skipped in generator.skipped:
+        click.echo(f"{label} {skipped}", err=True)
+    for dropped in generator.dropped:
+        click.echo(f"warning: {dropped}", err=True)
+    if strict and generator.skipped:
+        msg = "nothing was written: ClientX can't express the operations above"
+        raise click.ClickException(msg)
 
 
 def _format(paths: list[Path]) -> None:

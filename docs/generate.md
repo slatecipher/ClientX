@@ -30,7 +30,7 @@ clientx generate openapi.yaml -o shop      # a package, for a large one
 | `-o`, `--output` | A `.py` file for one module, or a directory for a package, named as a Python package. Required. |
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
-| `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. |
+| `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 
 ## What it writes
 
@@ -231,7 +231,7 @@ Each resource is mounted with [`lazy_resource`](resources.md#loading-a-resource-
 
 ## What isn't generated
 
-An operation ClientX can't express is skipped, with a warning, and listed in the generated module's docstring:
+An operation ClientX can't express is skipped, with a warning, and listed in the generated module's docstring. When what ClientX can't express is an optional parameter, only that parameter is left out, with a warning and a line in the docstring, and the operation is kept: leave it out and the server uses its default. Here's what ClientX can't express:
 
 - A cookie parameter.
 - An object in the query string.
@@ -239,7 +239,7 @@ An operation ClientX can't express is skipped, with a warning, and listed in the
 - A JSON body that's a single plain value, such as a string.
 - A body that's only XML.
 
-Pass `--strict` to make any of these an error instead, such as in CI.
+Pass `--strict` to make a skipped operation an error instead, such as in CI. A left-out optional parameter stays a warning, as the operation is still generated.
 
 ## Regenerating
 
