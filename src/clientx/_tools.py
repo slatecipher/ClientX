@@ -46,7 +46,7 @@ framework can build on it.
   message, so a model prefers the replacement, and ``Tool.deprecated`` holds the
   message, to leave it out by. An argument's description is
   its helper's ``description=``, or else its entry in the docstring's
-  ``Args:``.
+  ``Args:``, or else what its type gives, such as a model's docstring.
 - Schemas: arguments are named as in the method, not by their helpers'
   aliases, and a model's fields by their names, not their aliases, in both
   schemas: the aliases are the API's names, and a tool speaks Python's.
@@ -366,7 +366,9 @@ def _tool(
     doc = inspect.cleandoc(signature.doc or "")
     argument_docs = _argument_docs(doc)
     for parameter_name, schema in input_schema.get("properties", {}).items():
-        if "description" not in schema and parameter_name in argument_docs:
+        # The Args: entry wins over a description the type gives, such as a
+        # model's docstring, but not over the helper's description=.
+        if model.model_fields[parameter_name].description is None and parameter_name in argument_docs:
             schema["description"] = argument_docs[parameter_name]
     positional = tuple(p for p in parameters if p.kind is inspect.Parameter.POSITIONAL_ONLY)
     description = _description(doc) or request or ""

@@ -210,6 +210,26 @@ def test_the_input_schema_is_compact_and_describes_each_argument() -> None:
     assert "Node" in tool.output_schema["$defs"]
 
 
+class ZoneSettings(BaseModel):
+    """Zone settings."""
+
+    name: str
+
+
+def test_an_arguments_docstring_entry_wins_over_its_models_docstring() -> None:
+    class API(ClientX):
+        @method.post("/zones")
+        def create(self, zone: Annotated[ZoneSettings, Json()]) -> None:
+            """Create a zone.
+
+            Args:
+                zone: The zone's name.
+            """
+
+    tool = tools_of(API(BASE_URL))["create"]
+    assert tool.input_schema["properties"]["zone"]["description"] == "The zone's name."
+
+
 class Cat(BaseModel):
     kind: Literal["cat"] = "cat"
 
