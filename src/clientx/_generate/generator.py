@@ -211,7 +211,7 @@ class Generator:
         if "enum" in schema:
             values = cast(list[Any], schema["enum"])
             nullable = nullable or None in values
-            return self.union([f"Literal[{', '.join(repr(v) for v in values if v is not None)}]"], nullable)
+            return self.union([enum_type([v for v in values if v is not None], declared_type(schema))], nullable)
         for combinator in ("oneOf", "anyOf"):
             if combinator in schema:
                 arms = cast(list[Schema], schema[combinator])
@@ -274,7 +274,7 @@ class Generator:
         schema = schema if isinstance(schema, dict) else {}  # pyright: ignore[reportUnnecessaryIsInstance]
         enum = cast(list[Any], schema.get("enum", []))
         is_object = schema.get("type") == "object" or "properties" in schema
-        if enum and all(isinstance(value, str) for value in enum):
+        if enum and all(isinstance(value, str) for value in enum) and declared_type(schema) in (None, "string"):
             self.define_enum(name, schema)
         elif (
             (is_object and not schema.get("additionalProperties"))
@@ -1208,6 +1208,53 @@ class Generator:
                 ]
             )
         return constructors
+
+
+def declared_type(schema: Schema) -> str | None:
+    """Return the one JSON type a schema declares, ``null`` aside, if any."""
+    types = schema.get("type")
+    if isinstance(types, list):
+        others = [t for t in cast(list[str], types) if t != "null"]
+        return others[0] if len(others) == 1 else None
+    return types if isinstance(types, str) else None
+
+
+def enum_type(values: list[Any], declared: str | None) -> str:
+    """Return the annotation for an ``enum``'s values, of its declared type.
+
+    A spec can list ``"2"`` for an ``integer``: servers send what the type
+    says, so each value is converted to it. A value that doesn't convert
+    leaves the plain type, as does a number that isn't an integer, which a
+    ``Literal`` can't hold.
+    """
+    plain = {"integer": "int", "number": "float", "string": "str", "boolean": "bool"}
+    converted: list[Any] = []
+    for value in values:
+        try:
+            converted.append(convert_enum_value(value, declared))
+        except (TypeError, ValueError):
+            return plain.get(declared or "", "Any")
+    if any(isinstance(value, float) for value in converted):
+        return "float"
+    return f"Literal[{', '.join(repr(value) for value in converted)}]"
+
+
+def convert_enum_value(value: Any, declared: str | None) -> Any:
+    """Return ``value`` as its declared type, or raise ``ValueError``."""
+    if declared in ("integer", "number"):
+        if isinstance(value, bool):
+            raise ValueError(value)
+        number = float(value)
+        if number.is_integer():
+            return int(number)
+        if declared == "integer":
+            raise ValueError(value)
+        return number
+    if declared == "string":
+        return value if isinstance(value, str) else json.dumps(value)
+    if declared == "boolean" and not isinstance(value, bool):
+        raise ValueError(value)
+    return value
 
 
 def api_name(title: str) -> str:

@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
-from typing import Any, TypeAliasType
+from typing import Any, Literal, TypeAliasType
 
 import httpx2
 import pytest
@@ -111,6 +111,25 @@ def test_a_string_enum_becomes_a_str_enum(generate: Callable[..., ModuleType]) -
 
     assert issubclass(shop.Color, StrEnum)
     assert shop.Color("light-blue").name == "LIGHT_BLUE"
+
+
+@pytest.mark.parametrize(
+    ("schema", "annotation"),
+    [
+        pytest.param({"type": "integer", "enum": ["1", "2"]}, Literal[1, 2], id="integer as strings"),
+        pytest.param({"type": "string", "enum": [1, "b"]}, Literal["1", "b"], id="string as numbers"),
+        pytest.param({"type": "number", "enum": [0.9, 2.4, 5]}, float, id="non-integer numbers"),
+        pytest.param({"type": "integer", "enum": ["one"]}, int, id="not convertible"),
+        pytest.param({"enum": ["a", 1]}, Literal["a", 1], id="no declared type"),
+    ],
+)
+def test_an_enums_values_take_its_declared_type(
+    generate: Callable[..., ModuleType], schema: Spec, annotation: Any
+) -> None:
+    model = {"type": "object", "required": ["value"], "properties": {"value": schema}}
+    shop = generate(api(schemas={"Port": model}))
+
+    assert shop.Port.model_fields["value"].annotation == annotation
 
 
 def test_any_other_schema_becomes_a_type_alias(generate: Callable[..., ModuleType]) -> None:
