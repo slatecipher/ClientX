@@ -71,9 +71,17 @@ from typing import Any, NamedTuple, cast
 import httpx2
 
 from clientx._client import ClientX, Resource
+from clientx_generate._markers import (
+    bare,
+    choice,
+    closed_enums,
+    has_choice,
+    open_enums,
+    reference,
+    references,
+)
 from clientx_generate._modules import (
     COMMON_MODULE_SIZE,
-    TOKEN,
     Rendered,
     ResourceBlock,
     import_order,
@@ -95,11 +103,6 @@ from clientx_generate._names import (
 
 type Schema = dict[str, Any]
 
-# A type with a closed and an open form, written ``⟪closed¦open⟫`` until it's
-# known whether it's received, where it's open, or only sent: closed. An inline
-# enum's open form is ``Literal[...] | str``; a discriminated union's, a union
-# that also takes an unknown variant.
-ENUM_TOKEN = re.compile("⟪([^¦⟫]*)¦([^⟫]*)⟫")
 # The tag a union's callable discriminator gives a variant it doesn't know.
 OTHER_TAG = "__other__"
 
@@ -299,21 +302,21 @@ class Generator:
         if (group := self.groups.get(name)) is not None:
             self.define_group(group)
             refs.update({group.closed, group.received})
-            return f"⟪⟦{group.closed}⟧¦⟦{group.received}⟧⟫"
+            return choice(reference(group.closed), reference(group.received))
         refs.add(name)
         # A model or enum drops its schema's nullable: references keep it.
         target = self.resolve(schema)
         nullable = target.get("nullable") is True or "null" in (target.get("type") or [])
         is_enum = name in self.enum_names
         annotation = (
-            f"⟦{name}⟧ | None"
+            f"{reference(name)} | None"
             if nullable and (is_enum or self.definitions.get(name, Definition(name, "", [])).kind != "alias")
-            else f"⟦{name}⟧"
+            else reference(name)
         )
         # A shared enum is closed where it's sent, and open where received, as
         # an inline one is.
         return (
-            f"⟪{annotation}¦{annotation.replace(' | None', '')} | str{' | None' if nullable else ''}⟫"
+            choice(annotation, f"{annotation.replace(' | None', '')} | str{' | None' if nullable else ''}")
             if is_enum
             else annotation
         )
@@ -373,7 +376,7 @@ class Generator:
         flat: list[str] = []
         for part in parts:
             # A bracket or an enum's marker holds a | of its own.
-            for arm in part.split(" | ") if not any(c in part for c in "[⟪") else [part]:
+            for arm in part.split(" | ") if "[" not in part and not has_choice(part) else [part]:
                 if arm not in flat:
                     flat.append(arm)
         if "Any" in flat:
@@ -384,7 +387,7 @@ class Generator:
         name = unique(pascal(context), self.taken)
         self.define_model(name, schema)
         refs.add(name)
-        return f"⟦{name}⟧"
+        return reference(name)
 
     # --- Definitions ---
 
@@ -498,7 +501,7 @@ class Generator:
         variants = sorted(group.variants)
         is_model = self.definitions[group.name].kind == "model"
         other_lines = [
-            f"class {group.other}({f'⟦{group.name}⟧' if is_model else 'ApiModel'}):",
+            f"class {group.other}({reference(group.name) if is_model else 'ApiModel'}):",
             docstring([f"A {group.name} of a kind this client doesn't know, with every field kept."], 4),
             "",
             '    model_config = ConfigDict(extra="allow")',
@@ -509,7 +512,7 @@ class Generator:
         self.definitions[group.other] = Definition(
             group.other, "model", other_lines, bases={group.name} if is_model else set(), fields={attribute}
         )
-        union = " | ".join(f"⟦{variant}⟧" for variant in variants)
+        union = " | ".join(reference(variant) for variant in variants)
         self.definitions[group.closed] = Definition(
             group.closed,
             "alias",
@@ -518,7 +521,10 @@ class Generator:
         )
         tags = {tag: variant for variant, variant_tags in group.variants.items() for tag in variant_tags}
         tagged = " | ".join(
-            [*(f"Annotated[⟦{v}⟧, Tag({v!r})]" for v in variants), f"Annotated[⟦{group.other}⟧, Tag({OTHER_TAG!r})]"]
+            [
+                *(f"Annotated[{reference(v)}, Tag({v!r})]" for v in variants),
+                f"Annotated[{reference(group.other)}, Tag({OTHER_TAG!r})]",
+            ]
         )
         selector = f"lambda value: variant_of(value, {group.prop!r}, {attribute!r}, {tags!r})"
         self.definitions[group.received] = Definition(
@@ -574,7 +580,7 @@ class Generator:
         # be being defined, when its fields lead back to this model.
         inherited = set[str]().union(*(self.field_names_of(base) for base in bases))
         definition.fields = set(inherited)
-        lines = [f"class {name}({', '.join(f'⟦{base}⟧' for base in bases) or 'ApiModel'}):"]
+        lines = [f"class {name}({', '.join(reference(base) for base in bases) or 'ApiModel'}):"]
         body: list[str] = []
         if description := schema.get("description"):
             body.append(docstring([summary_line(description)], 4))
@@ -836,7 +842,7 @@ class Generator:
             returns = f"Iterator[{open_enums(self.type_of(paging.item, context, set()))}]"
         else:
             returns = open_enums(self.render_response(operation, context))
-        self.received.update(TOKEN.findall(returns))
+        self.received.update(references(returns))
         required = [closed_enums(line) for line in required]
         optional = [closed_enums(line) for line in optional]
         relative = template[len(prefix) :] if prefix else template
@@ -1244,7 +1250,7 @@ class Generator:
             prefix = common_prefix([path for path, *_ in operations]) if tag else ""
             method_taken: set[str] = set() if tag else set(self.constructors)
             methods = self.render_methods(tag, operations, prefix, method_taken)
-            for ref in TOKEN.findall("\n".join(methods)):
+            for ref in references("\n".join(methods)):
                 usage.setdefault(ref, set()).add(tag)
             if not methods:
                 continue
@@ -1253,9 +1259,9 @@ class Generator:
                 continue
             resources.append(self.resource_block(tag, prefix, methods, tag_info, attribute_names, module_names))
         self.error_annotation = self.error_type()
-        for ref in TOKEN.findall(self.error_annotation):
+        for ref in references(self.error_annotation):
             usage.setdefault(ref, set()).add(None)
-        self.received.update(TOKEN.findall(self.error_annotation))
+        self.received.update(references(self.error_annotation))
         return Rendered(auth, resources, client_methods, self.place_models(usage, resources))
 
     def render_methods(
@@ -1412,7 +1418,7 @@ class Generator:
             defined.add(definition.name)
             text = "\n".join(definition.lines)
             text = open_enums(text) if definition.name in received else closed_enums(text)
-            blocks.append(TOKEN.sub(r"\1", text))
+            blocks.append(bare(text))
             if forward:
                 rebuild.append(f"{definition.name}.model_rebuild()")
         code = "\n\n\n".join(blocks)
@@ -1558,7 +1564,7 @@ class Generator:
         if rendered.client_methods:
             methods = map(as_async, rendered.client_methods) if is_async else rendered.client_methods
             lines += ["", "\n\n".join(methods)]
-        return TOKEN.sub(r"\1", "\n".join(lines))
+        return bare("\n".join(lines))
 
     def lazy_client_code(self, rendered: "Rendered", package: str) -> str:
         """Return ``_client.py``: type-checking imports, then the client."""
@@ -1599,7 +1605,7 @@ class Generator:
                 "can give up on a module this large, so write a package instead (-o a directory)"
             )
         title = self.spec.get("info", {}).get("title", "API")
-        resources = "\n\n\n".join(TOKEN.sub(r"\1", block.text) for block in rendered.resources)
+        resources = "\n\n\n".join(bare(block.text) for block in rendered.resources)
         uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
         uses_lists = "CommaSeparated[" in resources or any("CommaSeparated[" in m for m in rendered.client_methods)
         sections: list[str] = []
@@ -1669,7 +1675,7 @@ class Generator:
         files["_resources/__init__.py"] = docstring(["The resources the client mounts, one module per tag."], 0) + "\n"
         for block in rendered.resources:
             doc = block.summary or f"The ``{block.tag}`` endpoints."
-            code = TOKEN.sub(r"\1", block.text)
+            code = bare(block.text)
             files[f"_resources/{block.module}.py"] = with_imports([doc], code, private_of)
         files["_client.py"] = with_imports(
             [f"The {title} client."], self.lazy_client_code(rendered, name), private_of | auth_of
@@ -1813,13 +1819,8 @@ def enum_type(values: list[Any], declared: str | None) -> str:
     literal = f"Literal[{', '.join(repr(value) for value in converted)}]"
     for kind in (str, int):
         if all(type(value) is kind for value in converted):
-            return f"⟪{literal}¦{literal} | {kind.__name__}⟫"
+            return choice(literal, f"{literal} | {kind.__name__}")
     return literal
-
-
-def closed_enums(text: str) -> str:
-    """Return ``text`` with each inline enum closed, for what's sent."""
-    return ENUM_TOKEN.sub(r"\1", text)
 
 
 def where_text(where: str, wire_name: str) -> str:
@@ -1926,11 +1927,6 @@ def path_first(params: dict[tuple[str, str], Schema], path: str) -> dict[tuple[s
         return placeholders.index(name) if where == "path" and name in placeholders else len(placeholders)
 
     return dict(sorted(params.items(), key=lambda item: position(item[0])))
-
-
-def open_enums(text: str) -> str:
-    """Return ``text`` with each inline enum open to new values, as received."""
-    return ENUM_TOKEN.sub(r"\2", text)
 
 
 def convert_enum_value(value: Any, declared: str | None) -> Any:
