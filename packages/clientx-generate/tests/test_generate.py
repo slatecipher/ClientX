@@ -977,6 +977,40 @@ def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_woul
         assert f"warning: left out optional {warning}" in result.stderr
 
 
+def test_shared_models_past_a_module_s_size_are_split_with_cycles_kept_together(
+    generate: Callable[..., ModuleType], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_generator, "COMMON_MODULE_SIZE", 2)
+
+    def model(**properties: str) -> Spec:
+        return {
+            "type": "object",
+            "properties": {k: {"$ref": f"#/components/schemas/{v}"} for k, v in properties.items()},
+        }
+
+    schemas = {
+        "Owner": {"type": "object", "properties": {"name": {"type": "string"}}},
+        "Pet": model(owner="Owner", toy="Toy"),
+        "Toy": model(pet="Pet"),  # A cycle with Pet.
+        "Shop": model(pet="Pet"),
+    }
+    paths = {
+        f"/{tag}": {
+            "get": operation(f"get{tag}", tag=tag, responses={"200": json_body({"$ref": "#/components/schemas/Shop"})})
+        }
+        for tag in ("north", "south")
+    }
+    shop = generate(api(paths, schemas), package=True)
+    models = importlib.import_module(f"{shop.__name__}.models")
+    module_of = {name: getattr(models, name).__module__.rsplit(".", 1)[1] for name in schemas}
+
+    assert len(set(module_of.values())) > 1
+    assert module_of["Pet"] == module_of["Toy"]
+    assert module_of["Owner"] <= module_of["Pet"] <= module_of["Shop"]
+    built = models.Shop.model_validate({"pet": {"owner": {"name": "Ann"}, "toy": {"pet": {}}}})
+    assert built.pet.owner == models.Owner(name="Ann")
+
+
 def test_a_module_too_large_to_type_check_is_warned_about(
     cli: Callable[..., Result], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
