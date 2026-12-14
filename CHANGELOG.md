@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A lone `Json()` parameter whose type is a discriminated union, such as `Annotated[Cat | Dog, Field(discriminator="kind")]`, is sent as the whole JSON body, as a plain union is. Before, it was sent wrapped under the parameter's name, as `{"pet": {...}}`. The same type marked `Query()` or `Header()` raises `DefinitionError`, as a plain union of models does, rather than being sent as JSON text.
 - A tool's schemas write a union as `anyOf` where Pydantic writes `oneOf`, so a tool that returns an open union, a discriminated union whose callable discriminator sends unknown tags to a fallback model, works over MCP. Before, a known variant matched the fallback too, and FastMCP rejected every such result for being valid under more than one arm. See [Tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md).
 - A tool's schemas leave out a discriminated union's `discriminator`, whose `mapping` named `$defs` entries that were written in place and left out, so schema linters and strict consumers no longer find references to nothing. Each variant's tag still says which is which.
+- A tool argument's entry in the endpoint's docstring `Args:` describes it even when its type is a model with a docstring. Before, the model's docstring, written for the model rather than this argument, won. A helper's `description=` still comes first.
 
 ## [0.16.0] - 2026-12-11
 
