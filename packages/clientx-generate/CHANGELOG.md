@@ -8,5 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `clientx generate` (also installed as `clientx-generate`) writes the models of an OpenAPI 3.0 or 3.1 spec, YAML or JSON, as one module, with a client class for its first server: Pydantic models from its object schemas and `type` aliases from the rest. An output that exists is replaced only with `--overwrite`.
-- It's a tool for development: the code it writes needs only `clientx`.
+- `clientx generate` (also installed as `clientx-generate`) writes a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON, as one module. Models come from the spec's schemas, a resource from each tag (or each first path segment, for a spec without tags), and docstrings from its summaries and descriptions.
+- An enum is open to new values where a response is decoded.
+- An operation ClientX can't express, such as one with a cookie parameter, is skipped with a warning, or fails the command with `--strict`; an optional parameter it can't express is left out, with a warning. An output that exists is replaced only with `--overwrite`.
+- It's a tool for development: the code it writes needs only `clientx`. See [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md).
