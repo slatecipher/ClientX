@@ -34,6 +34,8 @@ dependencies = [
 
 [project.scripts]
 clientx = "clientx_generate._cli:main"
+# The same command under the package's name, so `uvx clientx-generate ...` works.
+clientx-generate = "clientx_generate._cli:generate"
 
 [project.urls]
 Repository = "https://github.com/slatecipher/ClientX"
