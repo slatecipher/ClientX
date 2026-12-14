@@ -9,7 +9,8 @@ from typing import Any, cast
 import click
 import yaml
 
-from clientx_generate._generator import Generator, UnsupportedError
+from clientx_generate._generator import Generator
+from clientx_generate._schemas import UnsupportedError
 
 
 @click.group()
