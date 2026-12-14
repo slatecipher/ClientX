@@ -256,6 +256,27 @@ def test_query_and_header_parameters_keep_their_wire_names(
     assert (dict(sent[1].url.params), "X-Request-Id" in sent[1].headers) == ({}, False)
 
 
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_a_header_list_and_an_unexploded_query_list_are_joined_with_commas(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], package: bool
+) -> None:
+    strings = {"type": "array", "items": {"type": "string"}}
+    parameters = [
+        {**parameter("area", "query", strings), "explode": False},
+        parameter("tag", "query", strings),
+        parameter("Feature-Flags", "header", {"type": "array", "items": {"enum": ["a", "b"]}}),
+    ]
+    shop = generate(
+        api({"/alerts": {"get": operation("alerts", tag="alerts", parameters=parameters)}}), package=package
+    )
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(transport=mock_transport(sent)).alerts.alerts(area=["KS", "MO"], tag=["x", "y"], feature_flags=["a", "b"])
+
+    assert sent[0].url.query == b"area=KS%2CMO&tag=x&tag=y"
+    assert sent[0].headers["Feature-Flags"] == "a,b"
+
+
 @pytest.mark.parametrize(
     ("openapi", "limit"),
     [
@@ -416,6 +437,15 @@ def test_api_key_and_bearer_schemes_become_auth_classes(
             {"parameters": [parameter("filter", "query", {"type": "object", "properties": {"a": {}}})]},
             "object in the query string ('filter')",
             id="query object",
+        ),
+        pytest.param(
+            {
+                "parameters": [
+                    {**parameter("ids", "query", {"type": "array"}), "style": "pipeDelimited", "explode": False}
+                ]
+            },
+            "pipeDelimited list in the query string ('ids')",
+            id="pipe-delimited list",
         ),
         pytest.param(
             {"requestBody": json_body({"type": "string"})}, "a JSON body that's a single plain value", id="plain json"

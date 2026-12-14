@@ -31,7 +31,9 @@ How the spec maps to code:
   required defaults to ``None`` and is left out, so the server applies its own
   default, which the docstring mentions. Path placeholders are renamed to the
   Python names. A parameter that repeats an API key security scheme is dropped:
-  credentials go through ``auth=``.
+  credentials go through ``auth=``. A header list, and a query list with
+  ``explode: false``, are ``CommaSeparated[T]``, sent as one comma-joined
+  value; a query list joined another way is skipped.
 - The request body is JSON when the operation accepts it, else multipart or
   URL-encoded form fields, else raw ``bytes`` or ``str``. The response is the
   lowest 2xx code's: its JSON schema, ``str`` for text, ``bytes`` for other
@@ -39,7 +41,8 @@ How the spec maps to code:
 - API key and bearer schemes get an ``httpx2.Auth`` class each.
 
 An operation ClientX can't express (cookie parameters, objects in a query
-string, a JSON body that's a single plain value, an XML-only body) is skipped
+string, space- or pipe-delimited lists, a JSON body that's a single plain value,
+an XML-only body) is skipped
 with a warning, and listed in the generated module's docstring.
 """
 
@@ -85,6 +88,7 @@ MODULE_NAMES = frozenset(
     {"ApiModel", "Annotated", "Any", "Literal", "StrEnum", "BaseModel", "ConfigDict", "Field"}
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
+    | {"CommaSeparated", "PlainSerializer", "join_with_commas"}
 )
 STRING_FORMATS = {
     "date": "datetime.date",
@@ -534,7 +538,7 @@ class Generator:
         if where == "query" and (schema.get("type") == "object" or schema.get("properties")):
             raise UnsupportedError(f"object in the query string ({wire_name!r})")
         python_name = unique(field_name(wire_name), taken)
-        annotation = self.type_of(param.get("schema", {}), f"{context}{pascal(wire_name)}", set())
+        annotation = self.parameter_annotation(where, wire_name, param, schema, f"{context}{pascal(wire_name)}")
         description = self.parameter_description(where, param, schema)
         if description:
             args_doc.append(f"{python_name}: {' '.join(description.split())}")
@@ -553,6 +557,32 @@ class Generator:
         if not annotation.endswith("None") and annotation != "Any":
             annotation = f"{annotation} | None"
         return python_name, f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})] = None", False
+
+    def parameter_annotation(self, where: str, wire_name: str, param: Schema, schema: Schema, context: str) -> str:
+        """Return a parameter's annotation, ``CommaSeparated`` if joined."""
+        if where != "path" and self.is_joined_list(where, wire_name, param, schema):
+            return f"CommaSeparated[{self.type_of(schema.get('items', {}), f'{context}Item', set())}]"
+        return self.type_of(param.get("schema", {}), context, set())
+
+    def is_joined_list(self, where: str, wire_name: str, param: Schema, schema: Schema) -> bool:
+        """Return whether a list parameter is sent as one comma-joined value.
+
+        A header list always is (``style: simple``), and so is a query list
+        with ``explode: false``. Raise ``UnsupportedError`` for a query list
+        joined another way, such as ``spaceDelimited``: sending it repeated
+        would ask the server for something else.
+        """
+        types = schema.get("type")
+        if not (types == "array" or (isinstance(types, list) and "array" in types)):
+            return False
+        if where == "header":
+            return True
+        style = param.get("style", "form")
+        if param.get("explode", style == "form"):
+            return False
+        if style != "form":
+            raise UnsupportedError(f"{style} list in the query string ({wire_name!r})")
+        return True
 
     def parameter_description(self, where: str, param: Schema, schema: Schema) -> str:
         description = (param.get("description") or schema.get("description") or "").strip()
@@ -915,8 +945,8 @@ class Generator:
             modules[-1].update(component)
         return modules
 
-    def base_code(self, uses_files: bool) -> str:
-        """Return the base model and maybe ``FileContent``."""
+    def base_code(self, uses_files: bool, uses_lists: bool = False) -> str:
+        """Return the base model, and ``FileContent`` and ``CommaSeparated``."""
         parts = [
             "class ApiModel(BaseModel):\n"
             '    """Base for the API\'s models: built from and dumped to its field names."""\n\n'
@@ -926,6 +956,16 @@ class Generator:
             parts.append(
                 "# A multipart file: its content, or (filename, content[, content_type]).\n"
                 "type FileContent = bytes | tuple[str, bytes] | tuple[str, bytes, str]"
+            )
+        if uses_lists:
+            parts.append(
+                "def join_with_commas(values: list[Any]) -> str:\n"
+                '    """Join a list\'s items into one value, as ``explode: false`` sends it."""\n'
+                '    return ",".join(str(value) for value in values)'
+            )
+            parts.append(
+                "# A list sent as one comma-joined value, as in ``area=KS,MO``.\n"
+                "type CommaSeparated[T] = Annotated[list[T], PlainSerializer(join_with_commas, return_type=str)]"
             )
         return "\n\n\n".join(parts)
 
@@ -980,12 +1020,12 @@ class Generator:
         title = self.spec.get("info", {}).get("title", "API")
         resources = "\n\n\n".join(TOKEN.sub(r"\1", block.text) for block in rendered.resources)
         uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
+        uses_lists = "CommaSeparated[" in resources or any("CommaSeparated[" in m for m in rendered.client_methods)
         sections: list[str] = []
-        if self.definitions or uses_files:
+        if self.definitions or uses_files or uses_lists:
             models = self.model_code(set(self.definitions))
-            sections.append(
-                "# --- Models ---\n\n\n" + self.base_code(uses_files) + (f"\n\n\n{models}" if models else "")
-            )
+            base = self.base_code(uses_files, uses_lists)
+            sections.append("# --- Models ---\n\n\n" + base + (f"\n\n\n{models}" if models else ""))
         if rendered.auth:
             sections.append("# --- Auth ---\n\n\n" + "\n\n\n".join(rendered.auth.values()))
         if resources:
@@ -1004,10 +1044,10 @@ class Generator:
         rendered = self.render()
         title = self.spec.get("info", {}).get("title", "API")
         files: dict[str, str] = {}
-        uses_files = any("FileContent" in block.text for block in rendered.resources) or any(
-            "FileContent" in method for method in rendered.client_methods
-        )
-        base_names = ["ApiModel", *(["FileContent"] if uses_files else [])]
+        texts = [block.text for block in rendered.resources] + rendered.client_methods
+        uses_files = any("FileContent" in text for text in texts)
+        uses_lists = any("CommaSeparated[" in text for text in texts)
+        base_names = ["ApiModel", *(["FileContent"] if uses_files else []), *(["CommaSeparated"] if uses_lists else [])]
         model_modules: dict[str, set[str]] = {}
         for definition_name, module in rendered.placement.items():
             model_modules.setdefault(module, set()).add(definition_name)
@@ -1019,7 +1059,7 @@ class Generator:
         private_of = {n: f"{name}.models._{m}" for m, names in model_modules.items() for n in names}
         private_of |= dict.fromkeys(base_names, f"{name}.models._base")
         files["models/_base.py"] = with_imports(
-            ["The base of every model, and what models share."], self.base_code(uses_files), {}
+            ["The base of every model, and what models share."], self.base_code(uses_files, uses_lists), {}
         )
         tag_of_module = {block.module: block.tag for block in rendered.resources}
         for module, names in sorted(model_modules.items()):

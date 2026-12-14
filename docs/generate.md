@@ -185,6 +185,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 | In the spec | In the client |
 |---|---|
 | An object schema in `components.schemas` | A Pydantic model. Its fields are snake_case, with the API's names as aliases: it's built from either name, and sent with the API's. An `allOf` that refers to another model makes that model its base class. |
+| A one-arm `allOf` that also requires fields | A subclass of that model, with the fields it requires redeclared as required. |
 | A string `enum` in `components.schemas` | A `StrEnum`. Inline, an `enum` is a `Literal`. |
 | Any other schema in `components.schemas` | A `type` alias, such as `type Tags = list[str]`. |
 | An inline object | A model named after where it appears, such as `OrderShipTo` for `Order.shipTo`. |
@@ -192,6 +193,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 | An operation's first tag | A [resource](resources.md) for that tag, with the path segments all its operations share as its prefix. An operation without a tag goes on the client. |
 | `operationId` | The method's name, in snake_case and without the tag's word (`createOrder` on `orders` is `create`), unless that leaves a builtin, a keyword, a name already taken, or nothing (`listOrders` stays `list_orders`). |
 | Path, query and header parameters | Parameters in the spec's order, required ones first, with [`Query()` and `Header()`](requests.md) carrying the API's names and constraints such as `maximum`. An optional one defaults to `None` and isn't sent, so the server applies its own default, which the docstring mentions. |
+| A header list, or a query list with `explode: false` | `CommaSeparated[T]`, a list sent as one comma-joined value, as in [Comma-separated lists](requests.md#comma-separated-lists). A query list with the default `explode: true` repeats the key. |
 | A JSON request body | A `Json()` parameter, with [`dump_options={"exclude_unset": True}`](requests.md#dump-options), so a field you never set isn't sent and one you set to `None` is sent as `null`. |
 | A form or multipart body | `Form()` and `File()` parameters, one per field. |
 | Any other body | The raw `str` or `bytes`, with a `content_type` parameter defaulting to the spec's. |
@@ -230,6 +232,7 @@ An operation ClientX can't express is skipped, with a warning, and listed in the
 
 - A cookie parameter.
 - An object in the query string.
+- A query list joined another way than by commas, such as `spaceDelimited` or `pipeDelimited` with `explode: false`.
 - A JSON body that's a single plain value, such as a string.
 - A body that's only XML.
 

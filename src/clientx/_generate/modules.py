@@ -24,7 +24,7 @@ NAME_SOURCES = {
         "clientx",
     ),
     "lazy_resource": "clientx.lazy",
-    **dict.fromkeys(("BaseModel", "ConfigDict", "Field"), "pydantic"),
+    **dict.fromkeys(("BaseModel", "ConfigDict", "Field", "PlainSerializer"), "pydantic"),
 }
 STDLIB_MODULES = ("collections.abc", "enum", "typing")
 THIRD_PARTY_MODULES = ("clientx", "clientx.lazy", "pydantic")
