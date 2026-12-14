@@ -146,6 +146,14 @@ NEXT = "https://api.example.com/items?page=2"
             },
             id="offset",
         ),
+        pytest.param(
+            Offset(total="meta.total"),
+            {
+                "/items": {"json": {"data": [1, 2], "meta": {"total": 3}}},
+                "/items?offset=2": {"json": {"data": [3], "meta": {"total": 3}}},
+            },
+            id="offset to a total, without the empty page",
+        ),
     ],
 )
 def test_each_strategy_follows_the_pages_until_the_last(

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `-> Iterator[ServerSentEvent]` (`-> AsyncIterator[ServerSentEvent]` on an `async def` endpoint), with httpx2's `ServerSentEvent`, streams a `text/event-stream` response as server-sent events, parsed by httpx2's `EventSource`, so an endpoint of a streaming API, such as an LLM API's, needs no hand-written SSE decoder. The endpoint sends `Accept: text/event-stream` unless it sets `Accept` itself. See [Server-sent events](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#server-sent-events).
+- `Offset(total="totalCount")` names the total number of items in each page's body, and ends the pages once the items fetched reach it, saving the last request, for an empty page. A list that fits on one page then takes one request instead of two, which counts on a rate-limited API. A page without an integer total still ends only when it's empty. See [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages).
 
 ### Fixed
 
