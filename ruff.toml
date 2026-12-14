@@ -11,7 +11,7 @@ ignore = ["D105", "D107"]
 fixable = ["ALL"]
 
 [lint.per-file-ignores]
-"test/**" = ["D", "S101", "S105"]
+"**/test/**" = ["D", "S101", "S105"]
 
 [lint.pydocstyle]
 convention = "google"
