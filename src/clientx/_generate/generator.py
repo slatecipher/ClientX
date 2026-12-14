@@ -139,6 +139,7 @@ class Generator:
         self.skipped: list[str] = []
         # A classmethod per server, by name, when the client has a choice.
         self.constructors: dict[str, str] = {}
+        self.api_prefix = self.shared_prefix()
         self.credential_params: set[tuple[str, str]] = set()
 
     def components(self, kind: str) -> dict[str, Any]:
@@ -484,11 +485,26 @@ class Generator:
         )
 
     def operations(self) -> Iterator[tuple[str, str, Schema, list[Any]]]:
+        """Yield each operation, its path without the API-wide prefix."""
         for path, item in cast(dict[str, Any], self.spec.get("paths", {})).items():
             item = self.resolve(item)
             for verb in HTTP_METHODS:
                 if verb in item:
-                    yield path, verb, item[verb], item.get("parameters", [])
+                    yield path.removeprefix(self.api_prefix), verb, item[verb], item.get("parameters", [])
+
+    def shared_prefix(self) -> str:
+        """Return the path segments every operation shares, for the base URL.
+
+        As llms.txt's rule 6 says, an API-wide prefix such as ``/v1`` belongs in
+        the base URL, so resource prefixes don't each repeat it. Only with an
+        absolute server URL to put it on, and only if every path is longer.
+        """
+        servers = cast(list[dict[str, Any]], self.spec.get("servers", []))
+        paths = list(cast(dict[str, Any], self.spec.get("paths", {})))
+        if not servers or not re.match(r"https?://|\{", cast(str, servers[0].get("url", ""))) or len(paths) < 2:
+            return ""
+        prefix = common_prefix(paths)
+        return prefix if all(len(path) > len(prefix) for path in paths) else ""
 
     def render_operation(
         self, path: str, verb: str, operation: Schema, shared: list[Any], prefix: str, name: str
@@ -1135,7 +1151,7 @@ class Generator:
         if not servers:
             return None
         url = cast(str, servers[0].get("url", ""))
-        return url if re.match(r"https?://", url) and "{" not in url else None
+        return url.rstrip("/") + self.api_prefix if re.match(r"https?://", url) and "{" not in url else None
 
     def server_constructors(self) -> dict[str, str]:
         """Return a classmethod per server, by name, for a choice of hosts.
@@ -1155,6 +1171,7 @@ class Generator:
             url = cast(str, server.get("url", ""))
             if not re.match(r"https?://|\{", url):
                 continue
+            url = url.rstrip("/") + self.api_prefix
             description = summary_line(str(server.get("description") or "")).rstrip(".")
             name = unique(snake(f"for {description}") if description else f"for_server_{number}", taken)
             required: list[str] = []

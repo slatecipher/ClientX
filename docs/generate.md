@@ -200,6 +200,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 | The lowest 2xx response | The return annotation: its JSON schema's type, `str` for text, `bytes` for other content, or `None` with no content. |
 | `deprecated: true` | [`deprecated=`](endpoints.md#deprecating-endpoints) on the verb, so a call warns. |
 | `servers[0].url` | The client's `base_url`, unless it has variables. A variable's default is often only an example, such as a made-up account ID, and the client would send its credentials there. |
+| Path segments every operation shares, such as `/v1` | The end of the base URL, and of each constructor's URL, rather than repeated in every resource's prefix. |
 | Several servers, or variables in one | A constructor per server, named after its description, such as `UniFiNetworkApi.for_local_console(console_ip, **options)`, as in [Several hosts or regions](patterns.md#several-hosts-or-regions). A variable with an `enum` is a `Literal`, with its default; any other is a required `str`. |
 | An API key or bearer security scheme | An `httpx2.Auth` class, such as `TokenAuth`. A parameter that repeats an API key is dropped: the key goes through `auth=`. Other schemes, such as basic auth and OAuth, are described in the client's docstring, with what to pass as `auth=`. |
 | `summary`, `description` | The docstrings, which also become the [tools'](tools.md) descriptions. |

@@ -366,6 +366,20 @@ def test_servers_with_variables_get_a_constructor_each_and_no_default_host(gener
     assert str(shop.Shop.for_regional_host("eu").base_url) == "https://eu.example/network/"
 
 
+def test_a_prefix_every_path_shares_goes_in_the_base_url(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    paths = {"/v1/items": {"get": operation("listItems")}, "/v1/orders": {"get": operation("listOrders")}}
+    shop = generate(api(paths))
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent))
+
+    client.list_items()
+
+    assert str(client.base_url) == "https://shop.example/v1/"
+    assert str(sent[0].url) == "https://shop.example/v1/items"
+
+
 def test_operations_go_on_a_resource_per_tag_with_their_shared_prefix(
     generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
 ) -> None:
