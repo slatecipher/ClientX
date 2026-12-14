@@ -31,6 +31,9 @@ _UNKNOWN = "x-clientx-unknown"
 # The JSON schema types a plain value dumps to.
 _PLAIN_SCHEMA_TYPES = frozenset({"string", "number", "integer", "boolean"})
 
+# The keys pydantic writes a union's arms under.
+_UNION_KEYS = ("anyOf", "oneOf")
+
 # The arguments that spread a model, dataclass or mapping, a key per field.
 _SPREAD_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
 
@@ -80,8 +83,9 @@ def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> J
     if "$ref" in schema:
         return defs[schema["$ref"].removeprefix("#/$defs/")]
     resolved = dict(schema)
-    if "anyOf" in schema:
-        resolved["anyOf"] = [resolve_refs(arm, defs) for arm in schema["anyOf"]]
+    for union in _UNION_KEYS:
+        if union in schema:
+            resolved[union] = [resolve_refs(arm, defs) for arm in schema[union]]
     if "items" in schema:
         resolved["items"] = resolve_refs(schema["items"], defs)
     if "prefixItems" in schema:
@@ -89,11 +93,19 @@ def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> J
     return resolved
 
 
+def _union_arms(schema: JsonSchemaValue, default: list[JsonSchemaValue]) -> list[JsonSchemaValue]:
+    """Return a union's arms, or ``default`` if the schema isn't a union.
+
+    Pydantic writes a union as ``anyOf``, and a discriminated one as ``oneOf``.
+    """
+    return [arm for union in _UNION_KEYS for arm in schema.get(union, ())] or default
+
+
 def has_unknown_schema(schema: JsonSchemaValue) -> bool:
     """Return whether a schema, or a union arm or item in it, is unknown."""
     if _UNKNOWN in schema:
         return True
-    parts = [*schema.get("anyOf", ()), *schema.get("prefixItems", ())]
+    parts = [*_union_arms(schema, []), *schema.get("prefixItems", ())]
     if "items" in schema:
         parts.append(schema["items"])
     return any(has_unknown_schema(part) for part in parts)
@@ -107,8 +119,8 @@ def is_plain_schema(schema: JsonSchemaValue) -> bool:
     ``null`` arm is skipped: ``None`` is left out of the request, and a path
     parameter can't be ``None``.
     """
-    if "anyOf" in schema:
-        return all(is_plain_schema(arm) for arm in schema["anyOf"] if arm.get("type") != "null")
+    if any(union in schema for union in _UNION_KEYS):
+        return all(is_plain_schema(arm) for arm in _union_arms(schema, []) if arm.get("type") != "null")
     if "type" in schema:
         return schema["type"] in _PLAIN_SCHEMA_TYPES
     if "enum" in schema or "const" in schema:
@@ -124,7 +136,7 @@ def is_plain_or_list_schema(schema: JsonSchemaValue) -> bool:
 
     A union's ``null`` arm is skipped, as ``None`` is left out.
     """
-    arms = [arm for arm in schema.get("anyOf", [schema]) if arm.get("type") != "null"]
+    arms = [arm for arm in _union_arms(schema, [schema]) if arm.get("type") != "null"]
     return all(is_plain_schema(arm) or _is_plain_list_schema(arm) for arm in arms)
 
 

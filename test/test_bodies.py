@@ -8,7 +8,7 @@ import math
 import pathlib
 import re
 from collections.abc import AsyncIterator, Callable, Iterator
-from typing import Annotated, Any, BinaryIO
+from typing import Annotated, Any, BinaryIO, Literal
 
 import httpx2
 import pytest
@@ -86,6 +86,19 @@ def test_a_lone_model_is_the_whole_json_body(mock_transport: MockTransport) -> N
     }
 
 
+class Cat(BaseModel):
+    kind: Literal["cat"] = "cat"
+    lives: int
+
+
+class Dog(BaseModel):
+    kind: Literal["dog"] = "dog"
+    barks: bool
+
+
+type Pet = Annotated[Cat | Dog, Field(discriminator="kind")]
+
+
 @pytest.mark.parametrize(
     ("annotation", "level"),
     [
@@ -124,6 +137,7 @@ def test_a_model_is_sent_as_its_annotated_type(
         pytest.param(Tags, Tags(["a", "b"]), ["a", "b"], id="RootModel"),
         pytest.param(dict[str, Any], {"keep": None, "n": 1}, {"keep": None, "n": 1}, id="dict with a None"),
         pytest.param(Any, {"n": 1}, {"n": 1}, id="Any"),
+        pytest.param(Pet, Dog(barks=True), {"kind": "dog", "barks": True}, id="discriminated union"),
     ],
 )
 def test_a_lone_list_mapping_or_root_model_is_the_whole_json_body(

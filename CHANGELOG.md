@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `Cursor`, `NextUrl` and `LinkHeader` paging stop on a page with no items, as `PageNumber` and `Offset` do, whatever it links to. Before, an API that links past the end forever, each time to a new URL, as api.weather.gov does, made the iterator send requests until it was interrupted. See [Paging](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages).
+- A lone `Json()` parameter whose type is a discriminated union, such as `Annotated[Cat | Dog, Field(discriminator="kind")]`, is sent as the whole JSON body, as a plain union is. Before, it was sent wrapped under the parameter's name, as `{"pet": {...}}`. The same type marked `Query()` or `Header()` raises `DefinitionError`, as a plain union of models does, rather than being sent as JSON text.
 
 ## [0.16.0] - 2026-12-11
 
