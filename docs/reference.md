@@ -319,9 +319,9 @@ The strategies a verb's `paginate=` takes. Pick one by how the API points to the
 
 | Strategy | Next page | Ends after |
 |---|---|---|
-| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty. |
-| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty. |
-| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link. |
+| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty, or an empty page. |
+| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty, or an empty page. |
+| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link, or an empty page. |
 | `PageNumber` | The `param` query parameter one more than this page's, which is `start` when the call gives none. | An empty page. A short page doesn't end it. |
 | `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page. |
 
