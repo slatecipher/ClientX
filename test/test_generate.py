@@ -815,6 +815,23 @@ async def test_async_writes_an_async_twin_of_each_class(
     assert hasattr(shop, "Shop")
 
 
+def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_about(
+    cli: Callable[..., Result], generate: Callable[..., ModuleType], tmp_path: Path
+) -> None:
+    agent = {"type": "apiKey", "in": "header", "name": "User-Agent"}
+    spec = api({"/items": {"get": operation("listItems")}}, securitySchemes={"userAgent": agent})
+    spec["tags"] = [{"name": "Webhooks", "description": "Signed with HMAC."}]
+    spec["webhooks"] = {"orderShipped": {"post": {"responses": OK}}}
+
+    result = cli(spec, tmp_path / "check.py")
+    shop = generate(spec)
+
+    assert not hasattr(shop, "UserAgentAuth")
+    assert "pass ``user_agent=``" in (shop.Shop.__doc__ or "")
+    assert "warning: tag 'Webhooks' has no operations, so its description isn't written" in result.stderr
+    assert "warning: webhooks aren't generated ('orderShipped')" in result.stderr
+
+
 # --- Packages and the command ---
 
 

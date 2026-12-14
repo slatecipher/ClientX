@@ -203,6 +203,8 @@ class Generator:
         self.skipped: list[str] = []
         # Optional parameters left out of an operation that's kept.
         self.dropped: list[str] = []
+        # What else in the spec isn't in the output, such as webhooks.
+        self.unused: list[str] = []
         # A classmethod per server, by name, when the client has a choice.
         self.constructors: dict[str, str] = {}
         self.api_prefix = self.shared_prefix()
@@ -705,6 +707,8 @@ class Generator:
             kind = scheme.get("type")
             if kind == "apiKey":
                 self.credential_params.add((scheme.get("in", ""), scheme["name"].lower()))
+            if is_user_agent(scheme):
+                continue  # Not a credential: see auth_notes.
             class_name = pascal(scheme_name)
             class_name = unique(class_name if class_name.endswith("Auth") else f"{class_name}Auth", self.taken)
             if kind == "apiKey" and scheme.get("in") in ("header", "query"):
@@ -835,7 +839,9 @@ class Generator:
                 if param.get("required") or where == "path":
                     raise
                 label = operation.get("operationId") or f"{verb.upper()} {path}"
-                self.dropped.append(f"{label}: left out optional {error}")
+                # An iter_ twin renders the same parameters again.
+                if (message := f"{label}: left out optional {error}") not in self.dropped:
+                    self.dropped.append(message)
                 continue
             if where == "path":
                 template = template.replace(f"{{{wire_name}}}", f"{{{python_name}}}")
@@ -1119,6 +1125,12 @@ class Generator:
             tags = cast(list[str], operation.get("tags") or [by_path.get(path)])
             groups.setdefault(tags[0], []).append((path, verb, operation, shared))
         tag_info = {t["name"]: t for t in cast(list[dict[str, Any]], self.spec.get("tags", []))}
+        self.unused += [
+            f"tag {tag!r} has no operations, so its description isn't written" for tag in tag_info if tag not in groups
+        ]
+        if webhooks := cast(dict[str, Any], self.spec.get("webhooks") or {}):
+            names = ", ".join(map(repr, webhooks))
+            self.unused.append(f"webhooks aren't generated ({names}): the schemas they refer to are models")
         module_names = {"base", "common"}
         resources: list[ResourceBlock] = []
         client_methods: list[str] = []
@@ -1575,6 +1587,11 @@ class Generator:
                 notes.append(f"``{scheme_name}`` ({kind}): pass an ``httpx2.Auth`` that fetches and sends tokens.")
             elif kind == "apiKey" and scheme.get("in") == "cookie":
                 notes.append(f"``{scheme_name}``: send the ``{scheme['name']}`` cookie with ``cookies=``.")
+            elif is_user_agent(scheme):
+                notes.append(
+                    "The API asks each client to identify itself: pass ``user_agent=``, such as"
+                    ' ``user_agent="myapp/1.0 (contact@example.com)"``, which goes before ClientX\'s own.'
+                )
         return notes
 
     def base_url(self) -> str | None:
@@ -1734,6 +1751,20 @@ def endpoint_options(relative: str, operation: Schema, paging: Paging | None, *,
         # A paginated endpoint isn't a tool, so it takes no hints.
         options.append(f"tool_options=ToolOptions({hints})")
     return options
+
+
+def is_user_agent(scheme: Schema) -> bool:
+    """Return whether an ``apiKey`` scheme asks for a ``User-Agent``.
+
+    Some APIs declare one to ask clients to identify themselves. It isn't a
+    secret, and an auth class would overwrite the ``User-Agent`` ClientX
+    composes, so the client's docstring points to ``user_agent=`` instead.
+    """
+    return (
+        scheme.get("type") == "apiKey"
+        and scheme.get("in") == "header"
+        and scheme.get("name", "").lower() == "user-agent"
+    )
 
 
 def as_async(method_text: str) -> str:
