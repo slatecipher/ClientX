@@ -15,9 +15,10 @@ import yaml
 from click.testing import CliRunner, Result
 from pydantic import ValidationError
 
-from clientx import ArgumentError
+from clientx import ArgumentError, StatusError
 from clientx._generate.cli import main
 from clientx.lazy import load_lazy_resources
+from clientx.tools import list_tools
 
 type Spec = dict[str, Any]
 
@@ -721,6 +722,38 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
         "    offset: Server default: 0.\n"
         "    filter: Sent as the ``filter`` query parameter."
     )
+
+
+def test_error_responses_give_the_error_model_and_an_extension_the_tool_hints(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    problem = {"type": "object", "properties": {"message": {"type": "string"}}}
+    not_found = {"404": json_body({"$ref": "#/components/schemas/Problem"})["content"]}
+    restart = operation("restart", responses={**OK, "404": {"description": "Missing", "content": not_found["404"]}})
+    restart["x-clientx-tool"] = {"destructive": True}
+    shop = generate(api({"/restart": {"post": restart}}, {"Problem": problem}))
+    client = shop.Shop(transport=mock_transport(status=404, json={"message": "No device"}))
+
+    with pytest.raises(StatusError) as caught:
+        client.restart()
+
+    assert caught.value.body == shop.Problem(message="No device")
+    tool = list_tools(client)[0]
+    assert (tool.read_only, tool.destructive, tool.idempotent) == (False, True, False)
+
+
+def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[..., Result], tmp_path: Path) -> None:
+    spec = api({"/items": {"get": operation("listItems")}}, {"Problem": {"type": "object", "properties": {}}})
+
+    result = cli(spec, tmp_path / "shop.py", "--error-model", "Problem")
+    unknown = cli(spec, tmp_path / "other.py", "--error-model", "Missing")
+
+    assert result.exit_code == 0, result.output
+    assert (
+        'class Shop(ClientX, base_url="https://shop.example", error_model=Problem):'
+        in (tmp_path / "shop.py").read_text()
+    )
+    assert "no schema named 'Missing' for --error-model" in unknown.output
 
 
 # --- Packages and the command ---

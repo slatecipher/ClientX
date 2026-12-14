@@ -30,6 +30,7 @@ clientx generate openapi.yaml -o shop      # a package, for a large one
 | `-o`, `--output` | A `.py` file for one module, or a directory for a package, named as a Python package. Required. |
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
+| `--error-model` | The schema of the API's error bodies, such as `--error-model "Error Message"`, for a spec whose error responses don't name one. It becomes the client's [`error_model=`](responses.md#error-bodies). |
 | `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 
 ## What it writes
@@ -202,6 +203,8 @@ with Shop(auth=TokenAuth(token)) as shop:
 | Path segments every operation shares, such as `/v1` | The end of the base URL, and of each constructor's URL, rather than repeated in every resource's prefix. |
 | Several servers, or variables in one | A constructor per server, named after its description, such as `UniFiNetworkApi.for_local_console(console_ip, **options)`, as in [Several hosts or regions](patterns.md#several-hosts-or-regions). A variable with an `enum` is a `Literal`, with its default; any other is a required `str`. |
 | An API key or bearer security scheme | An `httpx2.Auth` class, such as `TokenAuth`. A parameter that repeats an API key is dropped: the key goes through `auth=`. Other schemes, such as basic auth and OAuth, are described in the client's docstring, with what to pass as `auth=`. |
+| 4xx, 5xx and `default` responses | The client's [`error_model=`](responses.md#error-bodies): the schema they refer to, or a union of several. |
+| An operation's `x-clientx-tool`, such as `{destructive: true}` | Its [`tool_options=`](tools.md#hints): `read_only`, `destructive` and `idempotent` hints that correct what its HTTP method implies, such as on a `POST` that restarts a device. Add it to your copy of the spec, or with an [Overlay](https://spec.openapis.org/overlay/latest.html). |
 | `summary`, `description` | The docstrings, which also become the [tools'](tools.md) descriptions. A Title Case summary is written in sentence case, HTML tags are dropped and a Markdown table becomes a list, an item per row. A parameter's description goes in `Args:`, which tools read too; once one parameter has one, the others get an entry saying where they're sent. |
 
 ## Large specs: a package

@@ -133,8 +133,11 @@ MODULE_NAMES = frozenset(
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
     | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
-    | {"Discriminator", "Tag", "cast", "variant_of"}
+    | {"Discriminator", "Tag", "cast", "variant_of", "ToolOptions"}
 )
+# Hints an operation's ``x-clientx-tool`` extension can set, as ``ToolOptions``
+# takes them.
+TOOL_HINTS = ("read_only", "destructive", "idempotent")
 STRING_FORMATS = {
     "date": "datetime.date",
     "date-time": "datetime.datetime",
@@ -166,7 +169,11 @@ class Definition:
 class Generator:
     """Render one spec as a ClientX client module."""
 
-    def __init__(self, spec: Schema, source: str, class_name: str | None) -> None:
+    def __init__(self, spec: Schema, source: str, class_name: str | None, error_model: str | None = None) -> None:
+        """Read ``spec``; ``error_model`` names the schema of its error bodies.
+
+        Raise ``UnsupportedError`` if ``error_model`` isn't one of its schemas.
+        """
         self.spec = spec
         self.source = source
         self.definitions: dict[str, Definition] = {}
@@ -177,6 +184,9 @@ class Generator:
         for name in self.components("schemas"):
             self.schema_names[name] = unique(pascal(name), self.taken)
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), self.taken)
+        if error_model is not None and error_model not in self.schema_names:
+            raise UnsupportedError(f"no schema named {error_model!r} for --error-model")
+        self.error_model = error_model
         self.skipped: list[str] = []
         # Optional parameters left out of an operation that's kept.
         self.dropped: list[str] = []
@@ -780,6 +790,8 @@ class Generator:
             decorator_args.append('dump_options={"exclude_unset": True}')
         if operation.get("deprecated"):
             decorator_args.append('deprecated="Deprecated in the API spec."')
+        if hints := tool_hints(operation):
+            decorator_args.append(f"tool_options=ToolOptions({hints})")
         signature = ", ".join(["self", *required, *optional])
         return [
             f"    @method.{verb}({', '.join(decorator_args)})",
@@ -1060,7 +1072,34 @@ class Generator:
                 client_methods.extend(methods)
                 continue
             resources.append(self.resource_block(tag, prefix, methods, tag_info, attribute_names, module_names))
+        self.error_annotation = self.error_type()
+        for ref in TOKEN.findall(self.error_annotation):
+            usage.setdefault(ref, set()).add(None)
+        self.received.update(TOKEN.findall(self.error_annotation))
         return Rendered(auth, resources, client_methods, self.place_models(usage, resources))
+
+    def error_type(self) -> str:
+        """Return the client's ``error_model``, or ``""`` for none.
+
+        It's the schema ``--error-model`` names, or else the schemas the
+        operations' 4xx, 5xx and ``default`` responses refer to: one, or a
+        union of several, most used first.
+        """
+        if self.error_model:
+            return open_enums(self.type_of({"$ref": f"#/components/schemas/{self.error_model}"}, "Error", set()))
+        counts: dict[str, int] = {}
+        for _, _, operation, _ in self.operations():
+            for code, raw in cast(dict[str, Any], operation.get("responses", {})).items():
+                if not (str(code).startswith(("4", "5")) or code == "default"):
+                    continue
+                content = cast(dict[str, Any], self.resolve(raw).get("content", {}))
+                json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+                schema = cast(Schema, content[json_type].get("schema", {})) if json_type else {}
+                if self.schema_ref(schema) is not None:
+                    ref = schema["$ref"]
+                    counts[ref] = counts.get(ref, 0) + 1
+        refs = sorted(counts, key=lambda ref: -counts[ref])
+        return " | ".join(open_enums(self.type_of({"$ref": ref}, "Error", set())) for ref in refs)
 
     def resource_block(
         self,
@@ -1280,6 +1319,8 @@ class Generator:
             client_doc += ["", *auth_notes]
         base_url = self.base_url()
         client_options = f", base_url={base_url!r}" if base_url else ""
+        if self.error_annotation:
+            client_options += f", error_model={self.error_annotation}"
         if not base_url and self.constructors:
             names = ", ".join(f"``{name}()``" for name in self.constructors)
             client_doc += ["", f"Create it for one of the API's servers: {names}."]
@@ -1559,6 +1600,19 @@ def path_groups(operations: list[tuple[str, str, Schema, list[Any]]]) -> dict[st
     if len(set(segments.values()) - {""}) < 2:  # noqa: PLR2004 - more than one resource
         return {}
     return {path: segment for path, segment in segments.items() if segment}
+
+
+def tool_hints(operation: Schema) -> str:
+    """Return the ``ToolOptions`` arguments ``x-clientx-tool`` sets, if any.
+
+    The extension corrects the hints a tool takes from its HTTP method, such
+    as ``{destructive: true}`` on a ``POST`` that restarts a device.
+    """
+    extension = operation.get("x-clientx-tool")
+    if not isinstance(extension, dict):
+        return ""
+    hints = cast(Schema, extension)
+    return ", ".join(f"{hint}={hints[hint]!r}" for hint in TOOL_HINTS if isinstance(hints.get(hint), bool))
 
 
 def path_first(params: dict[tuple[str, str], Schema], path: str) -> dict[tuple[str, str], Schema]:
