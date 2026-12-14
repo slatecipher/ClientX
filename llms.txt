@@ -19,6 +19,7 @@ Install with `pip install clientx`. ClientX depends on `httpx2`, which is a diff
 11. In tests, send requests through `httpx2.MockTransport`, never the network.
 12. Be strict in what you send and open in what you receive: a response field the API can add values to is `Literal["a", "b"] | str` (a closed `Literal` fails the whole response on a new value), and a parameter is a closed `Literal`.
 13. Give every endpoint one fixed contract: for one that returns several kinds, return a discriminated union, never `-> T`; for many resources with the same endpoints, write each out or generate them, never a factory or a generic base class. See [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md).
+14. Shape values with Pydantic before looking for a ClientX setting: types, `Field` and serializers validate, alias, leave out and join values, as `PlainSerializer(",".join, return_type=str)` sends a list as one comma-joined value.
 
 A complete client:
 
