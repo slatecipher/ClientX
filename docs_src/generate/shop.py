@@ -7,7 +7,7 @@ from collections.abc import Generator
 from typing import Annotated, Literal
 
 import httpx2
-from clientx import ClientX, Json, Query, Resource, method
+from clientx import AsyncClientX, AsyncResource, ClientX, Json, Query, Resource, method
 from pydantic import BaseModel, ConfigDict, Field
 
 # --- Models ---
@@ -68,6 +68,29 @@ class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
         ...
 
 
+class AsyncOrdersResource(AsyncResource, prefix="/orders", tags=["orders"]):
+    @method.get()
+    async def list_orders(
+        self, page_size: Annotated[int | None, Query(alias="pageSize", le=100)] = None
+    ) -> list[Order]:
+        """List orders.
+
+        Args:
+            page_size: Orders per page.
+        """
+        ...
+
+    @method.post(dump_options={"exclude_unset": True})
+    async def create(self, new_order: Annotated[NewOrder, Json()]) -> Order:
+        """Place an order."""
+        ...
+
+    @method.get("/{order_id}")
+    async def get(self, order_id: int) -> Order:
+        """Fetch an order."""
+        ...
+
+
 # --- Client ---
 
 
@@ -75,3 +98,9 @@ class Shop(ClientX, base_url="https://api.shop.example"):
     """Shop 1.0."""
 
     orders = OrdersResource()
+
+
+class AsyncShop(AsyncClientX, base_url="https://api.shop.example"):
+    """Shop 1.0."""
+
+    orders = AsyncOrdersResource()

@@ -31,7 +31,7 @@ clientx generate openapi.yaml -o shop      # a package, for a large one
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
 | `--error-model` | The schema of the API's error bodies, such as `--error-model "Error Message"`, for a spec whose error responses don't name one. It becomes the client's [`error_model=`](responses.md#error-bodies). |
-| `--async` | Also write an [async client](async.md), such as `AsyncShop`, beside the sync one: an `AsyncResource` twin of each resource, with `async def` endpoints and `AsyncIterator` for pages. Both mount the same resources and share the models. |
+| `--sync-only` | Write only the sync client. Without it, an [async client](async.md), such as `AsyncShop`, is written beside it: an `AsyncResource` twin of each resource, with `async def` endpoints and `AsyncIterator` for pages. Both mount the same resources and share the models. |
 | `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 
 ## What it writes
@@ -100,7 +100,7 @@ from collections.abc import Generator
 from typing import Annotated, Literal
 
 import httpx2
-from clientx import ClientX, Json, Query, Resource, method
+from clientx import AsyncClientX, AsyncResource, ClientX, Json, Query, Resource, method
 from pydantic import BaseModel, ConfigDict, Field
 
 # --- Models ---
@@ -161,6 +161,29 @@ class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
         ...
 
 
+class AsyncOrdersResource(AsyncResource, prefix="/orders", tags=["orders"]):
+    @method.get()
+    async def list_orders(
+        self, page_size: Annotated[int | None, Query(alias="pageSize", le=100)] = None
+    ) -> list[Order]:
+        """List orders.
+
+        Args:
+            page_size: Orders per page.
+        """
+        ...
+
+    @method.post(dump_options={"exclude_unset": True})
+    async def create(self, new_order: Annotated[NewOrder, Json()]) -> Order:
+        """Place an order."""
+        ...
+
+    @method.get("/{order_id}")
+    async def get(self, order_id: int) -> Order:
+        """Fetch an order."""
+        ...
+
+
 # --- Client ---
 
 
@@ -168,6 +191,12 @@ class Shop(ClientX, base_url="https://api.shop.example"):
     """Shop 1.0."""
 
     orders = OrdersResource()
+
+
+class AsyncShop(AsyncClientX, base_url="https://api.shop.example"):
+    """Shop 1.0."""
+
+    orders = AsyncOrdersResource()
 ```
 
 It's used like any ClientX client, with the generated auth class passed as `auth=`:
@@ -179,6 +208,8 @@ with Shop(auth=TokenAuth(token)) as shop:
     order = shop.orders.create(NewOrder(product_id=7))
     print(shop.orders.get(order.id).status)
 ```
+
+`AsyncShop` is the same client for `async` code: `async with AsyncShop(auth=TokenAuth(token)) as shop:`, then `await shop.orders.create(...)`. The auth class works with both.
 
 ## How the spec maps to code
 

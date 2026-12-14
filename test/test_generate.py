@@ -811,7 +811,7 @@ def test_an_offset_paged_operation_gets_an_iter_twin_that_reads_every_page(
 
 @pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
 @pytest.mark.anyio
-async def test_async_writes_an_async_twin_of_each_class(
+async def test_each_class_gets_an_async_twin_unless_sync_only(
     generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], *, package: bool
 ) -> None:
     item = {"type": "object", "properties": {"id": {"type": "integer"}}}
@@ -824,7 +824,8 @@ async def test_async_writes_an_async_twin_of_each_class(
         responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/ItemPage"})}},
     )
     paths = {"/items": {"get": get_item_page}, "/ping": {"get": operation("ping")}}
-    shop = generate(api(paths, {"Item": item, "ItemPage": page}), "--async", package=package)
+    shop = generate(api(paths, {"Item": item, "ItemPage": page}), package=package)
+    sync_only = generate(api(paths, {"Item": item, "ItemPage": page}), "--sync-only", package=package)
     pages = iter([{"data": [{"id": 1}]}, {"data": []}])
     transport = mock_transport(handler=lambda request: httpx2.Response(200, json=next(pages, None)))
 
@@ -833,7 +834,7 @@ async def test_async_writes_an_async_twin_of_each_class(
         await client.ping()
 
     assert found == [1]
-    assert hasattr(shop, "Shop")
+    assert (hasattr(sync_only, "Shop"), hasattr(sync_only, "AsyncShop")) == (True, False)
 
 
 def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_about(
