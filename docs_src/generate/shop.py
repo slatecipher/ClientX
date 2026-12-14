@@ -49,9 +49,7 @@ class TokenAuth(httpx2.Auth):
 
 class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
     @method.get()
-    def list_orders(
-        self, page_size: Annotated[int | None, Query(alias="pageSize", le=100, description="Orders per page.")] = None
-    ) -> list[Order]:
+    def list_orders(self, page_size: Annotated[int | None, Query(alias="pageSize", le=100)] = None) -> list[Order]:
         """List orders.
 
         Args:

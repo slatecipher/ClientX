@@ -140,9 +140,7 @@ class TokenAuth(httpx2.Auth):
 
 class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
     @method.get()
-    def list_orders(
-        self, page_size: Annotated[int | None, Query(alias="pageSize", le=100, description="Orders per page.")] = None
-    ) -> list[Order]:
+    def list_orders(self, page_size: Annotated[int | None, Query(alias="pageSize", le=100)] = None) -> list[Order]:
         """List orders.
 
         Args:
@@ -192,8 +190,8 @@ with Shop(auth=TokenAuth(token)) as shop:
 | An inline object | A model named after where it appears, such as `OrderShipTo` for `Order.shipTo`. |
 | A property that isn't required | A field that defaults to `None`. |
 | An operation's first tag | A [resource](resources.md) for that tag, named without a parenthetical (`Access Control (ACL Rules)` is `access_control`), with the path segments all its operations share as its prefix. An operation without a tag goes on the client. |
-| `operationId` | The method's name, in snake_case and without the tag's word (`createOrder` on `orders` is `create`), unless that leaves a builtin, a keyword, a name already taken, or nothing (`listOrders` stays `list_orders`). Path parameters come first, in the path's order. |
-| Path, query and header parameters | Parameters in the spec's order, required ones first, with [`Query()` and `Header()`](requests.md) carrying the API's names and constraints such as `maximum`. An optional one defaults to `None` and isn't sent, so the server applies its own default, which the docstring mentions. |
+| `operationId` | The method's name, in snake_case and without the tag's word (`createOrder` on `orders` is `create`), unless that leaves a builtin, a keyword, a name already taken, or nothing (`listOrders` stays `list_orders`). |
+| Path, query and header parameters | Parameters in the spec's order, path parameters first in the path's order, then the other required ones, with [`Query()` and `Header()`](requests.md) carrying the API's names and constraints such as `maximum`. An optional one defaults to `None` and isn't sent, so the server applies its own default, which the docstring mentions. |
 | A header list, or a query list with `explode: false` | `CommaSeparated[T]`, a list sent as one comma-joined value, as in [Comma-separated lists](requests.md#comma-separated-lists). A query list with the default `explode: true` repeats the key. |
 | A JSON request body | A `Json()` parameter, with [`dump_options={"exclude_unset": True}`](requests.md#dump-options), so a field you never set isn't sent and one you set to `None` is sent as `null`. |
 | A form or multipart body | `Form()` and `File()` parameters, one per field. |
@@ -204,7 +202,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 | Path segments every operation shares, such as `/v1` | The end of the base URL, and of each constructor's URL, rather than repeated in every resource's prefix. |
 | Several servers, or variables in one | A constructor per server, named after its description, such as `UniFiNetworkApi.for_local_console(console_ip, **options)`, as in [Several hosts or regions](patterns.md#several-hosts-or-regions). A variable with an `enum` is a `Literal`, with its default; any other is a required `str`. |
 | An API key or bearer security scheme | An `httpx2.Auth` class, such as `TokenAuth`. A parameter that repeats an API key is dropped: the key goes through `auth=`. Other schemes, such as basic auth and OAuth, are described in the client's docstring, with what to pass as `auth=`. |
-| `summary`, `description` | The docstrings, which also become the [tools'](tools.md) descriptions. |
+| `summary`, `description` | The docstrings, which also become the [tools'](tools.md) descriptions. A Title Case summary is written in sentence case, HTML tags are dropped and a Markdown table becomes a list, an item per row. A parameter's description goes in `Args:`, which tools read too; once one parameter has one, the others get an entry saying where they're sent. |
 
 ## Large specs: a package
 

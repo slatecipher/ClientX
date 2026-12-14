@@ -83,6 +83,7 @@ from clientx._generate.names import (
     field_name,
     paragraphs,
     pascal,
+    sentence_case,
     snake,
     summary_line,
     tag_name,
@@ -804,8 +805,9 @@ class Generator:
         python_name = unique(field_name(wire_name), taken)
         annotation = self.parameter_annotation(where, wire_name, param, schema, f"{context}{pascal(wire_name)}")
         description = self.parameter_description(where, param, schema)
-        if description:
-            args_doc.append(f"{python_name}: {' '.join(description.split())}")
+        args_doc.append(
+            f"{python_name}: {' '.join(description.split()) or UNDOCUMENTED + where_text(where, wire_name)}"
+        )
         if where == "path":
             return python_name, f"{python_name}: {annotation}", True
         helper = {"query": "Query", "header": "Header"}[where]
@@ -814,8 +816,6 @@ class Generator:
         if default_wire.lower() != wire_name.lower() or (where == "query" and python_name != wire_name):
             options.append(f"alias={wire_name!r}")
         options.extend(self.constraints(schema))
-        if description:
-            options.append(f"description={description!r}")
         if param.get("required"):
             return python_name, f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})]", True
         if not annotation.endswith("None") and annotation != "Any":
@@ -853,17 +853,19 @@ class Generator:
         if description and not description.endswith((".", "!", "?")):
             description += "."
         if "default" in schema and where != "path":
-            description = f"{description} Defaults to {json.dumps(schema['default'])}.".strip()
+            description = f"{description} Server default: {json.dumps(schema['default'])}.".strip()
         return description
 
     def operation_doc(self, path: str, verb: str, operation: Schema, args_doc: list[str]) -> list[str]:
         summary = operation.get("summary") or operation.get("description") or f"Call {verb.upper()} {path}"
-        doc = [summary_line(summary)]
+        doc = [sentence_case(summary_line(summary))]
         description = (operation.get("description") or "").strip()
-        if description and summary_line(description) != doc[0]:
+        if description and summary_line(description) != summary_line(summary):
             doc += ["", *paragraphs(description)]
-        if args_doc:
-            doc += ["", "Args:", *[f"    {line}" for line in args_doc]]
+        # An undocumented parameter gets an entry only beside documented ones,
+        # as Args: has to name each parameter once it's there.
+        if any(UNDOCUMENTED not in line for line in args_doc):
+            doc += ["", "Args:", *[f"    {line.replace(UNDOCUMENTED, '')}" for line in args_doc]]
         return doc
 
     def constraints(self, schema: Schema) -> list[str]:
@@ -1530,6 +1532,16 @@ def enum_type(values: list[Any], declared: str | None) -> str:
 def closed_enums(text: str) -> str:
     """Return ``text`` with each inline enum closed, for what's sent."""
     return ENUM_TOKEN.sub(r"\1", text)
+
+
+# Marks an ``Args:`` entry written for a parameter the spec doesn't describe.
+UNDOCUMENTED = "\x00"
+
+
+def where_text(where: str, wire_name: str) -> str:
+    """Return where a parameter is sent, as an ``Args:`` entry says it."""
+    place = {"path": "path", "query": "query", "header": "header"}[where]
+    return f"Sent as the ``{wire_name}`` {place} parameter."
 
 
 def path_first(params: dict[tuple[str, str], Schema], path: str) -> dict[tuple[str, str], Schema]:

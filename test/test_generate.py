@@ -678,6 +678,30 @@ def test_names_keep_known_words_and_path_parameters_follow_the_path(generate: Ca
     assert list(inspect.signature(shop.Shop.unifi_devices.get_port).parameters) == ["device_id", "port_idx"]
 
 
+def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[..., ModuleType]) -> None:
+    description = (
+        "Lists devices.\n\n<details>\n<summary>Filterable properties</summary>\n\n"
+        "|Name|Type|\n|-|-|\n|`mac`|`STRING`|\n</details>"
+    )
+    list_devices = operation(
+        "listDevices",
+        summary="List Devices Pending WiFi Adoption",
+        description=description,
+        parameters=[parameter("offset", "query", {"type": "integer", "default": 0}), parameter("filter", "query")],
+    )
+    shop = generate(api({"/devices": {"get": list_devices}}))
+
+    assert inspect.getdoc(shop.Shop.list_devices) == (
+        "List devices pending WiFi adoption.\n\n"
+        "Lists devices.\n\n"
+        "Filterable properties\n\n"
+        "- `mac`: Type `STRING`\n\n"
+        "Args:\n"
+        "    offset: Server default: 0.\n"
+        "    filter: Sent as the ``filter`` query parameter."
+    )
+
+
 # --- Packages and the command ---
 
 

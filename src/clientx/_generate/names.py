@@ -71,8 +71,11 @@ def docstring(lines: list[str], indent: int) -> str:
             out.append("")
             continue
         first = pad + " " * (len(line) - len(line.lstrip()))
-        # An ``Args:`` entry continues 4 spaces further in.
+        # An ``Args:`` entry continues 4 spaces further in, and a list item
+        # under its text.
         rest = first + "    " if re.match(r"\s+\w+: ", line) else first
+        if line.startswith(("- ", "* ", "+ ")):
+            rest = first + "  "
         out.extend(
             textwrap.wrap(
                 line.strip(),
@@ -98,11 +101,46 @@ def summary_line(text: str) -> str:
     return first if first.endswith((".", "!", "?")) else f"{first}."
 
 
+def sentence_case(summary: str) -> str:
+    """Return a Title Case ``summary`` in sentence case.
+
+    Only a summary whose words all start with a capital is changed, and only
+    its plain capitalized words: ``List Devices Pending Adoption.`` is ``List
+    devices pending adoption.``, but ``WiFi`` and ``ACL`` stay.
+    """
+    found = re.findall(r"[A-Za-z][\w'-]*", summary)
+    if len(found) < 3 or not all(word[0].isupper() for word in found if len(word) > 3):
+        return summary
+    head, _, rest = summary.partition(" ")
+    return f"{head} " + re.sub(r"\b[A-Z][a-z]+\b", lambda match: match[0].lower(), rest) if rest else summary
+
+
 def paragraphs(text: str) -> list[str]:
-    """Return ``text`` as docstring lines: paragraphs, and list items apart."""
+    """Return ``text`` as docstring lines: paragraphs, and list items apart.
+
+    HTML tags are dropped, keeping their text, and a Markdown table becomes a
+    list, an item per row, so it reads well once wrapped.
+    """
+    text = re.sub(r"</?[a-zA-Z][^>]*>", "", text)
     lines: list[str] = []
     for block in re.split(r"\n\s*\n", text.strip()):
+        block = table_as_list(block)
         items = re.split(r"\n(?=\s*(?:[-*+]|\d+\.)\s)", block)
         lines.extend(" ".join(item.split()) for item in items)
         lines.append("")
     return lines[:-1]
+
+
+def table_as_list(block: str) -> str:
+    """Return a block's Markdown table as a list, its text before kept."""
+    rows = [line.strip() for line in block.splitlines()]
+    start = next((i for i, row in enumerate(rows) if row.startswith("|")), None)
+    if start is None or len(rows) < start + 2 or not re.fullmatch(r"\|?[\s:|-]+\|?", rows[start + 1]):
+        return block
+    cells = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[start:] if row.startswith("|")]
+    header, body = cells[0], cells[2:]
+    items = [
+        "- " + row[0] + ": " + "; ".join(f"{name} {cell}" for name, cell in zip(header[1:], row[1:], strict=False))
+        for row in body
+    ]
+    return "\n".join([*rows[:start], *items])
