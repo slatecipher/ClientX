@@ -50,9 +50,10 @@ framework can build on it.
 - Schemas: arguments are named as in the method, not by their helpers'
   aliases, and a model's fields by their names, not their aliases, in both
   schemas: the aliases are the API's names, and a tool speaks Python's.
-  Pydantic's ``title`` on each property is left out, a union's ``oneOf`` is
-  written as ``anyOf``, and a model or ``type`` alias is written in place
-  rather than behind a ``$ref``, unless it refers to itself.
+  Pydantic's ``title`` on each property and a union's ``discriminator`` are
+  left out, a union's ``oneOf`` is written as ``anyOf``, and a model or
+  ``type`` alias is written in place rather than behind a ``$ref``, unless it
+  refers to itself.
 - Calls: a model's arguments are validated leniently, so ``"7"`` fits an
   ``int``, with a pydantic model of the parameters: an endpoint's request
   model, or a ``@tool`` method's own, built by the same ``arguments_model``.
@@ -648,12 +649,19 @@ def _argument_docs(doc: str) -> dict[str, str]:
 # --- Compact schemas ----------------------------------------------------------
 # Keys whose value maps names to schemas, not a schema itself.
 _SCHEMA_MAPS = frozenset({"$defs", "patternProperties", "properties"})
+# Keys left out: Pydantic's titles, and OpenAPI's discriminator, whose mapping
+# names $defs entries written in place; each variant's const tag says the same.
+_LEFT_OUT = frozenset({"discriminator", "title"})
 # Keys whose value is data, not a schema, so it's kept as it is.
 _DATA = frozenset({"const", "default", "enum", "examples"})
 
 
 def _compact(schema: dict[str, Any]) -> dict[str, Any]:
     """Return a JSON Schema without titles, with each ``$ref`` written in place.
+
+    A union's ``discriminator`` is left out too: its ``mapping`` refers to the
+    definitions written in place, and each variant's ``const`` tag says the
+    same.
 
     A union's ``oneOf`` is written as ``anyOf``. Pydantic writes ``oneOf`` for
     a discriminated union, and for one with a callable discriminator, such as
@@ -679,7 +687,7 @@ def _compact(schema: dict[str, Any]) -> dict[str, Any]:
 
 
 def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept: dict[str, Any]) -> Any:
-    """Return ``node`` with titles left out and references written in place.
+    """Return ``node`` with ``_LEFT_OUT`` keys left out, references in place.
 
     ``stack`` holds the definitions being written in place around ``node``: a
     reference to one of them is kept, and its name added to ``kept``.
@@ -701,7 +709,7 @@ def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept:
         }
     compact: dict[str, Any] = {}
     for key, value in node.items():  # pyright: ignore[reportUnknownVariableType]
-        if key == "title":
+        if key in _LEFT_OUT:
             continue
         if key == "oneOf" and "anyOf" not in node:
             key = "anyOf"
