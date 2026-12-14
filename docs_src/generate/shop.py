@@ -58,7 +58,7 @@ class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
         ...
 
     @method.post(dump_options={"exclude_unset": True})
-    def create(self, new_order: Annotated[NewOrder, Json()]) -> Order:
+    def create(self, body: Annotated[NewOrder, Json()]) -> Order:
         """Place an order."""
         ...
 
@@ -81,7 +81,7 @@ class AsyncOrdersResource(AsyncResource, prefix="/orders", tags=["orders"]):
         ...
 
     @method.post(dump_options={"exclude_unset": True})
-    async def create(self, new_order: Annotated[NewOrder, Json()]) -> Order:
+    async def create(self, body: Annotated[NewOrder, Json()]) -> Order:
         """Place an order."""
         ...
 

@@ -1006,8 +1006,9 @@ class Generator:
         schema = self.resolve(raw)
         if schema.get("type") in ("string", "integer", "number", "boolean") or "enum" in schema:
             raise UnsupportedError("a JSON body that's a single plain value")
-        ref = self.schema_ref(raw)
-        python_name = unique(field_name(ref) if ref else "body", taken)
+        # Always ``body``: a schema's name can say little, or mislead, such as
+        # ``acl_rule_update`` on a create.
+        python_name = unique("body", taken)
         return python_name, self.type_of(raw, f"{context}Request", set())
 
     def render_body(

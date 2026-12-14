@@ -199,7 +199,7 @@ def test_an_enum_is_open_where_its_received_and_closed_where_its_sent(generate: 
     with pytest.raises(ValidationError):
         shop.DeviceCreate(state="rebooting")
     with pytest.raises(ArgumentError):
-        shop.Shop().create_device(mode="rebooting", device_create=shop.DeviceCreate(state="on"))
+        shop.Shop().create_device(mode="rebooting", body=shop.DeviceCreate(state="on"))
 
 
 PETS = {

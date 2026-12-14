@@ -151,7 +151,7 @@ class OrdersResource(Resource, prefix="/orders", tags=["orders"]):
         ...
 
     @method.post(dump_options={"exclude_unset": True})
-    def create(self, new_order: Annotated[NewOrder, Json()]) -> Order:
+    def create(self, body: Annotated[NewOrder, Json()]) -> Order:
         """Place an order."""
         ...
 
@@ -174,7 +174,7 @@ class AsyncOrdersResource(AsyncResource, prefix="/orders", tags=["orders"]):
         ...
 
     @method.post(dump_options={"exclude_unset": True})
-    async def create(self, new_order: Annotated[NewOrder, Json()]) -> Order:
+    async def create(self, body: Annotated[NewOrder, Json()]) -> Order:
         """Place an order."""
         ...
 
@@ -226,7 +226,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 | `operationId` | The method's name, in snake_case and without the tag's word (`createOrder` on `orders` is `create`), unless that leaves a builtin, a keyword, a name already taken, or nothing (`listOrders` stays `list_orders`). |
 | Path, query and header parameters | Parameters in the spec's order, path parameters first in the path's order, then the other required ones, with [`Query()` and `Header()`](requests.md) carrying the API's names and constraints such as `maximum`. An optional one defaults to `None` and isn't sent, so the server applies its own default, which the docstring mentions. |
 | A header list, or a query list with `explode: false` | `CommaSeparated[T]`, a list sent as one comma-joined value, as in [Comma-separated lists](requests.md#comma-separated-lists). A query list with the default `explode: true` repeats the key. |
-| A JSON request body | A `Json()` parameter, with [`dump_options={"exclude_unset": True}`](requests.md#dump-options), so a field you never set isn't sent and one you set to `None` is sent as `null`. |
+| A JSON request body | A `Json()` parameter named `body`, as a schema's name can mislead (`AclRuleUpdate` on a create), with [`dump_options={"exclude_unset": True}`](requests.md#dump-options), so a field you never set isn't sent and one you set to `None` is sent as `null`. |
 | A form or multipart body | `Form()` and `File()` parameters, one per field. |
 | Any other body | The raw `str` or `bytes`, with a `content_type` parameter defaulting to the spec's. |
 | The lowest 2xx response | The return annotation: its JSON schema's type, `str` for text, `bytes` for other content, or `None` with no content. |
