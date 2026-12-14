@@ -249,6 +249,15 @@ with Shop(auth=TokenAuth(token)) as shop:
 | An operation's `x-clientx-tool`, such as `{destructive: true}` | Its [`tool_options=`](tools.md#hints): `read_only`, `destructive` and `idempotent` hints that correct what its HTTP method implies, such as on a `POST` that restarts a device. Add it to your copy of the spec, or with an [Overlay](https://spec.openapis.org/overlay/latest.html). |
 | `summary`, `description` | The docstrings, which also become the [tools'](tools.md) descriptions. A Title Case summary is written in sentence case, HTML tags are dropped and a Markdown table becomes a list, an item per row. A parameter's description goes in `Args:`, which tools read too; once one parameter has one, the others get an entry saying where they're sent. |
 
+## What to review
+
+Where the spec is silent, the generator guesses. These are the guesses worth checking in the diff:
+
+- **Method names.** The tag's word is taken out of each `operationId`. If a name reads poorly, such as a verb and a path, choose your own in a [`--names`](#generating) file.
+- **Pages.** Only `offset` and `limit` pages are detected. An API that pages another way, such as with a cursor (`starting_after` and `has_more`) or a link to the next page, gets plain methods that return one page: to iterate over every page, declare the endpoint with [`paginate=`](responses.md#pages) in your own code.
+- **Errors.** `error_model=` is a union of every schema the error responses refer to. Pick one with `--error-model` if they share a shape.
+- **What's left out.** The module's docstring lists every skipped operation and left-out parameter.
+
 ## Large specs: a package
 
 A directory as the output gets a package laid out as [Recommended package layout](package-layout.md) describes, with a resource module per tag. Use one for a spec with more than a few hundred schemas: pyright gives up on a module of a couple of thousand models, so every type in it becomes unknown, and the command warns past 1,500. A package's modules stay small enough to check. It looks like this:
