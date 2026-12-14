@@ -167,16 +167,51 @@ A `Literal` or `NewType` of these types is sent as the value it holds, and a typ
 
 - **A list repeats the key:** `tags=new&tags=used`, and so does a list of form fields. A tuple or set repeats it too, but a set's order can change from run to run, and the URL with it: use a list for a fixed order.
 - **A `str` or a list.** A parameter typed `str | list[str]` takes either, decided by the value at the call. A `str` passed for a `Sequence[str]` is one value, not one per character.
-- **Other list styles,** such as `tags=new,used`: join the values yourself, as in `",".join(tags)`.
+- **Other list styles,** such as `tags=new,used`: see [Comma-separated lists](#comma-separated-lists).
 
 ### Headers
 
 - **Names.** Underscores become hyphens, so `request_id` is sent as `request-id`. An alias is used exactly as given.
 - **Case.** Header names are compared ignoring case, so `Request-ID` and `request-id` are one key, and clash.
-- **One value each.** A header takes a plain value, not a list: join several yourself, as in `", ".join(tags)`.
+- **One value each.** A header takes a plain value, not a list: join several with a serializer, as in [Comma-separated lists](#comma-separated-lists).
 - **Fixed headers.** A header that's the same on every call goes in the decorator's or the resource's `headers=` instead (see [Headers](resources.md#headers)). A `Header()` parameter with the same name overrides it when the call passes a value; a spread mapping's key with that name raises `ArgumentError`.
 - **Names a spread mapping can't set.** A spread mapping's keys come from the caller, so one can't be a header that `headers=` can't set (`User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`), or one httpx2 sets from the request: `Host`, `Content-Length` or `Transfer-Encoding`. Such a key raises `ArgumentError` before anything is sent. A name you declare, as a parameter, alias or model field, isn't limited.
 - **ASCII only.** A header name that isn't ASCII raises `DefinitionError` when the class is defined, or `ArgumentError` for a key of a spread mapping, known only at the call. A header value that isn't ASCII raises `ArgumentError` before anything is sent: encode other text as the API expects.
+
+### Comma-separated lists
+
+Some APIs take a list as one value, as in `area=KS,MO`, and read a repeated key as its last value, so `area=KS&area=MO` would silently ask only for `MO`. OpenAPI calls this style `explode: false`. ClientX has no setting for it: a type with Pydantic's `PlainSerializer` joins the list into one string before it's sent, in a query parameter, a header or a form field alike.
+
+<!-- docs_src/requests/comma_separated.py -->
+```python
+from typing import Annotated
+
+from clientx import ClientX, Header, Query, method
+from pydantic import BaseModel, PlainSerializer
+
+type CommaSeparated = Annotated[list[str], PlainSerializer(",".join, return_type=str)]
+
+
+class Alert(BaseModel):
+    id: str
+    headline: str
+
+
+class WeatherAPI(ClientX, base_url="https://api.weather.example"):
+    @method.get("/alerts")
+    def alerts(
+        self,
+        area: Annotated[CommaSeparated | None, Query()] = None,
+        fields: Annotated[CommaSeparated | None, Header(alias="X-Fields")] = None,
+    ) -> list[Alert]: ...
+```
+
+`api.alerts(area=["KS", "MO"], fields=["id", "headline"])` sends `GET /alerts?area=KS%2CMO` with `X-Fields: id,headline`.
+
+- **The caller passes a list,** validated as `list[str]`, and a [tool](tools.md)'s schema shows a list too: only the value sent is joined.
+- **The comma in a query value is percent-encoded,** as `%2C`, as httpx2 encodes every query value. Most servers decode it before splitting on commas, as api.weather.gov does.
+- **An empty list is sent as an empty value,** `area=`, since it dumps to `""`. Make the parameter optional, as above, and pass `None` to leave it out.
+- **Other items or separators:** join in the serializer, as in `PlainSerializer(lambda v: "|".join(map(str, v)), return_type=str)` for `list[int]` joined by `|`.
 
 ## Bodies
 

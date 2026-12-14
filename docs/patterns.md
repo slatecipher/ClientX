@@ -11,6 +11,7 @@ Every pattern below follows from one of these.
 3. **Strict in what you send, open in what you receive.** A typo in an argument should fail before sending. A value the API adds later shouldn't break an old client.
 4. **Logic lives in methods, not endpoints.** Endpoint bodies never run. Normalizing arguments, combining requests and guarding calls go in [plain methods](resources.md#plain-methods) or [`@tool` methods](tools.md#tools-that-arent-endpoints).
 5. **httpx2 owns the transport.** Authentication, sessions, proxies and hooks are httpx2's, configured on the client. ClientX adds what's specific to an endpoint.
+6. **Pydantic owns the values.** Validating, serializing, aliasing, leaving out and joining values are Pydantic's, through its types, `Field` and serializers. ClientX adds a setting only for what's specific to HTTP, or where a real API needs what Pydantic can't do. Where a Pydantic type does the job, the guide shows it, as in [Comma-separated lists](requests.md#comma-separated-lists).
 
 ## Modelling the API
 
