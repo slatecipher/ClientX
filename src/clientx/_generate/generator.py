@@ -990,7 +990,7 @@ class Generator:
         json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
         if json_type:
             return self.type_of(content[json_type].get("schema", {}), f"{context}Response", set())
-        if any(t.startswith("text/") or t.endswith("/xml") for t in content):
+        if any(t.startswith("text/") or t.endswith(("/xml", "+xml")) for t in content):
             return "str"
         return "bytes"
 
@@ -1027,8 +1027,10 @@ class Generator:
             self.define_component(spec_name, schema)
         auth = self.security_classes()
         groups: dict[str | None, list[tuple[str, str, Schema, list[Any]]]] = {}
-        for path, verb, operation, shared in self.operations():
-            tags = cast(list[str], operation.get("tags") or [None])
+        operations = list(self.operations())
+        by_path = path_groups(operations)
+        for path, verb, operation, shared in operations:
+            tags = cast(list[str], operation.get("tags") or [by_path.get(path)])
             groups.setdefault(tags[0], []).append((path, verb, operation, shared))
         tag_info = {t["name"]: t for t in cast(list[dict[str, Any]], self.spec.get("tags", []))}
         module_names = {"base", "common"}
@@ -1542,6 +1544,21 @@ def where_text(where: str, wire_name: str) -> str:
     """Return where a parameter is sent, as an ``Args:`` entry says it."""
     place = {"path": "path", "query": "query", "header": "header"}[where]
     return f"Sent as the ``{wire_name}`` {place} parameter."
+
+
+def path_groups(operations: list[tuple[str, str, Schema, list[Any]]]) -> dict[str, str]:
+    """Return each path's resource, for a spec whose operations have no tags.
+
+    A spec with no tags at all is grouped by each path's first segment, such
+    as ``alerts`` for ``/alerts/active``, so its operations aren't all on the
+    client; when they all share one segment, or one has tags, there's none.
+    """
+    if any(operation.get("tags") for _, _, operation, _ in operations):
+        return {}
+    segments = {path: next(iter(re.findall(r"^/([^/{}]+)", path)), "") for path, *_ in operations}
+    if len(set(segments.values()) - {""}) < 2:  # noqa: PLR2004 - more than one resource
+        return {}
+    return {path: segment for path, segment in segments.items() if segment}
 
 
 def path_first(params: dict[tuple[str, str], Schema], path: str) -> dict[tuple[str, str], Schema]:

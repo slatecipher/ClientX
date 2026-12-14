@@ -2,6 +2,7 @@ import importlib
 import inspect
 import json
 import sys
+import typing
 from collections.abc import Callable, Iterator
 from enum import StrEnum
 from pathlib import Path
@@ -500,10 +501,30 @@ def test_a_prefix_every_path_shares_goes_in_the_base_url(
     sent: list[httpx2.Request] = []
     client = shop.Shop(transport=mock_transport(sent))
 
-    client.list_items()
+    client.items.list_items()
 
     assert str(client.base_url) == "https://shop.example/v1/"
     assert str(sent[0].url) == "https://shop.example/v1/items"
+
+
+def test_a_spec_without_tags_has_a_resource_per_first_path_segment(generate: Callable[..., ModuleType]) -> None:
+    cap = {"200": {"description": "OK", "content": {"application/cap+xml": {"schema": {}}}}}
+    paths = {
+        "/alerts/active": {"get": operation("alertsActive", responses=cap)},
+        "/alerts/{id}": {"get": operation("alertsSingle", parameters=[parameter("id", "path")])},
+        "/stations": {"get": operation("obsStations")},
+        "/": {"get": operation("root")},
+    }
+    shop = generate(api(paths))
+
+    assert sorted(name for name in ("alerts", "stations", "root") if hasattr(shop.Shop, name)) == [
+        "alerts",
+        "root",
+        "stations",
+    ]
+    assert typing.get_type_hints(type(shop.Shop.alerts).active)["return"] is str
+    assert hasattr(shop.Shop.alerts, "single")
+    assert hasattr(shop.Shop.stations, "obs")
 
 
 def test_operations_go_on_a_resource_per_tag_with_their_shared_prefix(
