@@ -34,8 +34,16 @@ def main() -> None:
     metavar="SCHEMA",
     help="The schema of the API's error bodies, for a spec whose error responses don't name one.",
 )
+@click.option("--async", "with_async", is_flag=True, help="Also write an async client, beside the sync one.")
 def generate(  # noqa: PLR0913 - one per option
-    spec: Path, output: Path, class_name: str | None, error_model: str | None, *, overwrite: bool, strict: bool
+    spec: Path,
+    output: Path,
+    class_name: str | None,
+    error_model: str | None,
+    *,
+    overwrite: bool,
+    strict: bool,
+    with_async: bool,
 ) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
@@ -53,7 +61,7 @@ def generate(  # noqa: PLR0913 - one per option
         msg = f"{output} already exists: pass --overwrite to replace it"
         raise click.ClickException(msg)
     try:
-        generator = Generator(document, spec.name, class_name, error_model)
+        generator = Generator(document, spec.name, class_name, error_model, with_async=with_async)
         if output.suffix == ".py":
             files = {output: generator.single_module()[""]}
         else:

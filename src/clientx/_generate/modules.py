@@ -23,6 +23,9 @@ NAME_SOURCES = {
     "Unpack": "typing",
     **dict.fromkeys(
         (
+            "AsyncClientX",
+            "AsyncClientXOptions",
+            "AsyncResource",
             "Body",
             "ClientX",
             "ClientXOptions",
@@ -42,6 +45,7 @@ NAME_SOURCES = {
     "ToolOptions": "clientx.tools",
     "Offset": "clientx.paging",
     "Iterator": "collections.abc",
+    "AsyncIterator": "collections.abc",
     **dict.fromkeys(("BaseModel", "ConfigDict", "Discriminator", "Field", "PlainSerializer", "Tag"), "pydantic"),
     "cast": "typing",
 }
@@ -59,6 +63,8 @@ class ResourceBlock:
     module: str
     summary: str
     text: str
+    # The async twin's name, when the client is written with one.
+    async_class_name: str | None = None
 
 
 @dataclass

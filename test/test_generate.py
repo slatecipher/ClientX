@@ -73,10 +73,10 @@ def generate(
     monkeypatch.syspath_prepend(str(tmp_path))
     names: list[str] = []
 
-    def run(spec: Spec, *, package: bool = False, as_yaml: bool = False) -> ModuleType:
+    def run(spec: Spec, *options: str, package: bool = False, as_yaml: bool = False) -> ModuleType:
         name = f"generated_{tmp_path.name}_{len(names)}".replace("-", "_")
         names.append(name)
-        result = cli(spec, tmp_path / (name if package else f"{name}.py"), as_yaml=as_yaml)
+        result = cli(spec, tmp_path / (name if package else f"{name}.py"), *options, as_yaml=as_yaml)
         assert result.exit_code == 0, result.output
         return importlib.import_module(name)
 
@@ -786,6 +786,33 @@ def test_an_offset_paged_operation_gets_an_iter_twin_that_reads_every_page(
         "https://shop.example/rules?limit=2&offset=2",
     ]
     assert [tool.name for tool in list_tools(client)] == ["get_rule_page"]
+
+
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+@pytest.mark.anyio
+async def test_async_writes_an_async_twin_of_each_class(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], *, package: bool
+) -> None:
+    item = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    page = {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}}}
+    integer = {"type": "integer"}
+    get_item_page = operation(
+        "getItemPage",
+        tag="items",
+        parameters=[parameter("offset", "query", integer), parameter("limit", "query", integer)],
+        responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/ItemPage"})}},
+    )
+    paths = {"/items": {"get": get_item_page}, "/ping": {"get": operation("ping")}}
+    shop = generate(api(paths, {"Item": item, "ItemPage": page}), "--async", package=package)
+    pages = iter([{"data": [{"id": 1}]}, {"data": []}])
+    transport = mock_transport(handler=lambda request: httpx2.Response(200, json=next(pages, None)))
+
+    async with shop.AsyncShop(transport=transport) as client:
+        found = [item.id async for item in await client.items.iter_items()]
+        await client.ping()
+
+    assert found == [1]
+    assert hasattr(shop, "Shop")
 
 
 # --- Packages and the command ---
