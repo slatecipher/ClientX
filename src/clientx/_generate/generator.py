@@ -13,10 +13,11 @@ How the spec maps to code:
 - ``components.schemas`` become pydantic models (objects, with ``allOf``
   references as base classes, and a one-arm ``allOf`` that requires more of
   its model) or ``type`` aliases (anything else, string enums as a
-  ``Literal``, opened as ``Name | str`` where received). Inline objects become models named after where they appear. Models
-  are ordered so bases come first; a model's reference to a model not yet
-  defined is quoted, and the model rebuilt after all are defined. An alias's
-  value is evaluated lazily, so it names later models unquoted.
+  ``Literal``, opened as ``Name | str`` where received). Inline objects
+  become models named after where they appear. Models are ordered so bases
+  come first; a model's reference to a model not yet defined is quoted, and
+  the model rebuilt after all are defined. An alias's value is evaluated
+  lazily, so it names later models unquoted.
 - A schema with a ``discriminator`` makes each variant a model with a
   ``Literal`` tag; a reference to it is ``Any<Name>``, a discriminated union,
   where it's sent, and ``Received<Name>``, which also decodes an unknown variant
