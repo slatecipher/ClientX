@@ -741,7 +741,7 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
         "- `mac`: Type `STRING`\n\n"
         "Args:\n"
         "    offset: Server default: 0.\n"
-        "    filter: Sent as the ``filter`` query parameter."
+        "    filter_: Sent as the ``filter`` query parameter."
     )
 
 

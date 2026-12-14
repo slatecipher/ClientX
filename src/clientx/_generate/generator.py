@@ -910,7 +910,10 @@ class Generator:
             raise UnsupportedError(f"parameter {wire_name!r} with content instead of a schema")
         if where == "query" and (schema.get("type") == "object" or schema.get("properties")):
             raise UnsupportedError(f"object in the query string ({wire_name!r})")
-        python_name = unique(field_name(wire_name), taken)
+        python_name = field_name(wire_name)
+        if python_name in BUILTIN_NAMES:  # Such as filter: ruff's A002.
+            python_name = f"{python_name}_"
+        python_name = unique(python_name, taken)
         annotation = self.parameter_annotation(where, wire_name, param, schema, f"{context}{pascal(wire_name)}")
         description = self.parameter_description(where, param, schema)
         args_doc.append(
