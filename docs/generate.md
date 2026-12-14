@@ -112,7 +112,7 @@ class ApiModel(BaseModel):
 
 class Order(ApiModel):
     id: int
-    status: Literal["pending", "shipped"]
+    status: Literal["pending", "shipped"] | str
     ship_to: Annotated[str | None, Field(alias="shipTo", description="The delivery address.")] = None
 
 
@@ -186,7 +186,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 |---|---|
 | An object schema in `components.schemas` | A Pydantic model. Its fields are snake_case, with the API's names as aliases: it's built from either name, and sent with the API's. An `allOf` that refers to another model makes that model its base class. |
 | A one-arm `allOf` that also requires fields | A subclass of that model, with the fields it requires redeclared as required. |
-| A string `enum` in `components.schemas` | A `StrEnum`. Inline, an `enum` is a `Literal`, its values converted to the schema's declared `type`, since servers send what the type says: `"2"` in an `integer` enum is `2`. An enum of non-integer numbers is `float`, which a `Literal` can't hold. |
+| A string `enum` in `components.schemas` | A `StrEnum`. Inline, an `enum` is a `Literal`, its values converted to the schema's declared `type`, since servers send what the type says: `"2"` in an `integer` enum is `2`. An enum of non-integer numbers is `float`, which a `Literal` can't hold. In a model a response reaches, an inline enum is open, as in `Literal["pending", "shipped"] | str`, so a value the API adds later still decodes; parameters and models that are only sent keep it closed, so a typo fails before sending. |
 | Any other schema in `components.schemas` | A `type` alias, such as `type Tags = list[str]`. |
 | An inline object | A model named after where it appears, such as `OrderShipTo` for `Order.shipTo`. |
 | A property that isn't required | A field that defaults to `None`. |

@@ -21,7 +21,7 @@ class ApiModel(BaseModel):
 
 class Order(ApiModel):
     id: int
-    status: Literal["pending", "shipped"]
+    status: Literal["pending", "shipped"] | str
     ship_to: Annotated[str | None, Field(alias="shipTo", description="The delivery address.")] = None
 
 

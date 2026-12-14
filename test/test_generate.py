@@ -11,6 +11,7 @@ import httpx2
 import pytest
 import yaml
 from click.testing import CliRunner, Result
+from pydantic import ValidationError
 
 from clientx import ArgumentError
 from clientx._generate.cli import main
@@ -130,6 +131,28 @@ def test_an_enums_values_take_its_declared_type(
     shop = generate(api(schemas={"Port": model}))
 
     assert shop.Port.model_fields["value"].annotation == annotation
+
+
+def test_an_enum_is_open_where_its_received_and_closed_where_its_sent(generate: Callable[..., ModuleType]) -> None:
+    status = {"type": "string", "enum": ["on", "off"]}
+    schemas = {
+        "Device": {"type": "object", "required": ["state"], "properties": {"state": status}},
+        "DeviceCreate": {"type": "object", "required": ["state"], "properties": {"state": status}},
+    }
+    device = {"$ref": "#/components/schemas/Device"}
+    create = operation(
+        "createDevice",
+        parameters=[parameter("mode", "query", status, required=True)],
+        requestBody=json_body({"$ref": "#/components/schemas/DeviceCreate"}),
+        responses={"200": json_body(device)},
+    )
+    shop = generate(api({"/devices": {"post": create}}, schemas))
+
+    assert shop.Device.model_validate({"state": "rebooting"}).state == "rebooting"
+    with pytest.raises(ValidationError):
+        shop.DeviceCreate(state="rebooting")
+    with pytest.raises(ArgumentError):
+        shop.Shop().create_device(mode="rebooting", device_create=shop.DeviceCreate(state="on"))
 
 
 def test_any_other_schema_becomes_a_type_alias(generate: Callable[..., ModuleType]) -> None:

@@ -17,6 +17,8 @@ How the spec maps to code:
   are ordered so bases come first; a model's reference to a model not yet
   defined is quoted, and the model rebuilt after all are defined. An alias's
   value is evaluated lazily, so it names later models unquoted.
+- An inline enum is a ``Literal``, open (``Literal[...] | str``) in a model a
+  response reaches, and closed in parameters and models only sent.
 - A property that isn't required defaults to ``None``. An endpoint with a
   JSON body has ``dump_options={"exclude_unset": True}``, so a field that was
   never set isn't sent, and one set to ``None`` is sent as ``null``. Field
@@ -83,6 +85,10 @@ from clientx._generate.names import (
 
 type Schema = dict[str, Any]
 
+# An inline enum, written ``⟪Literal[...]¦str⟫`` until it's known whether it's
+# received, where it's open (``Literal[...] | str``), or only sent: closed.
+ENUM_TOKEN = re.compile("⟪([^¦⟫]*)¦([^⟫]*)⟫")
+
 HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch")
 BUILTIN_NAMES = frozenset(dir(builtins))
 CLIENT_NAMES = frozenset(dir(httpx2.Client)) | frozenset(dir(ClientX))
@@ -140,6 +146,8 @@ class Generator:
         # A classmethod per server, by name, when the client has a choice.
         self.constructors: dict[str, str] = {}
         self.api_prefix = self.shared_prefix()
+        # The definitions a response names, whose enums are open.
+        self.received: set[str] = set()
         self.credential_params: set[tuple[str, str]] = set()
 
     def components(self, kind: str) -> dict[str, Any]:
@@ -530,7 +538,10 @@ class Generator:
         body_required, body_optional = self.render_body(operation, context, taken, args_doc)
         required.extend(body_required)
         optional.extend(body_optional)
-        returns = self.render_response(operation, context)
+        returns = open_enums(self.render_response(operation, context))
+        self.received.update(TOKEN.findall(returns))
+        required = [closed_enums(line) for line in required]
+        optional = [closed_enums(line) for line in optional]
         relative = template[len(prefix) :] if prefix else template
         decorator_args = [repr(relative)] if relative else []
         if any("Json()]" in line for line in (*body_required, *body_optional)):
@@ -877,8 +888,26 @@ class Generator:
                         changed = True
         return placement
 
+    def received_definitions(self) -> set[str]:
+        """Return the definitions a response reaches, by fields or bases."""
+        received: set[str] = set()
+        stack = list(self.received)
+        while stack:
+            name = stack.pop()
+            if name in received or name not in self.definitions:
+                continue
+            received.add(name)
+            stack.extend(self.definitions[name].refs | self.definitions[name].bases)
+        return received
+
     def model_code(self, names: set[str]) -> str:
-        """Return the definitions in ``names`` in order, then their rebuilds."""
+        """Return the definitions in ``names`` in order, then their rebuilds.
+
+        A definition a response reaches has its inline enums open, as in
+        ``Literal["a", "b"] | str``, so a value the API adds later decodes. One
+        that's only sent keeps them closed.
+        """
+        received = self.received_definitions()
         blocks: list[str] = []
         rebuild: list[str] = []
         defined: set[str] = set()
@@ -899,6 +928,7 @@ class Generator:
             )
             defined.add(definition.name)
             text = "\n".join(definition.lines)
+            text = open_enums(text) if definition.name in received else closed_enums(text)
             blocks.append(TOKEN.sub(lambda m, forward=forward: f'"{m[1]}"' if m[1] in forward else m[1], text))
             if forward:
                 rebuild.append(f"{definition.name}.model_rebuild()")
@@ -1236,7 +1266,21 @@ def enum_type(values: list[Any], declared: str | None) -> str:
             return plain.get(declared or "", "Any")
     if any(isinstance(value, float) for value in converted):
         return "float"
-    return f"Literal[{', '.join(repr(value) for value in converted)}]"
+    literal = f"Literal[{', '.join(repr(value) for value in converted)}]"
+    for kind in (str, int):
+        if all(type(value) is kind for value in converted):
+            return f"⟪{literal}¦{kind.__name__}⟫"
+    return literal
+
+
+def closed_enums(text: str) -> str:
+    """Return ``text`` with each inline enum closed, for what's sent."""
+    return ENUM_TOKEN.sub(r"\1", text)
+
+
+def open_enums(text: str) -> str:
+    """Return ``text`` with each inline enum open to new values, as received."""
+    return ENUM_TOKEN.sub(r"\1 | \2", text)
 
 
 def convert_enum_value(value: Any, declared: str | None) -> Any:
