@@ -327,7 +327,7 @@ class Generator:
         if enum and all(isinstance(value, str) for value in enum) and declared_type(schema) in (None, "string"):
             self.define_enum(name, schema)
         elif (
-            (is_object and not schema.get("additionalProperties"))
+            (is_object and (not schema.get("additionalProperties") or schema.get("properties")))
             or self.is_object_all_of(schema)
             or self.narrows_one_model(schema)
             # A variant is a model of its own, whose tag selects it.
@@ -518,6 +518,7 @@ class Generator:
             # reports.
             ignore = "  # fmt: skip  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]"
             body.append(line + (ignore if python_name in inherited else ""))
+        body += self.extra_lines(schema, definition)
         definition.lines = lines + (body or ["    pass"])
 
     def model_parts(self, schema: Schema) -> tuple[dict[str, Schema], set[str], list[str]]:
@@ -540,6 +541,25 @@ class Generator:
             properties.update(cast(dict[str, Schema], part.get("properties", {})))
             required.update(cast(list[str], part.get("required", [])))
         return properties, required, bases
+
+    def extra_lines(self, schema: Schema, definition: Definition) -> list[str]:
+        """Return the lines that keep a model's extra keys, if it has any.
+
+        ``additionalProperties`` beside ``properties`` are kept, and validated
+        as their schema says: ``__pydantic_extra__`` gives their type.
+        """
+        extra = schema.get("additionalProperties")
+        if not extra:
+            return []
+        lines = ['    model_config = ConfigDict(extra="allow")']
+        if isinstance(extra, dict) and extra:
+            annotation = self.type_of(cast(Schema, extra), f"{definition.name}Value", definition.refs)
+            if annotation != "Any":
+                # Pydantic's documented way to type the extras, which pyright
+                # reports as narrowing BaseModel's attribute.
+                ignore = "  # fmt: skip  # pyright: ignore[reportIncompatibleVariableOverride]"
+                lines.append(f"    __pydantic_extra__: dict[str, {annotation}] = Field(init=False){ignore}")
+        return lines
 
     def field_names_of(self, name: str, seen: frozenset[str] = frozenset()) -> set[str]:
         """Return a model's field names, its bases' included, from the spec.

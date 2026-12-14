@@ -204,6 +204,24 @@ def test_any_other_schema_becomes_a_type_alias(generate: Callable[..., ModuleTyp
     assert shop.Tags.__value__ == list[str]
 
 
+def test_a_model_with_additional_properties_keeps_and_validates_them(generate: Callable[..., ModuleType]) -> None:
+    layer = {"type": "object", "properties": {"uom": {"type": "string"}}}
+    gridpoint = {
+        "type": "object",
+        "properties": {"updateTime": {"type": "string"}},
+        "additionalProperties": {"$ref": "#/components/schemas/Layer"},
+    }
+    problem = {"type": "object", "properties": {"title": {"type": "string"}}, "additionalProperties": True}
+    shop = generate(api(schemas={"Gridpoint": gridpoint, "Layer": layer, "Problem": problem}))
+
+    point = shop.Gridpoint.model_validate({"updateTime": "now", "temperature": {"uom": "degC"}})
+    problem = shop.Problem.model_validate({"title": "Oops", "detail": 1})
+
+    assert isinstance(point.model_extra["temperature"], shop.Layer)
+    assert point.model_dump() == {"updateTime": "now", "temperature": {"uom": "degC"}}
+    assert problem.model_dump() == {"title": "Oops", "detail": 1}
+
+
 def test_an_inline_object_becomes_a_model_named_after_where_it_appears(generate: Callable[..., ModuleType]) -> None:
     address = {"type": "object", "properties": {"city": {"type": "string"}}}
     shop = generate(api(schemas={"Order": {"type": "object", "properties": {"shipTo": address}}}))
