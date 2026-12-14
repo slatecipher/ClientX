@@ -16,7 +16,7 @@ from clientx_generate import _generator
 from clientx_generate._cli import main
 from pydantic import ValidationError
 
-from clientx import ArgumentError
+from clientx import ArgumentError, StatusError
 from clientx.lazy import load_lazy_resources
 
 type Spec = dict[str, Any]
@@ -406,6 +406,19 @@ def test_a_parameters_constraints_are_checked_before_sending(
     assert len(sent) == 1
 
 
+def test_a_parameter_that_repeats_an_api_key_scheme_is_dropped(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    scheme = {"type": "apiKey", "in": "header", "name": "X-Api-Key"}
+    get_items = operation("listItems", parameters=[parameter("X-Api-Key", where="header", required=True)])
+    shop = generate(api({"/items": {"get": get_items}}, securitySchemes={"key": scheme}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(auth=shop.KeyAuth("secret"), transport=mock_transport(sent)).list_items()
+
+    assert sent[0].headers["X-Api-Key"] == "secret"
+
+
 # --- Responses ---
 
 
@@ -431,6 +444,29 @@ def test_the_return_type_is_the_lowest_2xx_response(
 
 
 # --- Operations ---
+
+
+def test_servers_with_variables_get_a_constructor_each_and_no_default_host(generate: Callable[..., ModuleType]) -> None:
+    spec = api()
+    spec["servers"] = [
+        {
+            "url": "https://api.example/consoles/{consoleId}/network",
+            "description": "Cloud connector",
+            "variables": {"consoleId": {"default": "EXAMPLE-ID"}},
+        },
+        {
+            "url": "https://{region}.example/network",
+            "description": "Regional host",
+            "variables": {"region": {"enum": ["us", "eu"], "default": "us"}},
+        },
+    ]
+    shop = generate(spec)
+
+    with pytest.raises(TypeError):
+        shop.Shop()
+    assert str(shop.Shop.for_cloud_connector("abc").base_url) == "https://api.example/consoles/abc/network/"
+    assert str(shop.Shop.for_regional_host().base_url) == "https://us.example/network/"
+    assert str(shop.Shop.for_regional_host("eu").base_url) == "https://eu.example/network/"
 
 
 def test_a_prefix_every_path_shares_goes_in_the_base_url(
@@ -519,6 +555,35 @@ def test_a_deprecated_operation_warns_when_called(
 
     with pytest.warns(DeprecationWarning, match="Deprecated in the API spec."):
         shop.Shop(transport=mock_transport()).legacy()
+
+
+# --- Auth ---
+
+
+@pytest.mark.parametrize(
+    ("scheme", "credential"),
+    [
+        pytest.param(
+            {"type": "apiKey", "in": "header", "name": "X-Api-Key"}, ("headers", "X-Api-Key", "s3"), id="header"
+        ),
+        pytest.param({"type": "apiKey", "in": "query", "name": "key"}, ("url.params", "key", "s3"), id="query"),
+        pytest.param({"type": "http", "scheme": "bearer"}, ("headers", "Authorization", "Bearer s3"), id="bearer"),
+    ],
+)
+def test_api_key_and_bearer_schemes_become_auth_classes(
+    generate: Callable[..., ModuleType],
+    mock_transport: Callable[..., httpx2.MockTransport],
+    scheme: Spec,
+    credential: tuple[str, str, str],
+) -> None:
+    shop = generate(api({"/me": {"get": operation("getMe")}}, securitySchemes={"shop": scheme}))
+    sent: list[httpx2.Request] = []
+
+    shop.Shop(auth=shop.ShopAuth("s3"), transport=mock_transport(sent)).get_me()
+
+    where, name, value = credential
+    values = sent[0].headers if where == "headers" else sent[0].url.params
+    assert values[name] == value
 
 
 # --- Unsupported operations ---
@@ -645,13 +710,48 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
     )
 
 
-def test_unused_parts_of_the_spec_are_warned_about(cli: Callable[..., Result], tmp_path: Path) -> None:
-    spec = api({"/items": {"get": operation("listItems")}})
+def test_error_responses_give_the_error_model(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    problem = {"type": "object", "properties": {"message": {"type": "string"}}}
+    not_found = {"404": json_body({"$ref": "#/components/schemas/Problem"})["content"]}
+    restart = operation("restart", responses={**OK, "404": {"description": "Missing", "content": not_found["404"]}})
+    shop = generate(api({"/restart": {"post": restart}}, schemas={"Problem": problem}))
+    client = shop.Shop(transport=mock_transport(status=404, json={"message": "No device"}))
+
+    with pytest.raises(StatusError) as caught:
+        client.restart()
+
+    assert caught.value.body == shop.Problem(message="No device")
+
+
+def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[..., Result], tmp_path: Path) -> None:
+    spec = api({"/items": {"get": operation("listItems")}}, schemas={"Problem": {"type": "object", "properties": {}}})
+
+    result = cli(spec, tmp_path / "shop.py", "--error-model", "Problem")
+    unknown = cli(spec, tmp_path / "other.py", "--error-model", "Missing")
+
+    assert result.exit_code == 0, result.output
+    assert (
+        'class Shop(ClientX, base_url="https://shop.example", error_model=Problem):'
+        in (tmp_path / "shop.py").read_text()
+    )
+    assert "no schema named 'Missing' for --error-model" in unknown.output
+
+
+def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_about(
+    cli: Callable[..., Result], generate: Callable[..., ModuleType], tmp_path: Path
+) -> None:
+    agent = {"type": "apiKey", "in": "header", "name": "User-Agent"}
+    spec = api({"/items": {"get": operation("listItems")}}, securitySchemes={"userAgent": agent})
     spec["tags"] = [{"name": "Webhooks", "description": "Signed with HMAC."}]
     spec["webhooks"] = {"orderShipped": {"post": {"responses": OK}}}
 
     result = cli(spec, tmp_path / "check.py")
+    shop = generate(spec)
 
+    assert not hasattr(shop, "UserAgentAuth")
+    assert "pass ``user_agent=``" in (shop.Shop.__doc__ or "")
     assert "warning: tag 'Webhooks' has no operations, so its description isn't written" in result.stderr
     assert "warning: webhooks aren't generated ('orderShipped')" in result.stderr
 

@@ -175,8 +175,8 @@ RESOURCE_NAMES = frozenset(dir(Resource))
 MODULE_NAMES = frozenset(
     {"ApiModel", "Annotated", "Any", "Literal", "BaseModel", "ConfigDict", "Field"}
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
-    | {"FileContent", "datetime", "uuid"}
-    | {"CommaSeparated", "PlainSerializer", "join_with_commas"}
+    | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
+    | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
 )
 
 

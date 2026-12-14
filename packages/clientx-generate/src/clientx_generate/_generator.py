@@ -4,17 +4,23 @@ The work is in three layers, each a class built on the one before:
 ``Schemas`` (``_schemas.py``) turns schemas into annotations and definitions,
 ``Operations`` (``_operations.py``) turns operations into endpoint methods,
 and ``Generator``, here, arranges them into a module or a package with the
-client and resource classes.
+client, auth and resource classes.
 
 A ``.py`` output is one module, for a small spec. A directory is a package laid
-out like gravitywell: ``__init__.py`` exports the client class,
+out like gravitywell: ``__init__.py`` exports the client and auth classes,
 ``_client.py`` mounts one resource per tag from ``_resources/<tag>.py``, and
 ``models/`` re-exports the models from ``_<tag>.py`` (a model only one tag's
 operations use), ``_common.py`` (shared ones) and ``_base.py``. A shared
 model's dependencies are shared too, so the models modules never import each
 other in a cycle. Each module imports what its code uses, read from its AST.
 
-The first server is the class's ``base_url``, unless its URL has variables.
+- The first server is the class's ``base_url``, unless its URL has variables.
+  With several servers, or variables, each server gets a constructor, such as
+  ``for_local_console(console_ip, **options)``: a variable's default is never
+  used unless it's one of an ``enum``, as it's often only an example.
+- API key and bearer schemes get an ``httpx2.Auth`` class each.
+- The client's ``error_model=`` is the schema ``--error-model`` names, or else
+  the schemas the error responses refer to.
 """
 
 import re
@@ -36,6 +42,7 @@ from clientx_generate._modules import (
 )
 from clientx_generate._names import (
     docstring,
+    field_name,
     pascal,
     snake,
     summary_line,
@@ -43,7 +50,7 @@ from clientx_generate._names import (
     unique,
 )
 from clientx_generate._operations import Operations, common_prefix
-from clientx_generate._schemas import CLIENT_NAMES, Definition, Schema
+from clientx_generate._schemas import CLIENT_NAMES, Definition, Schema, UnsupportedError
 
 # The definitions one module holds before a warning: pyright gave up on
 # GitHub's spec as one module at about 2,000, and checks UniFi's 650 cleanly.
@@ -65,6 +72,20 @@ def path_groups(operations: list[tuple[str, str, Schema, list[Any]]]) -> dict[st
     return {path: segment for path, segment in segments.items() if segment}
 
 
+def is_user_agent(scheme: Schema) -> bool:
+    """Return whether an ``apiKey`` scheme asks for a ``User-Agent``.
+
+    Some APIs declare one to ask clients to identify themselves. It isn't a
+    secret, and an auth class would overwrite the ``User-Agent`` ClientX
+    composes, so the client's docstring points to ``user_agent=`` instead.
+    """
+    return (
+        scheme.get("type") == "apiKey"
+        and scheme.get("in") == "header"
+        and scheme.get("name", "").lower() == "user-agent"
+    )
+
+
 def api_name(title: str) -> str:
     """Return ``title`` as the API's name: ``Petstore API``, ``GitHub API``."""
     return title if title.lower().endswith(" api") else f"{title} API"
@@ -73,18 +94,78 @@ def api_name(title: str) -> str:
 class Generator(Operations):
     """Render one spec as a ClientX client module or package."""
 
-    def __init__(self, spec: Schema, *, source: str, class_name: str | None) -> None:
+    def __init__(
+        self,
+        spec: Schema,
+        *,
+        source: str,
+        class_name: str | None,
+        error_model: str | None = None,
+    ) -> None:
+        """Read ``spec``; ``error_model`` names the schema of its error bodies.
+
+        Raise ``UnsupportedError`` if ``error_model`` isn't one of the spec's
+        schemas.
+        """
         super().__init__(spec)
         self.source = source
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), taken=self.taken)
+        if error_model is not None and error_model not in self.schema_names:
+            raise UnsupportedError(f"no schema named {error_model!r} for --error-model")
+        self.error_model = error_model
         # Anything else worth a warning, such as webhooks, which aren't
         # generated, or a module too large for type checkers.
         self.warnings: list[str] = []
+        # A classmethod per server, by name, when the client has a choice.
+        self.constructors: dict[str, str] = {}
+
+    def security_classes(self) -> dict[str, str]:
+        """Return an ``httpx2.Auth`` class per API key or bearer scheme."""
+        blocks: dict[str, str] = {}
+        for scheme_name, scheme in self.components("securitySchemes").items():
+            scheme = self.resolve(scheme)
+            kind = scheme.get("type")
+            if kind == "apiKey":
+                self.credential_params.add((scheme.get("in", ""), scheme["name"].lower()))
+            if is_user_agent(scheme):
+                continue  # Not a credential: see auth_notes.
+            class_name = pascal(scheme_name)
+            class_name = unique(class_name if class_name.endswith("Auth") else f"{class_name}Auth", taken=self.taken)
+            if kind == "apiKey" and scheme.get("in") in ("header", "query"):
+                where = scheme["in"]
+                attach = (
+                    f"        request.headers[{scheme['name']!r}] = self.api_key"
+                    if where == "header"
+                    else f"        request.url = request.url.copy_merge_params({{{scheme['name']!r}: self.api_key}})"
+                )
+                summary = f"Send the API key in the ``{scheme['name']}`` {where} (scheme ``{scheme_name}``)."
+                blocks[class_name] = self.auth_class(class_name, summary=summary, argument="api_key", attach=attach)
+            elif kind == "http" and str(scheme.get("scheme", "")).lower() == "bearer":
+                attach = '        request.headers["Authorization"] = f"Bearer {self.token}"'
+                summary = f"Send a bearer token (scheme ``{scheme_name}``)."
+                blocks[class_name] = self.auth_class(class_name, summary=summary, argument="token", attach=attach)
+        return blocks
+
+    def auth_class(self, name: str, *, summary: str, argument: str, attach: str) -> str:
+        return "\n".join(
+            [
+                f"class {name}(httpx2.Auth):",
+                docstring([summary], indent=4),
+                "",
+                f"    def __init__(self, {argument}: str) -> None:",
+                f"        self.{argument} = {argument}",
+                "",
+                "    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response]:",
+                attach,
+                "        yield request",
+            ]
+        )
 
     def render(self) -> "Rendered":
         """Render every block, before they're arranged into modules."""
         for spec_name, schema in self.components("schemas").items():
             self.define_component(spec_name, schema=schema)
+        auth = self.security_classes()
         groups: dict[str | None, list[tuple[str, str, Schema, list[Any]]]] = {}
         operations = list(self.operations())
         by_path = path_groups(operations)
@@ -103,9 +184,11 @@ class Generator(Operations):
         client_methods: list[str] = []
         usage: dict[str, set[str | None]] = {}
         attribute_names: set[str] = set()
+        self.constructors = self.server_constructors()
         for tag, operations in sorted(groups.items(), key=lambda kv: (kv[0] is not None, kv[0] or "")):
             prefix = common_prefix([path for path, *_ in operations]) if tag else ""
-            methods = self.render_methods(tag, operations=operations, prefix=prefix, taken=set())
+            method_taken: set[str] = set() if tag else set(self.constructors)
+            methods = self.render_methods(tag, operations=operations, prefix=prefix, taken=method_taken)
             for ref in references("\n".join(methods)):
                 usage.setdefault(ref, set()).add(tag)
             if not methods:
@@ -123,7 +206,36 @@ class Generator(Operations):
                     module_names=module_names,
                 )
             )
-        return Rendered(resources, client_methods, self.place_models(usage, resources=resources))
+        self.error_annotation = self.error_type()
+        for ref in references(self.error_annotation):
+            usage.setdefault(ref, set()).add(None)
+        self.received.update(references(self.error_annotation))
+        return Rendered(auth, resources, client_methods, self.place_models(usage, resources=resources))
+
+    def error_type(self) -> str:
+        """Return the client's ``error_model``, or ``""`` for none.
+
+        It's the schema ``--error-model`` names, or else the schemas the
+        operations' 4xx, 5xx and ``default`` responses refer to: one, or a
+        union of several, most used first.
+        """
+        if self.error_model:
+            return open_enums(
+                self.type_of({"$ref": f"#/components/schemas/{self.error_model}"}, context="Error", refs=set())
+            )
+        counts: dict[str, int] = {}
+        for _, _, operation, _ in self.operations():
+            for code, raw in cast(dict[str, Any], operation.get("responses", {})).items():
+                if not (str(code).startswith(("4", "5")) or code == "default"):
+                    continue
+                content = cast(dict[str, Any], self.resolve(raw).get("content", {}))
+                json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+                schema = cast(Schema, content[json_type].get("schema", {})) if json_type else {}
+                if self.schema_ref(schema) is not None:
+                    ref = schema["$ref"]
+                    counts[ref] = counts.get(ref, 0) + 1
+        refs = sorted(counts, key=lambda ref: -counts[ref])
+        return " | ".join(open_enums(self.type_of({"$ref": ref}, context="Error", refs=set())) for ref in refs)
 
     def resource_block(
         self,
@@ -333,9 +445,18 @@ class Generator(Operations):
         """
         info = self.spec.get("info", {})
         client_doc = [f"{info.get('title', 'API')} {info.get('version', '')}".strip() + "."]
+        if auth_notes := self.auth_notes():
+            client_doc += ["", *auth_notes]
         base_url = self.base_url()
         client_options = f", base_url={base_url!r}" if base_url else ""
+        if self.error_annotation:
+            client_options += f", error_model={self.error_annotation}"
+        if not base_url and self.constructors:
+            names = ", ".join(f"``{name}()``" for name in self.constructors)
+            client_doc += ["", f"Create it for one of the API's servers: {names}."]
         lines = [f"class {self.class_name}(ClientX{client_options}):", docstring(client_doc, indent=4)]
+        for constructor in self.constructors.values():
+            lines += ["", constructor]
         if rendered.resources and package:
             lines += [""]
             for block in rendered.resources:
@@ -392,6 +513,8 @@ class Generator(Operations):
             models = self.model_code(set(self.definitions))
             base = self.base_code(uses_files=uses_files, uses_lists=uses_lists)
             sections.append("# --- Models ---\n\n\n" + base + (f"\n\n\n{models}" if models else ""))
+        if rendered.auth:
+            sections.append("# --- Auth ---\n\n\n" + "\n\n\n".join(rendered.auth.values()))
         if resources:
             sections.append("# --- Resources ---\n\n\n" + resources)
         sections.append("# --- Client ---\n\n\n" + self.client_code(rendered))
@@ -400,7 +523,7 @@ class Generator(Operations):
     def package(self, name: str) -> dict[str, str]:
         """Return the client as a package, by relative path, like gravitywell.
 
-        ``__init__.py`` exports the client class, ``_client.py``
+        ``__init__.py`` exports the client and auth classes, ``_client.py``
         mounts one resource per tag from ``_resources/``, and ``models/``
         re-exports the models from one private module per tag, plus
         ``_common.py`` for the shared ones and ``_base.py``.
@@ -440,6 +563,12 @@ class Generator(Operations):
             )
             files[f"models/_{module}.py"] = with_imports([doc], body=self.model_code(names), local=private_of)
         files["models/__init__.py"] = self.lazy_models_module(name, model_modules=model_modules, base_names=base_names)
+        auth_of: dict[str, str] = {}
+        if rendered.auth:
+            files["_auth.py"] = with_imports(
+                ["Auth for the API's security schemes."], body="\n\n\n".join(rendered.auth.values()), local={}
+            )
+            auth_of = dict.fromkeys(rendered.auth, f"{name}._auth")
         files["_resources/__init__.py"] = (
             docstring(["The resources the client mounts, one module per tag."], indent=0) + "\n"
         )
@@ -448,8 +577,9 @@ class Generator(Operations):
             code = bare(block.text)
             files[f"_resources/{block.module}.py"] = with_imports([doc], body=code, local=private_of)
         files["_client.py"] = with_imports(
-            [f"The {title} client."], body=self.lazy_client_code(rendered, package=name), local=private_of
+            [f"The {title} client."], body=self.lazy_client_code(rendered, package=name), local=private_of | auth_of
         )
+        exported = [self.class_name, *rendered.auth]
         init = [
             docstring(
                 self.module_doc(f"A client for the {api_name(title)}.") + ["", f"Its models are in ``{name}.models``."],
@@ -457,19 +587,96 @@ class Generator(Operations):
             ),
             "",
         ]
+        if rendered.auth:
+            init.append(f"from {name}._auth import {', '.join(sorted(rendered.auth, key=import_order))}")
         init.append(f"from {name}._client import {self.class_name}")
-        init += ["", "__all__ = [", f"    {self.class_name!r},", "]", ""]
+        init += ["", "__all__ = [", *[f"    {n!r}," for n in sorted(exported, key=str.lower)], "]", ""]
         files["__init__.py"] = "\n".join(init)
         return files
+
+    def auth_notes(self) -> list[str]:
+        notes: list[str] = []
+        for scheme_name, scheme in self.components("securitySchemes").items():
+            scheme = self.resolve(scheme)
+            kind, http = scheme.get("type"), str(scheme.get("scheme", "")).lower()
+            if kind == "http" and http == "basic":
+                notes.append(f"``{scheme_name}``: pass ``auth=(username, password)``.")
+            elif kind in ("oauth2", "openIdConnect"):
+                notes.append(f"``{scheme_name}`` ({kind}): pass an ``httpx2.Auth`` that fetches and sends tokens.")
+            elif kind == "apiKey" and scheme.get("in") == "cookie":
+                notes.append(f"``{scheme_name}``: send the ``{scheme['name']}`` cookie with ``cookies=``.")
+            elif is_user_agent(scheme):
+                notes.append(
+                    "The API asks each client to identify itself: pass ``user_agent=``, such as"
+                    ' ``user_agent="myapp/1.0 (contact@example.com)"``, which goes before ClientX\'s own.'
+                )
+        return notes
 
     def base_url(self) -> str | None:
         """Return the first server's URL, unless it has variables.
 
         A variable's default is often an example, such as a made-up account
-        ID: the client would send its credentials there.
+        ID: the client would send its credentials there. A server with
+        variables gets a constructor instead.
         """
         servers = cast(list[dict[str, Any]], self.spec.get("servers", []))
         if not servers:
             return None
         url = cast(str, servers[0].get("url", ""))
         return url.rstrip("/") + self.api_prefix if re.match(r"https?://", url) and "{" not in url else None
+
+    def server_constructors(self) -> dict[str, str]:
+        """Return a classmethod per server, by name, for a choice of hosts.
+
+        Each server gets one when there are several, or one has variables:
+        ``for_local_console(console_ip, **options)``, named after its
+        description. A variable with an ``enum`` is a ``Literal``, with its
+        default; any other is a required ``str``, as its default is only an
+        example. A relative URL gets none.
+        """
+        servers = cast(list[dict[str, Any]], self.spec.get("servers", []))
+        if len(servers) < 2 and not any(server.get("variables") for server in servers):
+            return {}
+        constructors: dict[str, str] = {}
+        taken = set(CLIENT_NAMES)
+        for number, server in enumerate(servers, 1):
+            url = cast(str, server.get("url", ""))
+            if not re.match(r"https?://|\{", url):
+                continue
+            url = url.rstrip("/") + self.api_prefix
+            description = summary_line(str(server.get("description") or "")).rstrip(".")
+            name = unique(snake(f"for {description}") if description else f"for_server_{number}", taken=taken)
+            required: list[str] = []
+            optional: list[str] = []
+            template = url
+            names = {"cls", "options"}
+            args_doc: list[str] = []
+            for variable_name, variable in cast(dict[str, Any], server.get("variables", {})).items():
+                python_name = unique(field_name(variable_name), taken=names)
+                if variable_doc := " ".join(str(variable.get("description") or "").split()):
+                    args_doc.append(f"    {python_name}: {variable_doc.rstrip('.')}.")
+                template = template.replace(f"{{{variable_name}}}", f"{{{python_name}}}")
+                values = cast(list[Any], variable.get("enum", []))
+                if values:
+                    annotation = f"Literal[{', '.join(repr(str(value)) for value in values)}]"
+                    if variable.get("default") in values:
+                        optional.append(f"{python_name}: {annotation} = {str(variable['default'])!r}")
+                    else:
+                        required.append(f"{python_name}: {annotation}")
+                else:
+                    required.append(f"{python_name}: str")
+            signature = ", ".join(["cls", *required, *optional, "**options: Unpack[ClientXOptions]"])
+            summary = (
+                f"Create a client for the {description}." if description else f"Create a client for server {number}."
+            )
+            doc = [summary, "", f"Its URL is ``{url}``.", *(["", "Args:", *args_doc] if args_doc else [])]
+            url_code = f"f{template!r}" if server.get("variables") else repr(template)
+            constructors[name] = "\n".join(
+                [
+                    "    @classmethod",
+                    f"    def {name}({signature}) -> Self:",
+                    docstring(doc, indent=8),
+                    f"        return cls({url_code}, **options)",
+                ]
+            )
+        return constructors

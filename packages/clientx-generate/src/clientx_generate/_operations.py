@@ -8,7 +8,8 @@
 - Parameters keep their spec order, required ones first. A parameter that isn't
   required defaults to ``None`` and is left out, so the server applies its own
   default, which the docstring mentions. Path placeholders are renamed to the
-  Python names. A header list, and a query list with
+  Python names. A parameter that repeats an API key security scheme is dropped:
+  credentials go through ``auth=``. A header list, and a query list with
   ``explode: false``, are ``CommaSeparated[T]``, sent as one comma-joined
   value.
 - The request body is JSON when the operation accepts it, else multipart or
@@ -135,6 +136,9 @@ class Operations(Schemas):
         # Optional parameters left out of operations that are kept: what
         # ClientX can't express, and the operations it's left out of.
         self.dropped: dict[str, list[str]] = {}
+        # The (where, lowercase name) of each API key scheme's parameter, which
+        # an operation doesn't repeat: credentials go through ``auth=``.
+        self.credential_params: set[tuple[str, str]] = set()
         self.api_prefix = self.shared_prefix()
 
     def operations(self) -> Iterator[tuple[str, str, Schema, list[Any]]]:
@@ -213,6 +217,8 @@ class Operations(Schemas):
         optional: list[str] = []
         template = path
         for (where, wire_name), param in path_first(params, path=path).items():
+            if (where, wire_name.lower()) in self.credential_params:
+                continue
             try:
                 python_name, line, is_required = self.render_parameter(
                     where, wire_name=wire_name, param=param, context=context, taken=taken, args_doc=args_doc
