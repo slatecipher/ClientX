@@ -4,7 +4,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from enum import Enum
-from typing import Annotated, Any, BinaryIO
+from typing import Annotated, Any, BinaryIO, Literal
 
 import httpx2
 import pytest
@@ -208,6 +208,36 @@ def test_the_input_schema_is_compact_and_describes_each_argument() -> None:
     assert tool.output_schema is not None
     assert tool.output_schema["properties"]["children"]["items"] == {"$ref": "#/$defs/Node"}
     assert "Node" in tool.output_schema["$defs"]
+
+
+class Cat(BaseModel):
+    kind: Literal["cat"] = "cat"
+
+
+class Dog(BaseModel):
+    kind: Literal["dog"] = "dog"
+
+
+type Pet = Annotated[Cat | Dog, Field(discriminator="kind")]
+
+
+def test_a_discriminated_unions_schema_has_no_discriminator() -> None:
+    # Its mapping would name the $defs entries written in place.
+    class API(ClientX):
+        @method.post("/pets")
+        def create(self, pet: Annotated[Pet, Json()]) -> Pet:
+            """Add a pet."""
+            ...
+
+    tool = tools_of(API(BASE_URL))["create"]
+    variants = {
+        "anyOf": [
+            {"properties": {"kind": {"const": k, "default": k, "type": "string"}}, "type": "object"}
+            for k in ("cat", "dog")
+        ]
+    }
+    assert tool.input_schema["properties"]["pet"] == variants
+    assert tool.output_schema == variants
 
 
 def test_a_models_fields_are_named_as_in_python_not_by_alias(mock_transport: MockTransport) -> None:
