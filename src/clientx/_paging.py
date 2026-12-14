@@ -152,26 +152,34 @@ class Offset:
     For APIs that take ``?offset=N``, the number of items to skip. Each next
     request's offset is the last one's plus the number of items on its page,
     so it works whatever page size the API picks. An empty page ends the
-    pages.
+    pages, and so does reaching the total, when ``total`` names one: that
+    saves the last request, for an empty page.
 
     Attributes:
         param: The query parameter the offset is sent as. The endpoint may
             declare it, so a caller can start further in.
         items: The path to the page's list of items in the body; ``None``
             when the body is the list.
+        total: The path to the total number of items in the body, as in
+            ``{"data": [...], "totalCount": 450}``; ``None`` for none. A
+            page without an integer there ends only when it's empty.
     """
 
     param: str = "offset"
     items: str | None = "data"
+    total: str | None = None
 
     def next_url(self, response: Response, body: Any) -> URL | None:
-        """Return the next page's URL, or ``None`` after an empty page."""
+        """Return the next page's URL, or ``None`` after the last page."""
         items = _dig(body, self.items)
         if not items:
             return None
         url = response.request.url
-        offset = int(url.params.get(self.param, 0))
-        return url.copy_set_param(self.param, offset + len(items))
+        offset = int(url.params.get(self.param, 0)) + len(items)
+        total = _dig(body, self.total) if self.total is not None else None
+        if isinstance(total, int) and offset >= total:
+            return None
+        return url.copy_set_param(self.param, offset)
 
 
 type Pagination = Cursor | NextUrl | LinkHeader | PageNumber | Offset
