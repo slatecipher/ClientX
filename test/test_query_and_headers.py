@@ -152,6 +152,24 @@ def test_a_list_repeats_its_query_parameter(mock_transport: MockTransport) -> No
     assert [request.url.query.decode() for request in sent] == ["tags=a&tags=b&ids=1&ids=2", ""]
 
 
+type CommaSeparated = Annotated[list[str], PlainSerializer(",".join, return_type=str)]
+
+
+def test_a_serializer_joins_a_list_into_one_value(mock_transport: MockTransport) -> None:
+    class API(ClientX):
+        @method.get("/alerts")
+        def alerts(
+            self,
+            area: Annotated[CommaSeparated, Query()],
+            fields: Annotated[CommaSeparated, Header(alias="X-Fields")],
+        ) -> None: ...
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).alerts(area=["KS", "MO"], fields=["id", "headline"])
+    assert sent[0].url.query == b"area=KS%2CMO"
+    assert sent[0].headers["X-Fields"] == "id,headline"
+
+
 def test_the_clients_own_query_parameters_are_kept(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.get("/items")
