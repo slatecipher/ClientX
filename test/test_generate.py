@@ -107,6 +107,29 @@ def test_an_all_of_reference_becomes_a_base_class(generate: Callable[..., Module
     assert set(shop.Dog.model_fields) == {"name", "barks"}
 
 
+def test_an_all_of_that_narrows_a_bases_items_keeps_their_fields(generate: Callable[..., ModuleType]) -> None:
+    feature = {"type": "object", "properties": {"id": {"type": "string"}, "properties": {"type": "object"}}}
+    collection = {
+        "type": "object",
+        "properties": {"features": {"type": "array", "items": {"$ref": "#/components/schemas/Feature"}}},
+    }
+    narrowed = {"items": {"properties": {"properties": {"$ref": "#/components/schemas/Station"}}}}
+    stations = {"allOf": [{"$ref": "#/components/schemas/Collection"}, {"properties": {"features": narrowed}}]}
+    schemas = {
+        "Feature": feature,
+        "Collection": collection,
+        "Station": {"type": "object", "properties": {"name": {"type": "string"}}},
+        "Stations": stations,
+    }
+    shop = generate(api(schemas=schemas))
+
+    found = shop.Stations.model_validate({"features": [{"id": "KTOP", "properties": {"name": "Topeka"}}]})
+
+    assert isinstance(found.features[0], shop.Feature)
+    assert found.features[0].id == "KTOP"
+    assert isinstance(found.features[0].properties, shop.Station)
+
+
 def test_a_string_enum_becomes_a_str_enum(generate: Callable[..., ModuleType]) -> None:
     shop = generate(api(schemas={"Color": {"type": "string", "enum": ["red", "light-blue"]}}))
 

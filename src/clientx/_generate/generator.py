@@ -510,6 +510,8 @@ class Generator:
         taken: set[str] = set()
         for wire_name, prop in properties.items():
             python_name = unique(field_name(wire_name), taken)
+            if python_name in inherited:
+                prop = self.narrowed_property(bases, wire_name, prop)
             definition.fields.add(python_name)
             line = self.field_line(definition, python_name, wire_name, prop, wire_name in required)
             # An allOf part can narrow a base's field, such as making it
@@ -541,6 +543,32 @@ class Generator:
             properties.update(cast(dict[str, Schema], part.get("properties", {})))
             required.update(cast(list[str], part.get("required", [])))
         return properties, required, bases
+
+    def narrowed_property(self, bases: list[str], wire_name: str, prop: Schema) -> Schema:
+        """Return a property an ``allOf`` arm redeclares, with its base's.
+
+        Both apply, as ``allOf`` says: an inline object that narrows a base's
+        model property, or an array whose inline items narrow its items,
+        becomes a subclass of that model, keeping its fields.
+        """
+        base_prop = self.inherited_property(bases, wire_name)
+        if base_prop is None or not isinstance(prop, dict) or "$ref" in prop:  # pyright: ignore[reportUnnecessaryIsInstance]
+            return prop
+        items = prop.get("items")
+        if isinstance(items, dict) and "$ref" not in items:
+            base_items = self.resolve(base_prop).get("items")
+            if isinstance(base_items, dict) and self.is_model_ref(cast(Schema, base_items)):
+                return {**prop, "items": {"allOf": [base_items, items]}}
+        if prop.get("properties") and self.is_model_ref(base_prop):
+            return {"allOf": [base_prop, prop]}
+        return prop
+
+    def is_model_ref(self, schema: Schema) -> bool:
+        """Return whether ``schema`` refers to a component that's a model."""
+        if self.schema_ref(schema) is None:
+            return False
+        target = self.resolve(schema)
+        return bool(target.get("properties")) or self.is_object_all_of(target)
 
     def extra_lines(self, schema: Schema, definition: Definition) -> list[str]:
         """Return the lines that keep a model's extra keys, if it has any.
