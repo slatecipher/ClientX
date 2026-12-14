@@ -7,8 +7,10 @@ the first request at once, so a bad argument raises at the call; no request is
 sent until the first item is asked for.
 
 Each page is decoded as JSON, and the list at the strategy's ``items`` path
-is validated as ``list[T]``. The strategy then reads the page for the next
-page's URL, or ``None`` after the last page. The next request is the first one
+is validated as ``list[T]``. A page with no items is the last, whatever it
+links to: some APIs link past the end forever, each time to a new URL.
+Otherwise the strategy reads the page for the next page's URL, or ``None``
+after the last page. The next request is the first one
 with only its URL changed, so it keeps the endpoint's headers, timeout, label
 and retry policy, and goes through the client's ``auth=``, retries and event
 hooks like any other.
@@ -47,7 +49,8 @@ class Cursor:
 
     For APIs such as Slack's or Notion's, whose page holds its items and the
     next page's cursor, as in ``{"data": [...], "next_cursor": "abc"}``. A
-    missing, ``null`` or empty cursor ends the pages.
+    missing, ``null`` or empty cursor ends the pages, as does a page with no
+    items.
 
     Attributes:
         param: The query parameter the cursor is sent as. The endpoint may
@@ -76,7 +79,7 @@ class NextUrl:
     For APIs such as Django REST framework's, whose page holds its items and
     the next page's URL, as in ``{"results": [...], "next": "https://..."}``.
     A relative URL is resolved against the page's own. A missing, ``null`` or
-    empty URL ends the pages.
+    empty URL ends the pages, as does a page with no items.
 
     Attributes:
         next: The path to the next page's URL in the body.
@@ -98,7 +101,7 @@ class LinkHeader:
 
     For APIs such as GitHub's and GitLab's, which link the next page in the
     header (RFC 8288) and send the items as the body. A page without a next
-    link ends the pages.
+    link ends the pages, as does a page with no items.
 
     Attributes:
         items: The path to the page's list of items in the body; ``None``
@@ -232,8 +235,9 @@ def iter_items(
         if response.is_error:
             raise_status_error(response, error_adapter)
         body = response.json()
-        yield from items_adapter.validate_python(_dig(body, pagination.items))
-        url = pagination.next_url(response, body)
+        items = items_adapter.validate_python(_dig(body, pagination.items))
+        yield from items
+        url = pagination.next_url(response, body) if items else None
         if url is None:
             return
         check_next_url(url)
@@ -254,9 +258,10 @@ async def aiter_items(
         if response.is_error:
             await araise_status_error(response, error_adapter)
         body = response.json()
-        for item in items_adapter.validate_python(_dig(body, pagination.items)):
+        items = items_adapter.validate_python(_dig(body, pagination.items))
+        for item in items:
             yield item
-        url = pagination.next_url(response, body)
+        url = pagination.next_url(response, body) if items else None
         if url is None:
             return
         check_next_url(url)

@@ -178,13 +178,13 @@ Pick the strategy by how the API points to the next page:
 
 | Strategy | The next page is | It ends after |
 |---|---|---|
-| `Cursor(param="cursor", next="next_cursor", items="data")` | the cursor at `next` in the body, sent back as the `param` query parameter | a page whose cursor is missing, `null` or empty |
-| `NextUrl(next="next", items="results")` | the URL at `next` in the body, as in Django REST framework | a page whose URL is missing, `null` or empty |
-| `LinkHeader(items=None)` | the `rel="next"` URL in the `Link` header, as in GitHub's API | a page without a next link |
+| `Cursor(param="cursor", next="next_cursor", items="data")` | the cursor at `next` in the body, sent back as the `param` query parameter | a page whose cursor is missing, `null` or empty, or an empty page |
+| `NextUrl(next="next", items="results")` | the URL at `next` in the body, as in Django REST framework | a page whose URL is missing, `null` or empty, or an empty page |
+| `LinkHeader(items=None)` | the `rel="next"` URL in the `Link` header, as in GitHub's API | a page without a next link, or an empty page |
 | `PageNumber(param="page", start=1, items="data")` | `?page=` one more than this page's | an empty page |
 | `Offset(param="offset", items="data")` | `?offset=` this page's plus the number of items on it | an empty page |
 
-Use `items=None` when the body is the list itself. `PageNumber` and `Offset` stop on an empty page, not a short one, since some APIs return fewer items than asked for before the end.
+Use `items=None` when the body is the list itself. Every strategy stops on an empty page, whatever it links to, since some APIs link past the end forever, each time to a new URL. None stops on a short page, since some APIs return fewer items than asked for before the end.
 
 Errors:
 
