@@ -38,6 +38,10 @@ How the spec maps to code:
   URL-encoded form fields, else raw ``bytes`` or ``str``. The response is the
   lowest 2xx code's: its JSON schema, ``str`` for text, ``bytes`` for other
   content, ``None`` without content.
+- The first server is the class's ``base_url``, unless its URL has variables.
+  With several servers, or variables, each server gets a constructor, such as
+  ``for_local_console(console_ip, **options)``: a variable's default is never
+  used unless it's one of an ``enum``, as it's often only an example.
 - API key and bearer schemes get an ``httpx2.Auth`` class each.
 
 An operation ClientX can't express (cookie parameters, objects in a query
@@ -88,7 +92,7 @@ MODULE_NAMES = frozenset(
     {"ApiModel", "Annotated", "Any", "Literal", "StrEnum", "BaseModel", "ConfigDict", "Field"}
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
-    | {"CommaSeparated", "PlainSerializer", "join_with_commas"}
+    | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
 )
 STRING_FORMATS = {
     "date": "datetime.date",
@@ -133,6 +137,8 @@ class Generator:
             self.schema_names[name] = unique(pascal(name), self.taken)
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), self.taken)
         self.skipped: list[str] = []
+        # A classmethod per server, by name, when the client has a choice.
+        self.constructors: dict[str, str] = {}
         self.credential_params: set[tuple[str, str]] = set()
 
     def components(self, kind: str) -> dict[str, Any]:
@@ -770,9 +776,10 @@ class Generator:
         client_methods: list[str] = []
         usage: dict[str, set[str | None]] = {}
         attribute_names: set[str] = set()
+        self.constructors = self.server_constructors()
         for tag, operations in sorted(groups.items(), key=lambda kv: (kv[0] is not None, kv[0] or "")):
             prefix = common_prefix([path for path, *_ in operations]) if tag else ""
-            method_taken: set[str] = set()
+            method_taken: set[str] = set() if tag else set(self.constructors)
             methods: list[str] = []
             for path, verb, operation, shared in operations:
                 name = self.method_name(operation, verb, path, tag, method_taken)
@@ -981,7 +988,12 @@ class Generator:
             client_doc += ["", *auth_notes]
         base_url = self.base_url()
         client_options = f", base_url={base_url!r}" if base_url else ""
+        if not base_url and self.constructors:
+            names = ", ".join(f"``{name}()``" for name in self.constructors)
+            client_doc += ["", f"Create it for one of the API's servers: {names}."]
         lines = [f"class {self.class_name}(ClientX{client_options}):", docstring(client_doc, 4)]
+        for constructor in self.constructors.values():
+            lines += ["", constructor]
         if rendered.resources and package:
             lines += [""]
             for block in rendered.resources:
@@ -1113,13 +1125,72 @@ class Generator:
         return notes
 
     def base_url(self) -> str | None:
+        """Return the first server's URL, unless it has variables.
+
+        A variable's default is often an example, such as a made-up account
+        ID: the client would send its credentials there. A server with
+        variables gets a constructor instead.
+        """
         servers = cast(list[dict[str, Any]], self.spec.get("servers", []))
         if not servers:
             return None
         url = cast(str, servers[0].get("url", ""))
-        for name, variable in cast(dict[str, Any], servers[0].get("variables", {})).items():
-            url = url.replace(f"{{{name}}}", str(variable.get("default", "")))
-        return url if re.match(r"https?://", url) else None
+        return url if re.match(r"https?://", url) and "{" not in url else None
+
+    def server_constructors(self) -> dict[str, str]:
+        """Return a classmethod per server, by name, for a choice of hosts.
+
+        Each server gets one when there are several, or one has variables:
+        ``for_local_console(console_ip, **options)``, named after its
+        description. A variable with an ``enum`` is a ``Literal``, with its
+        default; any other is a required ``str``, as its default is only an
+        example. A relative URL gets none.
+        """
+        servers = cast(list[dict[str, Any]], self.spec.get("servers", []))
+        if len(servers) < 2 and not any(server.get("variables") for server in servers):
+            return {}
+        constructors: dict[str, str] = {}
+        taken = set(CLIENT_NAMES)
+        for number, server in enumerate(servers, 1):
+            url = cast(str, server.get("url", ""))
+            if not re.match(r"https?://|\{", url):
+                continue
+            description = summary_line(str(server.get("description") or "")).rstrip(".")
+            name = unique(snake(f"for {description}") if description else f"for_server_{number}", taken)
+            required: list[str] = []
+            optional: list[str] = []
+            template = url
+            names = {"cls", "options"}
+            args_doc: list[str] = []
+            for variable_name, variable in cast(dict[str, Any], server.get("variables", {})).items():
+                python_name = unique(field_name(variable_name), names)
+                if variable_doc := " ".join(str(variable.get("description") or "").split()):
+                    args_doc.append(f"    {python_name}: {variable_doc.rstrip('.')}.")
+                template = template.replace(f"{{{variable_name}}}", f"{{{python_name}}}")
+                values = cast(list[Any], variable.get("enum", []))
+                if values:
+                    annotation = f"Literal[{', '.join(repr(str(value)) for value in values)}]"
+                    if variable.get("default") in values:
+                        optional.append(f"{python_name}: {annotation} = {str(variable['default'])!r}")
+                    else:
+                        required.append(f"{python_name}: {annotation}")
+                else:
+                    required.append(f"{python_name}: str")
+            signature = ", ".join(["cls", *required, *optional, "**options: Unpack[ClientXOptions]"])
+            summary = (
+                f"Create a client for the {description}." if description else f"Create a client for server {number}."
+            )
+            doc = [summary, "", f"Its URL is ``{url}``.", *(["", "Args:", *args_doc] if args_doc else [])]
+            url_code = f"f{template!r}" if server.get("variables") else repr(template)
+            constructors[name] = "\n".join(
+                [
+                    "    @classmethod",
+                    f"    def {name}({signature}) -> Self:",
+                    docstring(doc, 8),
+                    f"        return cls({url_code}, **options)",
+                ]
+            )
+        return constructors
 
 
 def api_name(title: str) -> str:

@@ -343,6 +343,29 @@ def test_the_return_type_is_the_lowest_2xx_response(
 # --- Operations ---
 
 
+def test_servers_with_variables_get_a_constructor_each_and_no_default_host(generate: Callable[..., ModuleType]) -> None:
+    spec = api()
+    spec["servers"] = [
+        {
+            "url": "https://api.example/consoles/{consoleId}/network",
+            "description": "Cloud connector",
+            "variables": {"consoleId": {"default": "EXAMPLE-ID"}},
+        },
+        {
+            "url": "https://{region}.example/network",
+            "description": "Regional host",
+            "variables": {"region": {"enum": ["us", "eu"], "default": "us"}},
+        },
+    ]
+    shop = generate(spec)
+
+    with pytest.raises(TypeError):
+        shop.Shop()
+    assert str(shop.Shop.for_cloud_connector("abc").base_url) == "https://api.example/consoles/abc/network/"
+    assert str(shop.Shop.for_regional_host().base_url) == "https://us.example/network/"
+    assert str(shop.Shop.for_regional_host("eu").base_url) == "https://eu.example/network/"
+
+
 def test_operations_go_on_a_resource_per_tag_with_their_shared_prefix(
     generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
 ) -> None:
