@@ -25,7 +25,7 @@ def main() -> None:
     "--output",
     required=True,
     type=click.Path(path_type=Path),
-    help="The .py file to write the client to.",
+    help="A .py file for one module, or a directory for a package.",
 )
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
 @click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
@@ -33,24 +33,30 @@ def main() -> None:
 def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: bool, strict: bool) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
-    Experimental: the generated code may change.
+    A small spec fits in one module; a large one reads better as a package,
+    with a module per tag. Experimental: the generated code may change.
     """
     document = cast(dict[str, Any], yaml.safe_load(spec.read_text()))
     if not str(document.get("openapi", "")).startswith("3."):
         msg = f"{spec} isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)"
         raise click.ClickException(msg)
-    if output.suffix != ".py":
-        msg = f"{output.name!r} isn't a .py file"
+    if output.suffix != ".py" and not output.name.isidentifier():
+        msg = f"{output.name!r} isn't a valid package name"
         raise click.BadParameter(msg, param_hint="--output")
     if output.exists() and not overwrite:
         msg = f"{output} already exists: pass --overwrite to replace it"
         raise click.ClickException(msg)
     try:
         generator = Generator(document, source=spec.name, class_name=class_name)
-        files = {output: generator.single_module()[""]}
+        if output.suffix == ".py":
+            files = {output: generator.single_module()[""]}
+        else:
+            files = {output / path: code for path, code in generator.package(output.name).items()}
     except UnsupportedError as error:
         raise click.ClickException(f"{spec} can't be generated: {error}") from error
     _report(generator, strict=strict)
+    if output.is_dir():
+        shutil.rmtree(output)
     for path, code in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code)
