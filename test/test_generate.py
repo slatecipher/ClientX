@@ -4,7 +4,6 @@ import json
 import sys
 import typing
 from collections.abc import Callable, Iterator
-from enum import StrEnum
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal, TypeAliasType
@@ -133,11 +132,33 @@ def test_an_all_of_that_narrows_a_bases_items_keeps_their_fields(generate: Calla
     assert isinstance(found.features[0].properties, shop.Station)
 
 
-def test_a_string_enum_becomes_a_str_enum(generate: Callable[..., ModuleType]) -> None:
-    shop = generate(api(schemas={"Color": {"type": "string", "enum": ["red", "light-blue"]}}))
+def test_a_shared_string_enum_is_closed_where_sent_and_open_where_received(
+    generate: Callable[..., ModuleType],
+) -> None:
+    color = {"type": "string", "enum": ["red", "light-blue"]}
+    tone = {"anyOf": [{"$ref": "#/components/schemas/Color"}, {"$ref": "#/components/schemas/Shade"}]}
+    paint = {"type": "object", "properties": {"color": {"$ref": "#/components/schemas/Color"}}}
+    shirt = {
+        "type": "object",
+        "properties": {"color": {"$ref": "#/components/schemas/Color"}, "tone": {"$ref": "#/components/schemas/Tone"}},
+    }
+    paths = {
+        "/paint": {"post": operation("paint", requestBody=json_body({"$ref": "#/components/schemas/Paint"}))},
+        "/shirt": {"get": operation("shirt", responses={"200": json_body({"$ref": "#/components/schemas/Shirt"})})},
+    }
+    schemas = {
+        "Shirt": shirt,
+        "Color": color,
+        "Paint": paint,
+        "Tone": tone,
+        "Shade": {"type": "string", "enum": ["dark"]},
+    }
+    shop = generate(api(paths, schemas))
 
-    assert issubclass(shop.Color, StrEnum)
-    assert shop.Color("light-blue").name == "LIGHT_BLUE"
+    assert shop.Color.__value__ == Literal["red", "light-blue"]
+    assert shop.Shirt.model_validate({"color": "green", "tone": "dark"}).color == "green"
+    with pytest.raises(ValidationError):
+        shop.Paint.model_validate({"color": "green"})
 
 
 @pytest.mark.parametrize(

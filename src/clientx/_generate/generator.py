@@ -12,8 +12,8 @@ How the spec maps to code:
 
 - ``components.schemas`` become pydantic models (objects, with ``allOf``
   references as base classes, and a one-arm ``allOf`` that requires more of
-  its model), ``StrEnum`` classes (string enums) or ``type`` aliases (anything
-  else). Inline objects become models named after where they appear. Models
+  its model) or ``type`` aliases (anything else, string enums as a
+  ``Literal``, opened as ``Name | str`` where received). Inline objects become models named after where they appear. Models
   are ordered so bases come first; a model's reference to a model not yet
   defined is quoted, and the model rebuilt after all are defined. An alias's
   value is evaluated lazily, so it names later models unquoted.
@@ -129,7 +129,7 @@ CLIENT_NAMES = frozenset(dir(httpx2.Client)) | frozenset(dir(ClientX))
 RESOURCE_NAMES = frozenset(dir(Resource))
 # Names the generated module defines or imports, which a schema can't take.
 MODULE_NAMES = frozenset(
-    {"ApiModel", "Annotated", "Any", "Literal", "StrEnum", "BaseModel", "ConfigDict", "Field"}
+    {"ApiModel", "Annotated", "Any", "Literal", "BaseModel", "ConfigDict", "Field"}
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
     | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
@@ -196,6 +196,12 @@ class Generator:
             self.schema_names[name] = unique(pascal(name), self.taken)
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), self.taken)
         self.with_async = with_async
+        # Known up front, so a reference before its definition is opened too.
+        self.enum_names = {
+            self.schema_names[spec_name]
+            for spec_name, schema in self.components("schemas").items()
+            if isinstance(schema, dict) and is_string_enum(cast(Schema, schema))
+        }
         self.async_class_name = unique(f"Async{self.class_name}", self.taken) if with_async else ""
         if error_model is not None and error_model not in self.schema_names:
             raise UnsupportedError(f"no schema named {error_model!r} for --error-model")
@@ -277,10 +283,18 @@ class Generator:
         # A model or enum drops its schema's nullable: references keep it.
         target = self.resolve(schema)
         nullable = target.get("nullable") is True or "null" in (target.get("type") or [])
-        return (
+        is_enum = name in self.enum_names
+        annotation = (
             f"⟦{name}⟧ | None"
-            if nullable and self.definitions.get(name, Definition(name, "", [])).kind != "alias"
+            if nullable and (is_enum or self.definitions.get(name, Definition(name, "", [])).kind != "alias")
             else f"⟦{name}⟧"
+        )
+        # A shared enum is closed where it's sent, and open where received, as
+        # an inline one is.
+        return (
+            f"⟪{annotation}¦{annotation.replace(' | None', '')} | str{' | None' if nullable else ''}⟫"
+            if is_enum
+            else annotation
         )
 
     def composite_type(self, schema: Schema, context: str, refs: set[str], nullable: bool) -> str | None:
@@ -333,7 +347,8 @@ class Generator:
             parts = [*parts, "None"]
         flat: list[str] = []
         for part in parts:
-            for arm in part.split(" | ") if "[" not in part else [part]:
+            # A bracket or an enum's marker holds a | of its own.
+            for arm in part.split(" | ") if not any(c in part for c in "[⟪") else [part]:
                 if arm not in flat:
                     flat.append(arm)
         if "Any" in flat:
@@ -353,9 +368,8 @@ class Generator:
         if name in self.definitions:
             return
         schema = schema if isinstance(schema, dict) else {}  # pyright: ignore[reportUnnecessaryIsInstance]
-        enum = cast(list[Any], schema.get("enum", []))
         is_object = schema.get("type") == "object" or "properties" in schema
-        if enum and all(isinstance(value, str) for value in enum) and declared_type(schema) in (None, "string"):
+        if is_string_enum(schema):
             self.define_enum(name, schema)
         elif (
             (is_object and (not schema.get("additionalProperties") or schema.get("properties")))
@@ -502,16 +516,17 @@ class Generator:
         return bool(target.get("properties")) or self.is_object_all_of(target)
 
     def define_enum(self, name: str, schema: Schema) -> None:
-        lines = [f"class {name}(StrEnum):"]
+        """Define a string enum as a ``Literal`` alias.
+
+        Not a ``StrEnum``: a reference where a response is decoded is opened
+        as ``Name | str``, which Pydantic would decode a known value of as a
+        plain ``str`` anyway.
+        """
+        values = ", ".join(repr(value) for value in cast(list[str], schema["enum"]))
+        lines = [f"type {name} = Literal[{values}]"]
         if description := schema.get("description"):
-            lines.append(docstring([summary_line(description)], 4))
-        taken: set[str] = set()
-        for value in cast(list[str], schema["enum"]):
-            member = snake(value).upper().rstrip("_") or "EMPTY"
-            if not member.isidentifier():
-                member = f"V_{member}"
-            lines.append(f"    {unique(member, taken)} = {value!r}")
-        self.definitions[name] = Definition(name, "enum", lines)
+            lines = [f"# {line}" for line in textwrap.wrap(summary_line(description), 78)] + lines
+        self.definitions[name] = Definition(name, "alias", lines)
 
     def define_model(self, name: str, schema: Schema) -> None:
         definition = Definition(name, "model", [])
@@ -1671,6 +1686,12 @@ def declared_type(schema: Schema) -> str | None:
         others = [t for t in cast(list[str], types) if t != "null"]
         return others[0] if len(others) == 1 else None
     return types if isinstance(types, str) else None
+
+
+def is_string_enum(schema: Schema) -> bool:
+    """Return whether a component schema is an enum of strings."""
+    enum = cast(list[Any], schema.get("enum", []))
+    return bool(enum) and all(isinstance(value, str) for value in enum) and declared_type(schema) in (None, "string")
 
 
 def enum_type(values: list[Any], declared: str | None) -> str:
