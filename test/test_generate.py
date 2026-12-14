@@ -155,6 +155,48 @@ def test_an_enum_is_open_where_its_received_and_closed_where_its_sent(generate: 
         shop.Shop().create_device(mode="rebooting", device_create=shop.DeviceCreate(state="on"))
 
 
+PETS = {
+    "Pet": {
+        "type": "object",
+        "required": ["petType", "name"],
+        "properties": {"petType": {"type": "string"}, "name": {"type": "string"}},
+        "discriminator": {
+            "propertyName": "petType",
+            "mapping": {"cat": "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"},
+        },
+    },
+    "Cat": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"properties": {"lives": {"type": "integer"}}}]},
+    "Dog": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"properties": {"barks": {"type": "boolean"}}}]},
+}
+PET = {"$ref": "#/components/schemas/Pet"}
+
+
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_a_discriminated_schema_decodes_each_variant_and_keeps_an_unknown_one(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], package: bool
+) -> None:
+    paths = {
+        "/pets": {
+            "get": operation("listPets", tag="pets", responses={"200": json_body({"type": "array", "items": PET})}),
+            "post": operation("createPet", tag="pets", requestBody=json_body(PET), responses=OK),
+        }
+    }
+    shop = generate(api(paths, PETS), package=package)
+    models = importlib.import_module(f"{shop.__name__}.models") if package else shop
+    answer = [{"petType": "cat", "name": "Tom", "lives": 9}, {"petType": "bird", "name": "Tweety", "wings": 2}]
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent, json=answer))
+
+    cat, bird = client.pets.list_pets()
+    client.pets.create(models.Dog(pet_type="dog", name="Rex", barks=True))
+
+    assert isinstance(cat, models.Cat) and cat.lives == 9
+    assert isinstance(bird, models.OtherPet) and bird.model_dump() == answer[1]
+    assert json.loads(sent[1].content) == {"petType": "dog", "name": "Rex", "barks": True}
+    with pytest.raises(ArgumentError):
+        client.pets.create(models.OtherPet(pet_type="bird", name="Tweety"))
+
+
 def test_any_other_schema_becomes_a_type_alias(generate: Callable[..., ModuleType]) -> None:
     shop = generate(api(schemas={"Tags": {"type": "array", "items": {"type": "string"}}}))
 

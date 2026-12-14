@@ -17,6 +17,10 @@ How the spec maps to code:
   are ordered so bases come first; a model's reference to a model not yet
   defined is quoted, and the model rebuilt after all are defined. An alias's
   value is evaluated lazily, so it names later models unquoted.
+- A schema with a ``discriminator`` makes each variant a model with a
+  ``Literal`` tag; a reference to it is ``Any<Name>``, a discriminated union,
+  where it's sent, and ``Received<Name>``, which also decodes an unknown variant
+  into ``Other<Name>``, where it's received.
 - An inline enum is a ``Literal``, open (``Literal[...] | str``) in a model a
   response reaches, and closed in parameters and models only sent.
 - A property that isn't required defaults to ``None``. An endpoint with a
@@ -85,9 +89,35 @@ from clientx._generate.names import (
 
 type Schema = dict[str, Any]
 
-# An inline enum, written ``⟪Literal[...]¦str⟫`` until it's known whether it's
-# received, where it's open (``Literal[...] | str``), or only sent: closed.
+# A type with a closed and an open form, written ``⟪closed¦open⟫`` until it's
+# known whether it's received, where it's open, or only sent: closed. An inline
+# enum's open form is ``Literal[...] | str``; a discriminated union's, a union
+# that also takes an unknown variant.
 ENUM_TOKEN = re.compile("⟪([^¦⟫]*)¦([^⟫]*)⟫")
+# The tag a union's callable discriminator gives a variant it doesn't know.
+OTHER_TAG = "__other__"
+
+
+@dataclass
+class Group:
+    """A discriminated schema and its variants.
+
+    Attributes:
+        name: The schema's Python name: a base model, or a ``oneOf`` alias.
+        prop: The tag property's name in the API.
+        variants: Each variant's Python name, with the tags that select it.
+        closed: The union alias sent, ``Any<name>``.
+        received: The union alias received, ``Received<name>``.
+        other: The model an unknown variant decodes into, ``Other<name>``.
+    """
+
+    name: str
+    prop: str
+    variants: dict[str, list[str]]
+    closed: str = ""
+    received: str = ""
+    other: str = ""
+
 
 HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch")
 BUILTIN_NAMES = frozenset(dir(builtins))
@@ -99,6 +129,7 @@ MODULE_NAMES = frozenset(
     | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
     | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
     | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
+    | {"Discriminator", "Tag", "cast", "variant_of"}
 )
 STRING_FORMATS = {
     "date": "datetime.date",
@@ -148,6 +179,11 @@ class Generator:
         self.api_prefix = self.shared_prefix()
         # The definitions a response names, whose enums are open.
         self.received: set[str] = set()
+        self.groups = self.discriminated_groups()
+        # Each variant's tag property and the tags that select it.
+        self.variant_tags = {
+            variant: (group.prop, tags) for group in self.groups.values() for variant, tags in group.variants.items()
+        }
         self.credential_params: set[tuple[str, str]] = set()
 
     def components(self, kind: str) -> dict[str, Any]:
@@ -202,6 +238,10 @@ class Generator:
         return composite if composite is not None else self.plain_type(schema, types, context, refs, nullable)
 
     def ref_type(self, schema: Schema, name: str, refs: set[str]) -> str:
+        if (group := self.groups.get(name)) is not None:
+            self.define_group(group)
+            refs.update({group.closed, group.received})
+            return f"⟪⟦{group.closed}⟧¦⟦{group.received}⟧⟫"
         refs.add(name)
         # A model or enum drops its schema's nullable: references keep it.
         target = self.resolve(schema)
@@ -214,6 +254,8 @@ class Generator:
 
     def composite_type(self, schema: Schema, context: str, refs: set[str], nullable: bool) -> str | None:
         """Return the annotation for a ``const``, ``enum`` or combinator."""
+        if "x-clientx-tags" in schema:  # A variant's tag, from its group.
+            return f"Literal[{', '.join(repr(tag) for tag in schema['x-clientx-tags'])}]"
         if "const" in schema:
             return self.union([f"Literal[{schema['const']!r}]"], nullable)
         if "enum" in schema:
@@ -288,6 +330,8 @@ class Generator:
             (is_object and not schema.get("additionalProperties"))
             or self.is_object_all_of(schema)
             or self.narrows_one_model(schema)
+            # A variant is a model of its own, whose tag selects it.
+            or (name in self.variant_tags and (is_object or "allOf" in schema))
         ):
             self.define_model(name, schema)
         else:
@@ -317,6 +361,103 @@ class Generator:
                 return False
         return True
 
+    def discriminated_groups(self) -> dict[str, Group]:
+        """Return each schema with a ``discriminator``, by Python name.
+
+        A schema ``group_targets`` finds no variants for is left as it is.
+        """
+        groups: dict[str, Group] = {}
+        for spec_name, raw in self.components("schemas").items():
+            schema = cast(Schema, raw) if isinstance(raw, dict) else {}
+            discriminator: Any = schema.get("discriminator")
+            prop = cast(Schema, discriminator).get("propertyName") if isinstance(discriminator, dict) else None
+            if not isinstance(prop, str):
+                continue
+            variants: dict[str, list[str]] = {}
+            for tag, target in self.group_targets(spec_name, schema, prop):
+                if target in self.schema_names and target != spec_name:
+                    variants.setdefault(self.schema_names[target], []).append(tag)
+            if variants:
+                groups[self.schema_names[spec_name]] = Group(self.schema_names[spec_name], prop, variants)
+        return groups
+
+    def group_targets(self, spec_name: str, schema: Schema, prop: str) -> list[tuple[str, str]]:
+        """Return a discriminated schema's variants, as ``(tag, schema name)``.
+
+        They come from the ``mapping``, or else the ``oneOf`` arms, each
+        selected by its tag's ``const`` or else its name, or else the schemas
+        whose ``allOf`` refers to it, by name, as OpenAPI says.
+        """
+        mapping = cast(dict[str, str], schema["discriminator"].get("mapping", {}))
+        if mapping:
+            return [(tag, target.rsplit("/", 1)[-1]) for tag, target in mapping.items()]
+        arms = cast(list[Schema], schema.get("oneOf") or schema.get("anyOf") or [])
+        if arms:
+            targets: list[tuple[str, str]] = []
+            for arm in arms:
+                if (ref := arm.get("$ref", "")).startswith("#/components/schemas/"):
+                    target = ref.rsplit("/", 1)[1]
+                    const = self.resolve(arm).get("properties", {}).get(prop, {}).get("const")
+                    targets.append((const if isinstance(const, str) else target, target))
+            return targets
+        own = f"#/components/schemas/{spec_name}"
+        return [
+            (other, other)
+            for other, other_schema in self.components("schemas").items()
+            if any(arm.get("$ref") == own for arm in cast(list[Schema], other_schema.get("allOf", [])))
+        ]
+
+    def define_group(self, group: Group) -> None:
+        """Define a discriminated schema's unions and its unknown variant.
+
+        ``Any<name>``, sent, is a closed discriminated union. ``Received<name>``
+        also decodes a variant it doesn't know into ``Other<name>``, a
+        subclass that keeps every field, so a variant a newer server adds
+        doesn't fail the response.
+        """
+        if group.closed:
+            return
+        group.closed = unique(f"Any{group.name}", self.taken)
+        group.received = unique(f"Received{group.name}", self.taken)
+        group.other = unique(f"Other{group.name}", self.taken)
+        spec_names = {python: spec for spec, python in self.schema_names.items()}
+        for variant in group.variants:
+            self.define_component(spec_names[variant], self.components("schemas")[spec_names[variant]])
+        self.define_component(spec_names[group.name], self.components("schemas")[spec_names[group.name]])
+        attribute = field_name(group.prop)
+        variants = sorted(group.variants)
+        is_model = self.definitions[group.name].kind == "model"
+        other_lines = [
+            f"class {group.other}({f'⟦{group.name}⟧' if is_model else 'ApiModel'}):",
+            docstring([f"A {group.name} of a kind this client doesn't know, with every field kept."], 4),
+            "",
+            '    model_config = ConfigDict(extra="allow")',
+        ]
+        if not is_model:
+            alias = f", Field(alias={group.prop!r})" if attribute != group.prop else ""
+            other_lines.append(f"    {attribute}: Annotated[str{alias}]" if alias else f"    {attribute}: str")
+        self.definitions[group.other] = Definition(
+            group.other, "model", other_lines, bases={group.name} if is_model else set(), fields={attribute}
+        )
+        union = " | ".join(f"⟦{variant}⟧" for variant in variants)
+        self.definitions[group.closed] = Definition(
+            group.closed,
+            "alias",
+            [f"type {group.closed} = Annotated[{union}, Field(discriminator={attribute!r})]"],
+            refs=set(variants),
+        )
+        tags = {tag: variant for variant, variant_tags in group.variants.items() for tag in variant_tags}
+        tagged = " | ".join(
+            [*(f"Annotated[⟦{v}⟧, Tag({v!r})]" for v in variants), f"Annotated[⟦{group.other}⟧, Tag({OTHER_TAG!r})]"]
+        )
+        selector = f"lambda value: variant_of(value, {group.prop!r}, {attribute!r}, {tags!r})"
+        self.definitions[group.received] = Definition(
+            group.received,
+            "alias",
+            [f"type {group.received} = Annotated[{tagged}, Discriminator({selector})]"],
+            refs={*variants, group.other},
+        )
+
     def narrows_one_model(self, schema: Schema) -> bool:
         """Return whether a one-arm ``allOf`` of a model adds ``required``.
 
@@ -345,6 +486,10 @@ class Generator:
         definition = Definition(name, "model", [])
         self.definitions[name] = definition  # Before the fields, for cycles.
         properties, required, bases = self.model_parts(schema)
+        if name in self.variant_tags:  # Its tag is a Literal, and required.
+            prop, tags = self.variant_tags[name]
+            properties[prop] = {"x-clientx-tags": tags}
+            required.add(prop)
         # A field a base declares and this schema requires is declared again,
         # required.
         for wire_name in sorted(required - properties.keys()):
@@ -354,7 +499,9 @@ class Generator:
         spec_names = {python: spec for spec, python in self.schema_names.items()}
         for base in bases:  # Defined first, for their field names.
             self.define_component(spec_names[base], self.components("schemas")[spec_names[base]])
-        inherited = set[str]().union(*(self.definitions[base].fields for base in bases))
+        # From the spec rather than the bases' definitions: a base can still
+        # be being defined, when its fields lead back to this model.
+        inherited = set[str]().union(*(self.field_names_of(base) for base in bases))
         definition.fields = set(inherited)
         lines = [f"class {name}({', '.join(f'⟦{base}⟧' for base in bases) or 'ApiModel'}):"]
         body: list[str] = []
@@ -366,8 +513,10 @@ class Generator:
             definition.fields.add(python_name)
             line = self.field_line(definition, python_name, wire_name, prop, wire_name in required)
             # An allOf part can narrow a base's field, such as making it
-            # required, which pydantic allows and pyright reports.
-            ignore = "  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]"
+            # required, which pydantic allows and pyright reports. fmt: skip
+            # keeps the line whole, so the ignore stays on the line pyright
+            # reports.
+            ignore = "  # fmt: skip  # pyright: ignore[reportIncompatibleVariableOverride, reportGeneralTypeIssues]"
             body.append(line + (ignore if python_name in inherited else ""))
         definition.lines = lines + (body or ["    pass"])
 
@@ -391,6 +540,23 @@ class Generator:
             properties.update(cast(dict[str, Schema], part.get("properties", {})))
             required.update(cast(list[str], part.get("required", [])))
         return properties, required, bases
+
+    def field_names_of(self, name: str, seen: frozenset[str] = frozenset()) -> set[str]:
+        """Return a model's field names, its bases' included, from the spec.
+
+        A base already in ``seen`` is skipped, so an ``allOf`` cycle ends here
+        and ``ordered_definitions`` reports it.
+        """
+        spec_names = {python: spec for spec, python in self.schema_names.items()}
+        if name in seen:
+            return set()
+        if name not in spec_names:
+            return set(self.definitions[name].fields) if name in self.definitions else set()
+        properties, _, bases = self.model_parts(self.components("schemas")[spec_names[name]])
+        names = {field_name(wire_name) for wire_name in properties}
+        if name in self.variant_tags:
+            names.add(field_name(self.variant_tags[name][0]))
+        return names.union(*(self.field_names_of(base, seen | {name}) for base in bases))
 
     def inherited_property(self, bases: list[str], wire_name: str) -> Schema | None:
         """Return the schema of a property one of ``bases`` declares."""
@@ -998,8 +1164,8 @@ class Generator:
             modules[-1].update(component)
         return modules
 
-    def base_code(self, uses_files: bool, uses_lists: bool = False) -> str:
-        """Return the base model, and ``FileContent`` and ``CommaSeparated``."""
+    def base_code(self, uses_files: bool, uses_lists: bool = False, uses_variants: bool = False) -> str:
+        """Return the base model, and the helpers the client uses."""
         parts = [
             "class ApiModel(BaseModel):\n"
             '    """Base for the API\'s models: built from and dumped to its field names."""\n\n'
@@ -1019,6 +1185,17 @@ class Generator:
             parts.append(
                 "# A list sent as one comma-joined value, as in ``area=KS,MO``.\n"
                 "type CommaSeparated[T] = Annotated[list[T], PlainSerializer(join_with_commas, return_type=str)]"
+            )
+        if uses_variants:
+            parts.append(
+                "def variant_of(value: Any, key: str, attribute: str, variants: dict[str, str]) -> str:\n"
+                '    """Return the variant a value\'s tag selects, or ``__other__``."""\n'
+                "    if isinstance(value, dict):\n"
+                "        data = cast(dict[str, Any], value)\n"
+                "        tag = data.get(key, data.get(attribute))\n"
+                "    else:\n"
+                "        tag = getattr(value, attribute, None)\n"
+                f"    return variants.get(tag, {OTHER_TAG!r}) if isinstance(tag, str) else {OTHER_TAG!r}"
             )
         return "\n\n\n".join(parts)
 
@@ -1080,9 +1257,10 @@ class Generator:
         uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
         uses_lists = "CommaSeparated[" in resources or any("CommaSeparated[" in m for m in rendered.client_methods)
         sections: list[str] = []
+        uses_variants = any(group.closed for group in self.groups.values())
         if self.definitions or uses_files or uses_lists:
             models = self.model_code(set(self.definitions))
-            base = self.base_code(uses_files, uses_lists)
+            base = self.base_code(uses_files, uses_lists, uses_variants)
             sections.append("# --- Models ---\n\n\n" + base + (f"\n\n\n{models}" if models else ""))
         if rendered.auth:
             sections.append("# --- Auth ---\n\n\n" + "\n\n\n".join(rendered.auth.values()))
@@ -1105,7 +1283,13 @@ class Generator:
         texts = [block.text for block in rendered.resources] + rendered.client_methods
         uses_files = any("FileContent" in text for text in texts)
         uses_lists = any("CommaSeparated[" in text for text in texts)
-        base_names = ["ApiModel", *(["FileContent"] if uses_files else []), *(["CommaSeparated"] if uses_lists else [])]
+        uses_variants = any(group.closed for group in self.groups.values())
+        base_names = [
+            "ApiModel",
+            *(["FileContent"] if uses_files else []),
+            *(["CommaSeparated"] if uses_lists else []),
+            *(["variant_of"] if uses_variants else []),
+        ]
         model_modules: dict[str, set[str]] = {}
         for definition_name, module in rendered.placement.items():
             model_modules.setdefault(module, set()).add(definition_name)
@@ -1117,7 +1301,9 @@ class Generator:
         private_of = {n: f"{name}.models._{m}" for m, names in model_modules.items() for n in names}
         private_of |= dict.fromkeys(base_names, f"{name}.models._base")
         files["models/_base.py"] = with_imports(
-            ["The base of every model, and what models share."], self.base_code(uses_files, uses_lists), {}
+            ["The base of every model, and what models share."],
+            self.base_code(uses_files, uses_lists, uses_variants),
+            {},
         )
         tag_of_module = {block.module: block.tag for block in rendered.resources}
         for module, names in sorted(model_modules.items()):
@@ -1269,7 +1455,7 @@ def enum_type(values: list[Any], declared: str | None) -> str:
     literal = f"Literal[{', '.join(repr(value) for value in converted)}]"
     for kind in (str, int):
         if all(type(value) is kind for value in converted):
-            return f"⟪{literal}¦{kind.__name__}⟫"
+            return f"⟪{literal}¦{literal} | {kind.__name__}⟫"
     return literal
 
 
@@ -1280,7 +1466,7 @@ def closed_enums(text: str) -> str:
 
 def open_enums(text: str) -> str:
     """Return ``text`` with each inline enum open to new values, as received."""
-    return ENUM_TOKEN.sub(r"\1 | \2", text)
+    return ENUM_TOKEN.sub(r"\2", text)
 
 
 def convert_enum_value(value: Any, declared: str | None) -> Any:
