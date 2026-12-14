@@ -218,8 +218,9 @@ class Generator:
             raise UnsupportedError(f"no schema named {error_model!r} for --error-model")
         self.error_model = error_model
         self.skipped: list[str] = []
-        # Optional parameters left out of an operation that's kept.
-        self.dropped: list[str] = []
+        # Optional parameters left out of operations that are kept: what
+        # ClientX can't express, and the operations it's left out of.
+        self.dropped: dict[str, list[str]] = {}
         # Anything else worth a warning, such as webhooks, which aren't
         # generated, or a module too large for type checkers.
         self.warnings: list[str] = []
@@ -323,10 +324,14 @@ class Generator:
             if combinator in schema:
                 arms = cast(list[Schema], schema[combinator])
                 nullable = nullable or any(arm.get("type") == "null" for arm in arms)
+                # An arm is named by its title, if every arm has a different
+                # one, or else numbered.
+                values = [arm for arm in arms if arm.get("type") != "null"]
+                titles = [pascal(str(arm.get("title", ""))) for arm in values]
+                if "" in titles or len(set(titles)) < len(titles):
+                    titles = [str(index) for index in range(1, len(values) + 1)]
                 parts = [
-                    self.type_of(arm, f"{context}{index}", refs)
-                    for index, arm in enumerate(arms, 1)
-                    if arm.get("type") != "null"
+                    self.type_of(arm, f"{context}{title}", refs) for title, arm in zip(titles, values, strict=True)
                 ]
                 return self.union(parts, nullable)
         if "allOf" in schema:
@@ -805,7 +810,9 @@ class Generator:
         With ``paging``, it's the operation's ``iter_`` twin, which yields the
         items of every page.
         """
-        context = pascal(name)
+        # Inline models are named after the operationId, which is unique in
+        # the spec, so two resources' ``create`` don't number their models.
+        context = pascal(operation.get("operationId") or name)
         taken = {"self"}
         args_doc: list[str] = []
         required, optional, template = self.render_parameters(path, verb, operation, shared, context, taken, args_doc)
@@ -1120,12 +1127,12 @@ class Generator:
         return required, optional
 
     def leave_out(self, label: str, error: str) -> None:
-        """Record an optional parameter left out, once.
+        """Record an optional parameter left out, once per operation.
 
         An ``iter_`` twin renders the same parameters again.
         """
-        if (message := f"{label}: left out optional {error}") not in self.dropped:
-            self.dropped.append(message)
+        if label not in (labels := self.dropped.setdefault(error, [])):
+            labels.append(label)
 
     def holds_object(self, raw: Schema, seen: frozenset[str] = frozenset()) -> bool:
         """Return whether a value of ``raw`` can be or contain an object.
@@ -1569,7 +1576,7 @@ class Generator:
             lines += [f"- {line}" for line in self.skipped]
         if self.dropped:
             lines += ["", "Optional parameters left out, which ClientX can't express:", ""]
-            lines += [f"- {line}" for line in self.dropped]
+            lines += [f"- {error}: {', '.join(labels)}" for error, labels in self.dropped.items()]
         return lines
 
     def single_module(self) -> dict[str, str]:

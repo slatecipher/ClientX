@@ -311,6 +311,27 @@ def test_an_alias_can_name_models_defined_after_it(generate: Callable[..., Modul
     assert models.Wrapped.__value__ is models.State
 
 
+def test_inline_models_are_named_after_the_operation_and_union_arms_after_their_titles(
+    generate: Callable[..., ModuleType],
+) -> None:
+    user = {"title": "User", "type": "object", "properties": {"login": {"type": "string"}}}
+    team = {"title": "Team", "type": "object", "properties": {"slug": {"type": "string"}}}
+    reviewer = {"type": "object", "properties": {"reviewer": {"oneOf": [user, team, {"type": "null"}]}}}
+    paths = {
+        f"/{tag}": {"post": operation(f"{tag}/create", tag=tag, requestBody=json_body(reviewer))}
+        for tag in ("issues", "pulls")
+    }
+    shop = generate(api(paths, openapi="3.1.0"))
+
+    names = {
+        "IssuesCreateRequest",
+        "PullsCreateRequest",
+        "IssuesCreateRequestReviewerUser",
+        "IssuesCreateRequestReviewerTeam",
+    }
+    assert names <= set(vars(shop))
+
+
 @pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
 def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., ModuleType], package: bool) -> None:
     account = {"anyOf": [{"type": "string"}, {"$ref": "#/components/schemas/Account"}], "nullable": True}
@@ -714,8 +735,8 @@ def test_an_optional_parameter_that_cant_be_sent_is_left_out_and_strict_passes(
     shop = generate(spec)
 
     assert result.exit_code == 0, result.output
-    assert "warning: listTags: left out optional object in the query string ('filter')" in result.stderr
-    assert "left out optional object in the query string ('filter')" in (shop.__doc__ or "")
+    assert "warning: left out optional object in the query string ('filter') in listTags" in result.stderr
+    assert "- object in the query string ('filter'): listTags" in (shop.__doc__ or "")
     assert list(inspect.signature(shop.Shop.list_tags).parameters) == ["self", "limit"]
 
 
@@ -948,12 +969,12 @@ def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_woul
     assert list(inspect.signature(type(shop.Shop.store).create_customer).parameters) == ["self", "name"]
     assert list(inspect.signature(type(shop.Shop.store).list_charges).parameters) == ["self"]
     for warning in (
-        "createCustomer: left out optional object in a URL-encoded form ('metadata')",
-        "createCustomer: left out optional deepObject list in a URL-encoded form ('expand')",
-        "listCharges: left out optional object in the query string ('created')",
-        "listCharges: left out optional deepObject list in the query string ('expand')",
+        "object in a URL-encoded form ('metadata') in createCustomer",
+        "deepObject list in a URL-encoded form ('expand') in createCustomer",
+        "object in the query string ('created') in listCharges",
+        "deepObject list in the query string ('expand') in listCharges",
     ):
-        assert f"warning: {warning}" in result.stderr
+        assert f"warning: left out optional {warning}" in result.stderr
 
 
 def test_a_module_too_large_to_type_check_is_warned_about(

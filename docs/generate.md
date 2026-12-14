@@ -228,7 +228,7 @@ with Shop(auth=TokenAuth(token)) as shop:
 | A schema with a `discriminator`, such as `Pet` with variants `Cat` and `Dog` | Each variant a model whose tag is a `Literal`, such as `pet_type: Literal["cat"]`. A reference to `Pet` is `AnyPet`, a discriminated union, where it's sent, and `ReceivedPet` where it's received: that union also decodes a variant it doesn't know into `OtherPet`, which keeps every field, so a variant the API adds later doesn't fail the response. The variants come from the `mapping`, or else the `oneOf` arms, or else the schemas whose `allOf` names `Pet`. |
 | An `enum` | A `Literal`: a string enum in `components.schemas` is a `type` alias of one, such as `type Color = Literal["red", "blue"]`, opened as `Color | str` where it's received. An `enum` is a `Literal`, its values converted to the schema's declared `type`, since servers send what the type says: `"2"` in an `integer` enum is `2`. An enum of non-integer numbers is `float`, which a `Literal` can't hold. In a model a response reaches, an enum is open, as in `Literal["pending", "shipped"] | str`, so a value the API adds later still decodes; parameters and models that are only sent keep it closed, so a typo fails before sending. |
 | Any other schema in `components.schemas` | A `type` alias, such as `type Tags = list[str]`. |
-| An inline object | A model named after where it appears, such as `OrderShipTo` for `Order.shipTo`. |
+| An inline object | A model named after where it appears, such as `OrderShipTo` for `Order.shipTo`, or `CreateOrderRequest` for `createOrder`'s body, after the `operationId`. An object in a `oneOf` or `anyOf` is named by its `title` if every one there has a different one, as in `ReviewerUser` and `ReviewerTeam`, and numbered otherwise. |
 | A property that isn't required | A field that defaults to `None`. |
 | An operation's first tag | A [resource](resources.md) for that tag, named without a parenthetical (`Access Control (ACL Rules)` is `access_control`), with the path segments all its operations share as its prefix. An operation without a tag goes on the client, unless the spec has no tags at all: then each path's first segment is its resource, such as `alerts` for `/alerts/active`. |
 | `operationId` | The method's name, in snake_case and without the tag's word (`createOrder` on `orders` is `create`), unless that leaves a builtin, a keyword, a name already taken, or nothing (`listOrders` stays `list_orders`). |
@@ -274,7 +274,7 @@ Each resource is mounted with [`lazy_resource`](resources.md#loading-a-resource-
 
 ## What isn't generated
 
-An operation ClientX can't express is skipped, with a warning, and listed in the generated module's docstring. When what ClientX can't express is an optional parameter, only that parameter is left out, with a warning and a line in the docstring, and the operation is kept: leave it out and the server uses its default. Here's what ClientX can't express:
+An operation ClientX can't express is skipped, with a warning, and listed in the generated module's docstring. When what ClientX can't express is an optional parameter, only that parameter is left out, with a line in the docstring and one warning for all the operations it's left out of, and the operation is kept: leave it out and the server uses its default. Here's what ClientX can't express:
 
 - A cookie parameter.
 - An object in the query string, or a union that can hold one, such as an integer or a `{gt, lt}` range.

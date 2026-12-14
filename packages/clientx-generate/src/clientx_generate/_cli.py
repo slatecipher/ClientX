@@ -114,8 +114,13 @@ def _report(generator: Generator, *, strict: bool) -> None:
     label = "error: can't generate" if strict else "warning: skipped"
     for skipped in generator.skipped:
         click.echo(f"{label} {skipped}", err=True)
-    for dropped in [*generator.dropped, *generator.warnings]:
-        click.echo(f"warning: {dropped}", err=True)
+    # One line per parameter left out, as a spec such as Stripe's leaves the
+    # same one out of hundreds of operations; the docstring lists them all.
+    for error, labels in generator.dropped.items():
+        more = f" and {len(labels) - 3} more" if len(labels) > 3 else ""  # noqa: PLR2004 - names shown
+        click.echo(f"warning: left out optional {error} in {', '.join(labels[:3])}{more}", err=True)
+    for warning in generator.warnings:
+        click.echo(f"warning: {warning}", err=True)
     if strict and generator.skipped:
         msg = "nothing was written: ClientX can't express the operations above"
         raise click.ClickException(msg)
