@@ -50,9 +50,9 @@ framework can build on it.
 - Schemas: arguments are named as in the method, not by their helpers'
   aliases, and a model's fields by their names, not their aliases, in both
   schemas: the aliases are the API's names, and a tool speaks Python's.
-  Pydantic's ``title`` on each property is left out, and a model or ``type``
-  alias is written in place rather than behind a ``$ref``, unless it refers to
-  itself.
+  Pydantic's ``title`` on each property is left out, a union's ``oneOf`` is
+  written as ``anyOf``, and a model or ``type`` alias is written in place
+  rather than behind a ``$ref``, unless it refers to itself.
 - Calls: a model's arguments are validated leniently, so ``"7"`` fits an
   ``int``, with a pydantic model of the parameters: an endpoint's request
   model, or a ``@tool`` method's own, built by the same ``arguments_model``.
@@ -655,6 +655,13 @@ _DATA = frozenset({"const", "default", "enum", "examples"})
 def _compact(schema: dict[str, Any]) -> dict[str, Any]:
     """Return a JSON Schema without titles, with each ``$ref`` written in place.
 
+    A union's ``oneOf`` is written as ``anyOf``. Pydantic writes ``oneOf`` for
+    a discriminated union, and for one with a callable discriminator, such as
+    an open union whose fallback takes any tag, a known variant matches the
+    fallback too, so a client that checks a result against ``oneOf``, as
+    FastMCP does, would reject it. Pydantic has already checked the value, so
+    the schema only informs the model.
+
     A definition that refers to itself, directly or not, can't be written in
     place, so it stays in ``$defs``, and so do the references to it.
     """
@@ -696,6 +703,8 @@ def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept:
     for key, value in node.items():  # pyright: ignore[reportUnknownVariableType]
         if key == "title":
             continue
+        if key == "oneOf" and "anyOf" not in node:
+            key = "anyOf"
         if key in _DATA:
             compact[key] = value
         elif key in _SCHEMA_MAPS and isinstance(value, dict):
