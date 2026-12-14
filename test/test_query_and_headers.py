@@ -303,6 +303,14 @@ class Price:
 OrderId = NewType("OrderId", int)
 
 
+class Cat(BaseModel):
+    kind: Literal["cat"] = "cat"
+
+
+class Dog(BaseModel):
+    kind: Literal["dog"] = "dog"
+
+
 @pytest.mark.parametrize(
     ("annotation", "message"),
     [
@@ -318,6 +326,11 @@ OrderId = NewType("OrderId", int)
             Annotated[list[Price], Form()],
             "has a type ClientX can't tell the dumped form of",
             id="list of them in a form",
+        ),
+        pytest.param(
+            Annotated[Cat | Dog, Field(discriminator="kind"), Query()],
+            "goes to the query string, which takes a plain value or a collection of them",
+            id="discriminated union in a query",
         ),
     ],
 )
