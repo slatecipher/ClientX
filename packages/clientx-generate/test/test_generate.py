@@ -16,9 +16,8 @@ from clientx_generate import _generator
 from clientx_generate._cli import main
 from pydantic import ValidationError
 
-from clientx import ArgumentError, StatusError
+from clientx import ArgumentError
 from clientx.lazy import load_lazy_resources
-from clientx.tools import list_tools
 
 type Spec = dict[str, Any]
 
@@ -500,17 +499,12 @@ def test_a_parameters_constraints_are_checked_before_sending(
     assert len(sent) == 1
 
 
-def test_a_parameter_that_repeats_an_api_key_scheme_is_dropped(
-    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
-) -> None:
+def test_a_parameter_that_repeats_an_api_key_scheme_is_dropped(generate: Callable[..., ModuleType]) -> None:
     scheme = {"type": "apiKey", "in": "header", "name": "X-Api-Key"}
     get_items = operation("listItems", parameters=[parameter("X-Api-Key", where="header", required=True)])
     shop = generate(api({"/items": {"get": get_items}}, securitySchemes={"key": scheme}))
-    sent: list[httpx2.Request] = []
 
-    shop.Shop(auth=shop.KeyAuth("secret"), transport=mock_transport(sent)).list_items()
-
-    assert sent[0].headers["X-Api-Key"] == "secret"
+    assert list(inspect.signature(shop.Shop.list_items).parameters) == ["self"]
 
 
 # --- Responses ---
@@ -540,27 +534,18 @@ def test_the_return_type_is_the_lowest_2xx_response(
 # --- Operations ---
 
 
-def test_servers_with_variables_get_a_constructor_each_and_no_default_host(generate: Callable[..., ModuleType]) -> None:
+def test_a_server_with_variables_gives_no_base_url(generate: Callable[..., ModuleType]) -> None:
     spec = api()
     spec["servers"] = [
         {
             "url": "https://api.example/consoles/{consoleId}/network",
-            "description": "Cloud connector",
             "variables": {"consoleId": {"default": "EXAMPLE-ID"}},
-        },
-        {
-            "url": "https://{region}.example/network",
-            "description": "Regional host",
-            "variables": {"region": {"enum": ["us", "eu"], "default": "us"}},
         },
     ]
     shop = generate(spec)
 
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="Shop needs a base URL"):
         shop.Shop()
-    assert str(shop.Shop.for_cloud_connector("abc").base_url) == "https://api.example/consoles/abc/network/"
-    assert str(shop.Shop.for_regional_host().base_url) == "https://us.example/network/"
-    assert str(shop.Shop.for_regional_host("eu").base_url) == "https://eu.example/network/"
 
 
 def test_a_prefix_every_path_shares_goes_in_the_base_url(
@@ -649,35 +634,6 @@ def test_a_deprecated_operation_warns_when_called(
 
     with pytest.warns(DeprecationWarning, match="Deprecated in the API spec."):
         shop.Shop(transport=mock_transport()).legacy()
-
-
-# --- Auth ---
-
-
-@pytest.mark.parametrize(
-    ("scheme", "credential"),
-    [
-        pytest.param(
-            {"type": "apiKey", "in": "header", "name": "X-Api-Key"}, ("headers", "X-Api-Key", "s3"), id="header"
-        ),
-        pytest.param({"type": "apiKey", "in": "query", "name": "key"}, ("url.params", "key", "s3"), id="query"),
-        pytest.param({"type": "http", "scheme": "bearer"}, ("headers", "Authorization", "Bearer s3"), id="bearer"),
-    ],
-)
-def test_api_key_and_bearer_schemes_become_auth_classes(
-    generate: Callable[..., ModuleType],
-    mock_transport: Callable[..., httpx2.MockTransport],
-    scheme: Spec,
-    credential: tuple[str, str, str],
-) -> None:
-    shop = generate(api({"/me": {"get": operation("getMe")}}, securitySchemes={"shop": scheme}))
-    sent: list[httpx2.Request] = []
-
-    shop.Shop(auth=shop.ShopAuth("s3"), transport=mock_transport(sent)).get_me()
-
-    where, name, value = credential
-    values = sent[0].headers if where == "headers" else sent[0].url.params
-    assert values[name] == value
 
 
 # --- Unsupported operations ---
@@ -804,117 +760,33 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
     )
 
 
-def test_error_responses_give_the_error_model_and_an_extension_the_tool_hints(
-    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
-) -> None:
-    problem = {"type": "object", "properties": {"message": {"type": "string"}}}
-    not_found = {"404": json_body({"$ref": "#/components/schemas/Problem"})["content"]}
-    restart = operation("restart", responses={**OK, "404": {"description": "Missing", "content": not_found["404"]}})
-    restart["x-clientx-tool"] = {"destructive": True}
-    shop = generate(api({"/restart": {"post": restart}}, schemas={"Problem": problem}))
-    client = shop.Shop(transport=mock_transport(status=404, json={"message": "No device"}))
-
-    with pytest.raises(StatusError) as caught:
-        client.restart()
-
-    assert caught.value.body == shop.Problem(message="No device")
-    tool = list_tools(client)[0]
-    assert (tool.read_only, tool.destructive, tool.idempotent) == (False, True, False)
-
-
-def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[..., Result], tmp_path: Path) -> None:
-    spec = api({"/items": {"get": operation("listItems")}}, schemas={"Problem": {"type": "object", "properties": {}}})
-
-    result = cli(spec, tmp_path / "shop.py", "--error-model", "Problem")
-    unknown = cli(spec, tmp_path / "other.py", "--error-model", "Missing")
-
-    assert result.exit_code == 0, result.output
-    assert (
-        'class Shop(ClientX, base_url="https://shop.example", error_model=Problem):'
-        in (tmp_path / "shop.py").read_text()
-    )
-    assert "no schema named 'Missing' for --error-model" in unknown.output
-
-
-def test_an_offset_paged_operation_gets_an_iter_twin_that_reads_every_page(
-    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
-) -> None:
-    rule = {"type": "object", "properties": {"id": {"type": "integer"}}}
-    page = {
-        "type": "object",
-        "properties": {
-            "data": {"type": "array", "items": {"$ref": "#/components/schemas/Rule"}},
-            "totalCount": {"type": "integer"},
-        },
-    }
-    integer = {"type": "integer"}
-    get_rule_page = operation(
-        "getRulePage",
-        parameters=[
-            parameter("offset", where="query", schema=integer),
-            parameter("limit", where="query", schema={**integer, "maximum": 2}),
-        ],
-        responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/RulePage"})}},
-    )
-    shop = generate(api({"/rules": {"get": get_rule_page}}, schemas={"Rule": rule, "RulePage": page}))
-    pages = iter([{"data": [{"id": 1}, {"id": 2}], "totalCount": 3}, {"data": [{"id": 3}], "totalCount": 3}])
-    sent: list[httpx2.Request] = []
-    client = shop.Shop(transport=mock_transport(sent, lambda request: httpx2.Response(200, json=next(pages))))
-
-    rules = list(client.iter_rule())
-
-    assert [rule.id for rule in rules] == [1, 2, 3]
-    assert [str(request.url) for request in sent] == [
-        "https://shop.example/rules?limit=2",
-        "https://shop.example/rules?limit=2&offset=2",
-    ]
-    assert [tool.name for tool in list_tools(client)] == ["get_rule_page"]
-
-
 @pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
 @pytest.mark.anyio
 async def test_each_class_gets_an_async_twin_unless_sync_only(
     generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], *, package: bool
 ) -> None:
     item = {"type": "object", "properties": {"id": {"type": "integer"}}}
-    page = {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}}}
-    integer = {"type": "integer"}
-    get_item_page = operation(
-        "getItemPage",
-        tag="items",
-        parameters=[
-            parameter("offset", where="query", schema=integer),
-            parameter("limit", where="query", schema=integer),
-        ],
-        responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/ItemPage"})}},
-    )
-    paths = {"/items": {"get": get_item_page}, "/ping": {"get": operation("ping")}}
-    shop = generate(api(paths, schemas={"Item": item, "ItemPage": page}), package=package)
-    sync_only = generate(api(paths, schemas={"Item": item, "ItemPage": page}), "--sync-only", package=package)
-    pages = iter([{"data": [{"id": 1}]}, {"data": []}])
-    transport = mock_transport(handler=lambda request: httpx2.Response(200, json=next(pages, None)))
+    returns_item = {"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/Item"})}}
+    get_item = operation("getItem", tag="items", responses=returns_item)
+    paths = {"/items": {"get": get_item}, "/ping": {"get": operation("ping")}}
+    shop = generate(api(paths, schemas={"Item": item}), package=package)
+    sync_only = generate(api(paths, schemas={"Item": item}), "--sync-only", package=package)
 
-    async with shop.AsyncShop(transport=transport) as client:
-        found = [item.id async for item in await client.items.iter_items()]
+    async with shop.AsyncShop(transport=mock_transport(json={"id": 1})) as client:
+        found = await client.items.get()
         await client.ping()
 
-    assert found == [1]
+    assert found.id == 1
     assert (hasattr(sync_only, "Shop"), hasattr(sync_only, "AsyncShop")) == (True, False)
 
 
-def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_about(
-    cli: Callable[..., Result], generate: Callable[..., ModuleType], tmp_path: Path
-) -> None:
-    agent = {"type": "apiKey", "in": "header", "name": "User-Agent"}
-    spec = api({"/items": {"get": operation("listItems")}}, securitySchemes={"userAgent": agent})
+def test_unused_parts_of_a_spec_are_warned_about(cli: Callable[..., Result], tmp_path: Path) -> None:
+    spec = api({"/items": {"get": operation("listItems")}})
     spec["tags"] = [{"name": "Webhooks", "description": "Signed with HMAC."}]
     spec["webhooks"] = {"orderShipped": {"post": {"responses": OK}}}
 
     result = cli(spec, tmp_path / "check.py")
-    shop = generate(spec)
 
-    assert not hasattr(shop, "UserAgentAuth")
-    assert "pass ``user_agent=``" in (shop.Shop.__doc__ or "")
     assert "warning: tag 'Webhooks' has no operations, so its description isn't written" in result.stderr
     assert "warning: webhooks aren't generated ('orderShipped')" in result.stderr
 

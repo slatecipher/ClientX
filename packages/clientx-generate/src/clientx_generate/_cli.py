@@ -31,11 +31,6 @@ def main() -> None:
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
 @click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
 @click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
-@click.option(
-    "--error-model",
-    metavar="SCHEMA",
-    help="The schema of the API's error bodies, for a spec whose error responses don't name one.",
-)
 @click.option("--sync-only", is_flag=True, help="Write only the sync client, not the async one beside it.")
 @click.option(
     "--names",
@@ -47,7 +42,6 @@ def generate(  # noqa: PLR0913 - one per option
     *,
     output: Path,
     class_name: str | None,
-    error_model: str | None,
     names: Path | None,
     overwrite: bool,
     strict: bool,
@@ -73,7 +67,6 @@ def generate(  # noqa: PLR0913 - one per option
             document,
             source=spec.name,
             class_name=class_name,
-            error_model=error_model,
             with_async=not sync_only,
             method_names=_method_names(names),
         )
