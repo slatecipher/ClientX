@@ -762,22 +762,31 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
 
 @pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
 @pytest.mark.anyio
-async def test_each_class_gets_an_async_twin_unless_sync_only(
-    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], *, package: bool
+async def test_each_class_gets_an_async_twin_and_either_can_be_left_out(
+    cli: Callable[..., Result],
+    generate: Callable[..., ModuleType],
+    mock_transport: Callable[..., httpx2.MockTransport],
+    tmp_path: Path,
+    *,
+    package: bool,
 ) -> None:
     item = {"type": "object", "properties": {"id": {"type": "integer"}}}
     returns_item = {"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/Item"})}}
     get_item = operation("getItem", tag="items", responses=returns_item)
-    paths = {"/items": {"get": get_item}, "/ping": {"get": operation("ping")}}
-    shop = generate(api(paths, schemas={"Item": item}), package=package)
-    sync_only = generate(api(paths, schemas={"Item": item}), "--sync-only", package=package)
+    spec = api({"/items": {"get": get_item}, "/ping": {"get": operation("ping")}}, schemas={"Item": item})
+    shop = generate(spec, package=package)
+    sync_only = generate(spec, "--no-async", package=package)
+    async_only = generate(spec, "--no-sync", package=package)
+    neither = cli(spec, tmp_path / "neither.py", "--no-sync", "--no-async")
 
-    async with shop.AsyncShop(transport=mock_transport(json={"id": 1})) as client:
+    async with async_only.AsyncShop(transport=mock_transport(json={"id": 1})) as client:
         found = await client.items.get()
         await client.ping()
 
     assert found.id == 1
-    assert (hasattr(sync_only, "Shop"), hasattr(sync_only, "AsyncShop")) == (True, False)
+    written = [(hasattr(module, "Shop"), hasattr(module, "AsyncShop")) for module in (shop, sync_only, async_only)]
+    assert written == [(True, True), (True, False), (False, True)]
+    assert "--no-sync and --no-async leave nothing to write" in neither.output
 
 
 def test_unused_parts_of_a_spec_are_warned_about(cli: Callable[..., Result], tmp_path: Path) -> None:
