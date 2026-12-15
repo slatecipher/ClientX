@@ -40,7 +40,7 @@ clientx generate openapi.yaml -o shop      # a package, for a large one
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
 | `--names` | A TOML file whose `[methods]` table maps an `operationId` to its method's name, so names you've chosen survive regenerating: `getTrafficMatchingLists = "find"`. A name its class already has, or a builtin such as `list`, which would hide the type from the annotations after it, is an error; an `operationId` the spec doesn't have is a warning. |
-| `--sync-only` | Write only the sync client. Without it, an [async client](async.md), such as `AsyncShop`, is written beside it: an `AsyncResource` twin of each resource, with `async def` endpoints. Both mount the same resources and share the models. |
+| `--no-sync`, `--no-async` | Leave out the sync or the [async](async.md) client. By default both are written: the async one, such as `AsyncShop`, has an `AsyncResource` twin of each resource, with `async def` endpoints, and shares the models. Leaving out both is an error. `--sync` and `--async` turn them back on. |
 | `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 
 ## What it writes

@@ -31,7 +31,8 @@ def main() -> None:
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
 @click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
 @click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
-@click.option("--sync-only", is_flag=True, help="Write only the sync client, not the async one beside it.")
+@click.option("--sync/--no-sync", "with_sync", default=True, help="Write the sync client. On by default.")
+@click.option("--async/--no-async", "with_async", default=True, help="Write the async client. On by default.")
 @click.option(
     "--names",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
@@ -45,7 +46,8 @@ def generate(  # noqa: PLR0913 - one per option
     names: Path | None,
     overwrite: bool,
     strict: bool,
-    sync_only: bool,
+    with_sync: bool,
+    with_async: bool,
 ) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
@@ -59,6 +61,9 @@ def generate(  # noqa: PLR0913 - one per option
     if output.suffix != ".py" and not output.name.isidentifier():
         msg = f"{output.name!r} isn't a valid package name"
         raise click.BadParameter(msg, param_hint="--output")
+    if not with_sync and not with_async:
+        msg = "--no-sync and --no-async leave nothing to write: keep at least one"
+        raise click.UsageError(msg)
     if output.exists() and not overwrite:
         msg = f"{output} already exists: pass --overwrite to replace it"
         raise click.ClickException(msg)
@@ -67,7 +72,8 @@ def generate(  # noqa: PLR0913 - one per option
             document,
             source=spec.name,
             class_name=class_name,
-            with_async=not sync_only,
+            with_sync=with_sync,
+            with_async=with_async,
             method_names=_method_names(names),
         )
         if output.suffix == ".py":

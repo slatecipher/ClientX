@@ -47,13 +47,14 @@ class ResourceBlock:
     """One tag's resource class, before it's placed in a module."""
 
     tag: str
+    # The sync class's name, or "" when only the async twin is written.
     class_name: str
     attribute: str
     module: str
     summary: str
     text: str
-    # The async twin's name, when the client is written with one.
-    async_class_name: str | None = None
+    # The async twin's name, or "" when only the sync class is written.
+    async_class_name: str = ""
 
 
 @dataclass

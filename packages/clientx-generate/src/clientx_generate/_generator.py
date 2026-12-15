@@ -96,19 +96,22 @@ class Generator(Operations):
         *,
         source: str,
         class_name: str | None,
-        with_async: bool = False,
+        with_sync: bool = True,
+        with_async: bool = True,
         method_names: dict[str, str] | None = None,
     ) -> None:
         """Read ``spec``.
 
-        With ``with_async``, each class gets an async twin, such as
-        ``AsyncShop`` beside ``Shop``. ``method_names`` maps an
+        ``with_sync`` and ``with_async`` choose the classes written: the sync
+        ones, such as ``Shop``, their async twins, such as ``AsyncShop``, or
+        both. ``method_names`` maps an
         ``operationId`` to the method name it gets instead of its own. Raise
         ``UnsupportedError`` if a method name isn't an identifier.
         """
         super().__init__(spec, method_names=method_names)
         self.source = source
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), taken=self.taken)
+        self.with_sync = with_sync
         self.with_async = with_async
         self.async_class_name = unique(f"Async{self.class_name}", taken=self.taken) if with_async else ""
         # Anything else worth a warning, such as webhooks, which aren't
@@ -184,14 +187,15 @@ class Generator(Operations):
         if description := tag_info.get(tag, {}).get("description"):
             summary = summary_line(description)
             lines += [docstring([summary], indent=4), ""]
-        text = "\n".join(lines) + "\n" + "\n\n".join(methods)
         module = unique(attribute.strip("_") or "default", taken=module_names)
-        if not self.with_async:
-            return ResourceBlock(tag, class_name, attribute, module, summary, text)
-        async_name = unique(f"Async{class_name}", taken=self.taken)
-        head = lines[0].replace(f"class {class_name}(Resource,", f"class {async_name}(AsyncResource,", 1)
-        async_text = "\n".join([head, *lines[1:]]) + "\n" + "\n\n".join(map(as_async, methods))
-        return ResourceBlock(tag, class_name, attribute, module, summary, f"{text}\n\n\n{async_text}", async_name)
+        texts = ["\n".join(lines) + "\n" + "\n\n".join(methods)] if self.with_sync else []
+        async_name = ""
+        if self.with_async:
+            async_name = unique(f"Async{class_name}", taken=self.taken)
+            head = lines[0].replace(f"class {class_name}(Resource,", f"class {async_name}(AsyncResource,", 1)
+            texts.append("\n".join([head, *lines[1:]]) + "\n" + "\n\n".join(map(as_async, methods)))
+        sync_name = class_name if self.with_sync else ""
+        return ResourceBlock(tag, sync_name, attribute, module, summary, "\n\n\n".join(texts), async_name)
 
     def place_models(self, usage: dict[str, set[str | None]], *, resources: list["ResourceBlock"]) -> dict[str, str]:
         """Return each definition's models module.
@@ -378,11 +382,9 @@ class Generator(Operations):
         return "\n\n\n".join(parts)
 
     def client_code(self, rendered: "Rendered", *, package: str | None = None) -> str:
-        """Return the client class, and its async twin if there's one."""
-        code = self.client_class(rendered, package=package, is_async=False)
-        if self.with_async:
-            code += "\n\n\n" + self.client_class(rendered, package=package, is_async=True)
-        return code
+        """Return the sync client class, its async twin, or both."""
+        kinds = [is_async for is_async, wanted in ((False, self.with_sync), (True, self.with_async)) if wanted]
+        return "\n\n\n".join(self.client_class(rendered, package=package, is_async=is_async) for is_async in kinds)
 
     def client_class(self, rendered: "Rendered", *, package: str | None, is_async: bool) -> str:
         """Return a client class, mounting each resource lazily in a package.
@@ -396,9 +398,7 @@ class Generator(Operations):
         client_options = f", base_url={base_url!r}" if base_url else ""
         name, base = (self.async_class_name, "AsyncClientX") if is_async else (self.class_name, "ClientX")
         lines = [f"class {name}({base}{client_options}):", docstring(client_doc, indent=4)]
-        resources = [
-            (block, (block.async_class_name if is_async else None) or block.class_name) for block in rendered.resources
-        ]
+        resources = [(block, block.async_class_name if is_async else block.class_name) for block in rendered.resources]
         if resources and package:
             lines += [""]
             for block, class_name in resources:
@@ -519,7 +519,8 @@ class Generator(Operations):
         files["_client.py"] = with_imports(
             [f"The {title} client."], body=self.lazy_client_code(rendered, package=name), local=private_of
         )
-        exported = [self.class_name, *([self.async_class_name] if self.with_async else [])]
+        clients = [self.async_class_name if self.with_async else "", self.class_name if self.with_sync else ""]
+        exported = list(filter(None, clients))
         init = [
             docstring(
                 self.module_doc(f"A client for the {api_name(title)}.") + ["", f"Its models are in ``{name}.models``."],
@@ -527,8 +528,7 @@ class Generator(Operations):
             ),
             "",
         ]
-        clients = ", ".join(filter(None, (self.async_class_name, self.class_name)))
-        init.append(f"from {name}._client import {clients}")
+        init.append(f"from {name}._client import {', '.join(exported)}")
         init += ["", "__all__ = [", *[f"    {n!r}," for n in sorted(exported, key=str.lower)], "]", ""]
         files["__init__.py"] = "\n".join(init)
         return files
