@@ -9,6 +9,8 @@ the block that shows it:
     ...the file's contents...
     ```
 
+A YAML file, such as an OpenAPI spec, goes in a ``yaml`` block the same way.
+
 Run it with ``make docs`` after changing a sample. ``test/test_docs.py`` fails
 while a block differs from its file.
 """
@@ -21,7 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # Every page with samples: the guide, the README and llms.txt.
 PAGES = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md", ROOT / "llms.txt"]
 
-MARKER = re.compile(r"<!-- (?P<path>docs_src/\S+\.py) -->")
+MARKER = re.compile(r"<!-- (?P<path>docs_src/\S+\.(?P<suffix>py|yaml)) -->")
+FENCES = {"py": "```python", "yaml": "```yaml"}
 
 
 def synced(page: Path) -> str:
@@ -42,9 +45,10 @@ def synced(page: Path) -> str:
         if marker is None:
             continue
         sample = ROOT / marker["path"]
-        if index == len(lines) or lines[index] != "```python" or not sample.is_file():
+        fence = FENCES[marker["suffix"]]
+        if index == len(lines) or lines[index] != fence or not sample.is_file():
             raise ValueError(
-                f"{page.name}:{index}: {line} must name a file in docs_src/ and come right before a ```python block."
+                f"{page.name}:{index}: {line} must name a file in docs_src/ and come right before a {fence} block."
             )
         out.append(lines[index])
         index += 1

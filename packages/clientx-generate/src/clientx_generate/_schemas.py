@@ -3,12 +3,12 @@
 - ``components.schemas`` become pydantic models (objects, with ``allOf``
   references as base classes) or ``type`` aliases (anything else, string
   enums as a ``Literal``, opened as ``Name | str`` where received). Inline
-  objects become models named after where they appear, and a ``oneOf`` or
-  ``anyOf`` arm after its ``title`` when every arm has a different one. Models
-  are ordered so bases come first; a module whose models refer to a later one
-  postpones its annotations, and those models are rebuilt once all are
-  defined. An alias's value is evaluated lazily, so it names later models
-  too.
+  objects become models named after where they appear: an operation's after
+  its ``operationId``, and a ``oneOf`` or ``anyOf`` arm after its ``title``
+  when every arm has a different one. Models are ordered so bases come first;
+  a module whose models refer to a later one postpones its annotations, and
+  those models are rebuilt once all are defined. An alias's value is evaluated
+  lazily, so it names later models too.
 - An inline enum is a ``Literal``, open (``Literal[...] | str``) in a model a
   response reaches, and closed in parameters and models only sent. Which is
   which is known only once every endpoint is rendered: until then the code
@@ -18,11 +18,15 @@
   module with thousands of ``Field()`` calls.
 """
 
+import builtins
 import json
 import textwrap
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+import httpx2
+
+from clientx._client import ClientX, Resource
 from clientx_generate._markers import (
     choice,
     has_choice,
@@ -51,7 +55,7 @@ STRING_FORMATS = {
 
 
 class UnsupportedError(Exception):
-    """A spec uses something ClientX can't express."""
+    """An operation uses something ClientX can't express."""
 
 
 @dataclass
@@ -155,9 +159,24 @@ def convert_enum_value(value: Any, *, declared: str | None) -> Any:
     return value
 
 
+HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch")
+
+
+BUILTIN_NAMES = frozenset(dir(builtins))
+
+
+CLIENT_NAMES = frozenset(dir(httpx2.Client)) | frozenset(dir(ClientX))
+
+
+RESOURCE_NAMES = frozenset(dir(Resource))
+
+
 # Names the generated module defines or imports, which a schema can't take.
 MODULE_NAMES = frozenset(
-    {"ApiModel", "Annotated", "Any", "Literal", "BaseModel", "ConfigDict", "Field"} | {"ClientX", "datetime", "uuid"}
+    {"ApiModel", "Annotated", "Any", "Literal", "BaseModel", "ConfigDict", "Field"}
+    | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
+    | {"FileContent", "datetime", "uuid"}
+    | {"CommaSeparated", "PlainSerializer", "join_with_commas"}
 )
 
 

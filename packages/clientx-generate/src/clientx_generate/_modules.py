@@ -1,6 +1,7 @@
 """Arrange rendered code into a module that imports what it uses."""
 
 import ast
+from dataclasses import dataclass
 
 from clientx_generate._names import docstring
 
@@ -10,11 +11,44 @@ NAME_SOURCES = {
     "Annotated": "typing",
     "Any": "typing",
     "Literal": "typing",
-    "ClientX": "clientx",
-    **dict.fromkeys(("BaseModel", "ConfigDict", "Field"), "pydantic"),
+    **dict.fromkeys(
+        (
+            "Body",
+            "ClientX",
+            "File",
+            "Form",
+            "Header",
+            "Json",
+            "Query",
+            "Resource",
+            "Response",
+            "Send",
+            "method",
+        ),
+        "clientx",
+    ),
+    **dict.fromkeys(("BaseModel", "ConfigDict", "Field", "PlainSerializer"), "pydantic"),
 }
 STDLIB_MODULES = ("collections.abc", "enum", "typing")
 THIRD_PARTY_MODULES = ("clientx", "pydantic")
+
+
+@dataclass
+class ResourceBlock:
+    """One tag's resource class, before it's placed in the module."""
+
+    tag: str
+    class_name: str
+    attribute: str
+    text: str
+
+
+@dataclass
+class Rendered:
+    """Every block of the client but its models."""
+
+    resources: list[ResourceBlock]
+    client_methods: list[str]
 
 
 def import_order(name: str) -> tuple[int, str]:

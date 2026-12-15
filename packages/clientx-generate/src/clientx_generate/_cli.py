@@ -29,7 +29,8 @@ def main() -> None:
 )
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
 @click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
-def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: bool) -> None:
+@click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
+def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: bool, strict: bool) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
     Experimental: the generated code may change.
@@ -49,10 +50,32 @@ def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: boo
         files = {output: generator.single_module()[""]}
     except UnsupportedError as error:
         raise click.ClickException(f"{spec} can't be generated: {error}") from error
+    _report(generator, strict=strict)
     for path, code in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code)
     _format(list(files))
+
+
+def _report(generator: Generator, *, strict: bool) -> None:
+    """Print what was left out; raise if ``strict`` and an operation was.
+
+    A left-out optional parameter is a warning, even with ``strict``: the
+    operation is still generated, and the warning names what's missing.
+    """
+    label = "error: can't generate" if strict else "warning: skipped"
+    for skipped in generator.skipped:
+        click.echo(f"{label} {skipped}", err=True)
+    # One line per parameter left out, as a spec such as Stripe's leaves the
+    # same one out of hundreds of operations; the docstring lists them all.
+    for error, labels in generator.dropped.items():
+        more = f" and {len(labels) - 3} more" if len(labels) > 3 else ""  # noqa: PLR2004 - names shown
+        click.echo(f"warning: left out optional {error} in {', '.join(labels[:3])}{more}", err=True)
+    for warning in generator.warnings:
+        click.echo(f"warning: {warning}", err=True)
+    if strict and generator.skipped:
+        msg = "nothing was written: ClientX can't express the operations above"
+        raise click.ClickException(msg)
 
 
 def _format(paths: list[Path]) -> None:

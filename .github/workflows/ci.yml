@@ -145,9 +145,14 @@ jobs:
       - name: Smoke-test the clientx wheel in a clean environment
         run: uv run --isolated --no-project --with dist/clientx-*.whl python -c "import clientx; print(clientx.__version__)"
 
-      # The generator's wheel, with the clientx wheel beside it.
+      # The generator's wheel, with the clientx wheel beside it: generate the
+      # docs' example and import what it wrote.
       - name: Smoke-test the clientx-generate wheel in a clean environment
-        run: uv run --isolated --no-project --with dist/clientx-*.whl --with dist/clientx_generate-*.whl clientx --version
+        run: |
+          uv run --isolated --no-project --with dist/clientx-*.whl --with dist/clientx_generate-*.whl \
+            clientx-generate docs_src/generate/shop.yaml -o "$RUNNER_TEMP/shop.py"
+          uv run --isolated --no-project --with "$PWD"/dist/clientx-*.whl --directory "$RUNNER_TEMP" \
+            python -c "import shop; print(shop.Shop)"
 
   # Merge Dependabot patch/minor updates once all jobs pass; majors need manual review.
   dependabot-auto-merge:

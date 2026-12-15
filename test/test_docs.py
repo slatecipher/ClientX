@@ -47,7 +47,7 @@ def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:
             if line == "```python" and (number == 1 or not SYNC["MARKER"].fullmatch(lines[number - 2]))
         ]
     assert unshown == [], "Move each block's code into docs_src/ and name the file in a comment before the block."
-    assert SYNC["shown_samples"]() == set(SAMPLES)
+    assert SYNC["shown_samples"]() == {*SAMPLES, *(ROOT / "docs_src").rglob("*.yaml")}
 
 
 class RequestSentError(Exception):
