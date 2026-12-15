@@ -354,6 +354,14 @@ def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., Modul
     assert models.Card.model_validate({"account": {"id": "acct_1"}}).account == models.Account(id="acct_1")
 
 
+def test_a_schema_named_like_an_import_is_numbered(generate: Callable[..., ModuleType]) -> None:
+    named = {"type": "object", "properties": {"displayName": {"type": "string"}}}
+    shop = generate(api(schemas=dict.fromkeys(("Field", "Send", "StrEnum"), named)))
+
+    assert shop.Field2(display_name="a").display_name == "a"
+    assert {"Field2", "Send2", "StrEnum2"} <= set(dir(shop.models))
+
+
 def test_a_one_arm_all_of_that_requires_a_field_is_a_subclass(generate: Callable[..., ModuleType]) -> None:
     state = {"type": "object", "properties": {"state": {"type": "string"}, "name": {"type": "string"}}}
     create = {"allOf": [{"$ref": "#/components/schemas/State"}], "required": ["state"]}
