@@ -62,6 +62,9 @@ from clientx_generate._schemas import (
     Schema,
     Schemas,
     UnsupportedError,
+    accepts_none,
+    is_object,
+    json_media_type,
 )
 
 # Hints an operation's ``x-clientx-tool`` extension can set, as ``ToolOptions``
@@ -148,12 +151,43 @@ def path_first(params: dict[tuple[str, str], Schema], *, path: str) -> dict[tupl
     return dict(sorted(params.items(), key=lambda item: position(item[0])))
 
 
+def is_shared_literal(segments: tuple[str, ...]) -> bool:
+    """Return whether every path has the same fixed segment at one place.
+
+    A placeholder (``{id}``) varies, and a custom method (``things:batch``)
+    belongs to its endpoint, so either ends the common prefix.
+    """
+    return len(set(segments)) == 1 and "{" not in segments[0] and ":" not in segments[0]
+
+
+def is_number(value: Any) -> bool:
+    """Return whether a value is an int or a float, which a bool also is."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def declares_array(schema: Schema) -> bool:
+    """Return whether a schema's type is ``array``, alone or in a list."""
+    types = schema.get("type")
+    return types == "array" or (isinstance(types, list) and "array" in types)
+
+
+def needs_alias(python_name: str, *, wire_name: str, where: str) -> bool:
+    """Return whether a query or header parameter needs ``alias=``.
+
+    ``Header()`` sends a name with dashes for underscores, and header names
+    are case-insensitive, so only another spelling needs one; a query name
+    must match exactly.
+    """
+    default_wire = python_name.replace("_", "-") if where == "header" else python_name
+    return default_wire.lower() != wire_name.lower() or (where == "query" and python_name != wire_name)
+
+
 def common_prefix(paths: list[str]) -> str:
     """Return the path segments all ``paths`` share, up to a placeholder."""
     split = [path.strip("/").split("/") for path in paths]
     shared: list[str] = []
     for segments in zip(*split, strict=False):
-        if len(set(segments)) != 1 or "{" in segments[0] or ":" in segments[0]:
+        if not is_shared_literal(segments):
             break
         shared.append(segments[0])
     # With one path, keep its last segment out of the prefix, so the endpoint
@@ -359,13 +393,12 @@ class Operations(Schemas):
             return python_name, f"{python_name}: {annotation}", True
         helper = {"query": "Query", "header": "Header"}[where]
         options: list[str] = []
-        default_wire = python_name.replace("_", "-") if where == "header" else python_name
-        if default_wire.lower() != wire_name.lower() or (where == "query" and python_name != wire_name):
+        if needs_alias(python_name, wire_name=wire_name, where=where):
             options.append(f"alias={wire_name!r}")
         options.extend(self.constraints(schema))
         if param.get("required"):
             return python_name, f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})]", True
-        if not annotation.endswith("None") and annotation != "Any":
+        if not accepts_none(annotation):
             annotation = f"{annotation} | None"
         return python_name, f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})] = None", False
 
@@ -383,8 +416,7 @@ class Operations(Schemas):
         joined another way, such as ``spaceDelimited``: sending it repeated
         would ask the server for something else.
         """
-        types = schema.get("type")
-        if not (types == "array" or (isinstance(types, list) and "array" in types)):
+        if not declares_array(schema):
             return False
         if where == "header":
             return True
@@ -427,11 +459,11 @@ class Operations(Schemas):
             ("minItems", "min_length"),
             ("maxItems", "max_length"),
         ):
-            if isinstance(schema.get(key), int | float) and not isinstance(schema.get(key), bool):
+            if is_number(schema.get(key)):
                 options.append(f"{option}={schema[key]!r}")
         for key, option in (("exclusiveMinimum", "gt"), ("exclusiveMaximum", "lt")):
             value = schema.get(key)
-            if isinstance(value, int | float) and not isinstance(value, bool):  # OpenAPI 3.1
+            if is_number(value):  # OpenAPI 3.1
                 options.append(f"{option}={value!r}")
             elif value is True and key.replace("exclusiveM", "m") in schema:  # OpenAPI 3.0
                 bound = key.replace("exclusiveM", "m")
@@ -463,7 +495,7 @@ class Operations(Schemas):
         is_required = bool(body.get("required"))
         if description := (body.get("description") or "").strip():
             description = " ".join(description.split())
-        json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+        json_type = json_media_type(content)
         if json_type and "schema" not in content[json_type]:
             return [], []  # A body with examples but no schema: nothing to type.
         if json_type:
@@ -565,7 +597,7 @@ class Operations(Schemas):
                 return True  # A cycle runs through an object.
             seen = seen | {ref}
         schema = self.resolve(raw)
-        if schema.get("type") == "object" or "properties" in schema or "additionalProperties" in schema:
+        if is_object(schema) or "additionalProperties" in schema:
             return True
         arms = [*schema.get("anyOf", []), *schema.get("oneOf", []), *schema.get("allOf", [])]
         items = [schema["items"]] if isinstance(schema.get("items"), dict) else []
@@ -580,7 +612,7 @@ class Operations(Schemas):
         content = cast(dict[str, Any], response.get("content", {}))
         if not content:
             return "None"
-        json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+        json_type = json_media_type(content)
         if json_type:
             return self.type_of(content[json_type].get("schema", {}), context=f"{context}Response", refs=set())
         if any(t.startswith("text/") or t.endswith(("/xml", "+xml")) for t in content):
@@ -594,8 +626,12 @@ class Operations(Schemas):
         is one the class has already.
         """
         reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)
+
+        def is_free(name: str) -> bool:
+            return name not in taken and name not in reserved and not name.startswith("_")
+
         if (chosen := self.method_names.get(operation.get("operationId", ""))) is not None:
-            if chosen in taken or chosen in reserved or chosen.startswith("_"):
+            if not is_free(chosen):
                 # A builtin, such as list, would hide it from the annotations
                 # after the method in its class.
                 msg = f"--names gives {chosen!r}, which its class has already or which is a builtin it would hide"
@@ -620,7 +656,7 @@ class Operations(Schemas):
                     continue
                 break
         for candidate in candidates:
-            if candidate and candidate not in reserved and candidate not in taken and not candidate.startswith("_"):
+            if candidate and is_free(candidate):
                 taken.add(candidate)
                 return candidate
         return unique(f"{base.rstrip('_')}_", taken=taken | reserved)
