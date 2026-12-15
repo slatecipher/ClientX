@@ -72,7 +72,7 @@ _CONFIG = ARGUMENTS_CONFIG | ConfigDict(
 
 
 # --- Entry point --------------------------------------------------------------
-def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> type[BaseModel]:
+def build_request_model(qualname: str, *, parameters: Sequence[ParameterInfo]) -> type[BaseModel]:
     """Return the model that validates a call's arguments to the endpoint.
 
     ``parameters`` are the endpoint's, without the first, ``self``, which
@@ -84,19 +84,19 @@ def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> t
             by the rules in the module docstring.
     """
     for parameter in parameters:
-        if _has_nested(parameter, is_helper):
+        if _has_nested(parameter, wanted=is_helper):
             raise _nested_helper_error(parameter.name)
-        if _has_nested(parameter, is_send):
+        if _has_nested(parameter, wanted=is_send):
             raise _nested_send_error(parameter.name)
         if _has_helper_default(parameter):
             raise _helper_default_error(parameter.name)
         if _has_factory_without_none_default(parameter):
             raise _factory_without_none_default_error(parameter.name)
-    return arguments_model(qualname, parameters, _CONFIG)
+    return arguments_model(qualname, parameters=parameters, config=_CONFIG)
 
 
 def arguments_model(
-    qualname: str, parameters: Sequence[ParameterInfo], config: ConfigDict = ARGUMENTS_CONFIG
+    qualname: str, *, parameters: Sequence[ParameterInfo], config: ConfigDict = ARGUMENTS_CONFIG
 ) -> type[BaseModel]:
     """Return a model with a field for each parameter, named ``qualname``.
 
@@ -136,7 +136,7 @@ def _field_definition(parameter: ParameterInfo) -> Any:
     return (annotation, parameter.default)
 
 
-def validate_call(model: type[BaseModel], arguments: Mapping[str, Any], endpoint: str) -> BaseModel:
+def validate_call(model: type[BaseModel], *, arguments: Mapping[str, Any], endpoint: str) -> BaseModel:
     """Return the request model validated from a call's arguments.
 
     ``arguments`` are the ones the caller passed, by parameter name.
@@ -179,14 +179,14 @@ def describe_errors(error: ValidationError, *, input_types: bool) -> str:
 
 
 # --- Helpers and Send nested in a type ----------------------------------------
-def _has_nested(parameter: ParameterInfo, wanted: Callable[[object], bool]) -> bool:
+def _has_nested(parameter: ParameterInfo, *, wanted: Callable[[object], bool]) -> bool:
     """Return whether metadata ``wanted`` accepts is nested inside the type.
 
     ``base_type`` is the type without the outermost ``Annotated``, which
     ``ParameterInfo`` has read, so only what's inside it is searched, through
     unions, item types and ``type`` aliases.
     """
-    return any(contains_metadata(arg, wanted) for arg in get_args(parameter.base_type))
+    return any(contains_metadata(arg, wanted=wanted) for arg in get_args(parameter.base_type))
 
 
 def _nested_helper_error(name: str) -> DefinitionError:

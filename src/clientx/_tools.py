@@ -131,11 +131,11 @@ def list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[
             JSON form.
     """
     tools: list[Tool] = []
-    _collect(client, "", tools, set())
+    _collect(client, prefix="", tools=tools, seen=set())
     return tools
 
 
-def _collect(owner: object, prefix: str, tools: list[Tool], seen: set[int]) -> None:
+def _collect(owner: object, *, prefix: str, tools: list[Tool], seen: set[int]) -> None:
     """Add the tools on ``owner``, then those on its resources.
 
     ``seen`` holds each endpoint and tool method met so far, by ``id``, so a
@@ -148,14 +148,14 @@ def _collect(owner: object, prefix: str, tools: list[Tool], seen: set[int]) -> N
         definition = endpoint_for(value) or tool_method_for(value)
         if definition is None:
             if is_resource(value):
-                _collect(getattr(owner, name), f"{prefix}{name}_", tools, seen)
+                _collect(getattr(owner, name), prefix=f"{prefix}{name}_", tools=tools, seen=seen)
             continue
         if id(definition) in seen:
             continue
         seen.add(id(definition))
         if isinstance(definition, ToolMethod):
-            tools.append(_method_tool(prefix + name, definition, getattr(owner, name)))
-        elif (tool := _endpoint_tool(prefix + name, definition, getattr(owner, name))) is not None:
+            tools.append(_method_tool(prefix + name, tool_method=definition, function=getattr(owner, name)))
+        elif (tool := _endpoint_tool(prefix + name, endpoint=definition, function=getattr(owner, name))) is not None:
             tools.append(tool)
 
 
@@ -215,7 +215,7 @@ class Tool:
         """
         if self.is_async:
             raise TypeError(f"Tool {self.name!r} is an async def endpoint: call it with acall().")
-        args, kwargs = self._call.arguments(self.name, arguments)
+        args, kwargs = self._call.arguments(self.name, arguments=arguments)
         with self._call.errors(self.name):
             result = self._call.function(*args, **kwargs)
         return self._call.dump(result)
@@ -229,7 +229,7 @@ class Tool:
         """
         if not self.is_async:
             raise TypeError(f"Tool {self.name!r} is a def endpoint: call it with call().")
-        args, kwargs = self._call.arguments(self.name, arguments)
+        args, kwargs = self._call.arguments(self.name, arguments=arguments)
         with self._call.errors(self.name):
             result = await self._call.function(*args, **kwargs)
         return self._call.dump(result)
@@ -245,7 +245,7 @@ class _Call:
     positional: tuple[ParameterInfo, ...]
     request: str | None  # An endpoint's method and path template, for messages: "POST /users".
 
-    def arguments(self, name: str, arguments: Mapping[str, Any] | None) -> tuple[list[Any], dict[str, Any]]:
+    def arguments(self, name: str, *, arguments: Mapping[str, Any] | None) -> tuple[list[Any], dict[str, Any]]:
         """Return the validated arguments the model gave, to call with.
 
         A positional-only parameter is passed by position, so one the model
@@ -306,26 +306,28 @@ class _Call:
 
 
 # --- Building a tool ----------------------------------------------------------
-def _endpoint_tool(name: str, endpoint: Endpoint, function: Callable[..., Any]) -> Tool | None:
+def _endpoint_tool(name: str, *, endpoint: Endpoint, function: Callable[..., Any]) -> Tool | None:
     """Return the tool for an endpoint, or ``None`` if a model can't use it."""
     if not endpoint.include_in_tools or endpoint.stream or endpoint.paginate is not None:
         return None
     if endpoint.signature.returns.base_type in (Response, bytes):
         return None
     try:
-        return _tool(name, endpoint, function, request=endpoint.label, deprecated=endpoint.deprecated)
+        return _tool(
+            name, definition=endpoint, function=function, request=endpoint.label, deprecated=endpoint.deprecated
+        )
     except (PydanticSchemaGenerationError, PydanticInvalidForJsonSchema):
         return None
 
 
-def _method_tool(name: str, tool_method: ToolMethod, function: Callable[..., Any]) -> Tool:
+def _method_tool(name: str, *, tool_method: ToolMethod, function: Callable[..., Any]) -> Tool:
     """Return the tool for a ``@tool`` method.
 
     Raises:
         DefinitionError: If an argument or the result has no JSON form.
     """
     try:
-        return _tool(name, tool_method, function, request=None, deprecated=None)
+        return _tool(name, definition=tool_method, function=function, request=None, deprecated=None)
     except (PydanticSchemaGenerationError, PydanticInvalidForJsonSchema) as error:
         raise DefinitionError(
             f"Tool '{tool_method.signature.qualname}' can't be described for a model: each of its arguments, and its "
@@ -335,9 +337,9 @@ def _method_tool(name: str, tool_method: ToolMethod, function: Callable[..., Any
 
 def _tool(
     name: str,
+    *,
     definition: Endpoint | ToolMethod,
     function: Callable[..., Any],
-    *,
     request: str | None,
     deprecated: str | None,
 ) -> Tool:
@@ -466,20 +468,20 @@ def tool[F: Callable[..., Any]](
                 f"'{func.__qualname__}' is an endpoint, so it's a tool already: instead of @tool, set its hints "
                 "with its verb's `tool_options=`."
             )
-        signature = inspect_definition(func, "Tool")
+        signature = inspect_definition(func, kind="Tool")
         tool_method = ToolMethod(
             signature=signature,
             read_only=read_only,
             destructive=destructive,
             idempotent=idempotent,
-            tags=checked_tags(tags, f"Tool '{signature.qualname}'"),
+            tags=checked_tags(tags, where=f"Tool '{signature.qualname}'"),
         )
         _check_tool_method(tool_method)
         try:
-            tool_method.arguments_model = arguments_model(signature.qualname, signature.parameters[1:])
+            tool_method.arguments_model = arguments_model(signature.qualname, parameters=signature.parameters[1:])
         except DefinitionError as error:
             raise DefinitionError(f"Tool '{signature.qualname}': {error}") from error
-        register_tool_method(func, tool_method)
+        register_tool_method(func, tool_method=tool_method)
         return func
 
     return decorator
@@ -677,25 +679,27 @@ def _compact(schema: dict[str, Any]) -> dict[str, Any]:
     """
     definitions: dict[str, Any] = schema.get("$defs", {})
     kept: dict[str, Any] = {}
-    compact = _inline({k: v for k, v in schema.items() if k != "$defs"}, definitions, frozenset(), kept)
+    compact = _inline(
+        {k: v for k, v in schema.items() if k != "$defs"}, definitions=definitions, stack=frozenset(), kept=kept
+    )
     pending = [name for name in kept if kept[name] is None]
     while pending:
         for name in pending:
-            kept[name] = _inline(definitions[name], definitions, frozenset({name}), kept)
+            kept[name] = _inline(definitions[name], definitions=definitions, stack=frozenset({name}), kept=kept)
         pending = [name for name in kept if kept[name] is None]
     if kept:
         compact["$defs"] = kept
     return compact
 
 
-def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept: dict[str, Any]) -> Any:
+def _inline(node: Any, *, definitions: dict[str, Any], stack: frozenset[str], kept: dict[str, Any]) -> Any:
     """Return ``node`` with ``_LEFT_OUT`` keys left out, references in place.
 
     ``stack`` holds the definitions being written in place around ``node``: a
     reference to one of them is kept, and its name added to ``kept``.
     """
     if isinstance(node, list):
-        return [_inline(item, definitions, stack, kept) for item in node]  # pyright: ignore[reportUnknownVariableType]
+        return [_inline(item, definitions=definitions, stack=stack, kept=kept) for item in node]  # pyright: ignore[reportUnknownVariableType]
     if not isinstance(node, dict):
         return node
     reference = node.get("$ref")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
@@ -704,10 +708,10 @@ def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept:
         others = {k: v for k, v in node.items() if k != "$ref"}  # pyright: ignore[reportUnknownVariableType]
         if name in stack:
             kept.setdefault(name, None)
-            return {"$ref": reference, **_inline(others, definitions, stack, kept)}
+            return {"$ref": reference, **_inline(others, definitions=definitions, stack=stack, kept=kept)}
         return {
-            **_inline(definitions[name], definitions, stack | {name}, kept),
-            **_inline(others, definitions, stack, kept),
+            **_inline(definitions[name], definitions=definitions, stack=stack | {name}, kept=kept),
+            **_inline(others, definitions=definitions, stack=stack, kept=kept),
         }
     compact: dict[str, Any] = {}
     for key, value in node.items():  # pyright: ignore[reportUnknownVariableType]
@@ -719,9 +723,9 @@ def _inline(node: Any, definitions: dict[str, Any], stack: frozenset[str], kept:
             compact[key] = value
         elif key in _SCHEMA_MAPS and isinstance(value, dict):
             compact[key] = {
-                sub_name: _inline(sub, definitions, stack, kept)
+                sub_name: _inline(sub, definitions=definitions, stack=stack, kept=kept)
                 for sub_name, sub in value.items()  # pyright: ignore[reportUnknownVariableType]
             }
         else:
-            compact[key] = _inline(value, definitions, stack, kept)
+            compact[key] = _inline(value, definitions=definitions, stack=stack, kept=kept)
     return compact

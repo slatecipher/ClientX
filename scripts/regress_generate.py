@@ -64,7 +64,7 @@ for value in list(vars(module).values()):
 NUMBERED = re.compile(r"^class \w*\d\(", re.MULTILINE)
 
 
-def fetch(name: str, url: str, digest: str | None, *, refresh: bool) -> Path:
+def fetch(name: str, *, url: str, digest: str | None, refresh: bool) -> Path:
     """Return a spec's cached path, downloading it if needed.
 
     Raise ``SystemExit`` if a pinned spec's hash doesn't match.
@@ -80,7 +80,7 @@ def fetch(name: str, url: str, digest: str | None, *, refresh: bool) -> Path:
     return path
 
 
-def generate(source: Path, spec: Path, output: Path) -> str:
+def generate(source: Path, *, spec: Path, output: Path) -> str:
     """Generate ``spec`` with the generator in ``source``; return its stderr."""
     env = {**os.environ, "PYTHONPATH": str(source)}
     code = "import sys; from clientx_generate._cli import generate; generate(sys.argv[1:])"
@@ -101,7 +101,7 @@ class Job(NamedTuple):
 
     def run(self) -> str:
         """Generate; return the generator's stderr."""
-        return generate(self.source, self.spec, self.output)
+        return generate(self.source, spec=self.spec, output=self.output)
 
 
 def files(output: Path) -> dict[str, str]:
@@ -111,7 +111,7 @@ def files(output: Path) -> dict[str, str]:
     return {str(path.relative_to(output)): path.read_text() for path in sorted(output.rglob("*.py"))}
 
 
-def compare(base: Path, head: Path, *, show: bool) -> str:
+def compare(base: Path, *, head: Path, show: bool) -> str:
     """Return how ``head`` differs from ``base``; print the diff if ``show``."""
     old, new = files(base), files(head)
     changed, added, removed = 0, 0, 0
@@ -150,7 +150,7 @@ def main() -> None:
     parser.add_argument("--refresh", action="store_true", help="download the specs without versions again")
     parser.add_argument("--spec", type=Path, action="append", default=[], help="a local spec to add")
     args = parser.parse_args()
-    specs = {name: fetch(name, url, digest, refresh=args.refresh) for name, (url, digest) in SPECS.items()}
+    specs = {name: fetch(name, url=url, digest=digest, refresh=args.refresh) for name, (url, digest) in SPECS.items()}
     specs |= {path.stem: path.resolve() for path in args.spec}
     out = CACHE / "out"
     shutil.rmtree(out, ignore_errors=True)
@@ -179,7 +179,7 @@ def main() -> None:
             if warnings[("head", output)].startswith("failed"):
                 print(f"{name:10} {kind:8} {warnings[('head', output)]}")
                 continue
-            diff = compare(out / "base" / output, head, show=args.show)
+            diff = compare(out / "base" / output, head=head, show=args.show)
             loads, errors, numbered = check(head)
             lines = sum(1 for line in warnings[("head", output)].splitlines() if line.startswith("warning:"))
             print(f"{name:10} {kind:8} {diff:22} {loads:6} {errors:8} {lines:<9} {numbered}")

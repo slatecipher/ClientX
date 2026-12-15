@@ -23,7 +23,7 @@ _endpoints: dict[int, tuple[Callable[..., Any], Endpoint]] = {}
 _tool_methods: dict[int, tuple[Callable[..., Any], ToolMethod]] = {}
 
 
-def register_endpoint_function(func: Callable[..., Any], endpoint: Endpoint) -> None:
+def register_endpoint_function(func: Callable[..., Any], *, endpoint: Endpoint) -> None:
     """Record that the decorator returned ``func`` for ``endpoint``."""
     _endpoints[id(func)] = (func, endpoint)
 
@@ -36,7 +36,7 @@ def endpoint_for(value: object) -> Endpoint | None:
     return None
 
 
-def register_tool_method(func: Callable[..., Any], tool_method: ToolMethod) -> None:
+def register_tool_method(func: Callable[..., Any], *, tool_method: ToolMethod) -> None:
     """Record that ``@tool`` made ``func`` a tool."""
     _tool_methods[id(func)] = (func, tool_method)
 

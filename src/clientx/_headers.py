@@ -54,7 +54,7 @@ def check_headers(headers: Mapping[str, str]) -> Headers:
     return Headers(headers)
 
 
-def merge_headers(under: Headers, over: Headers) -> Headers:
+def merge_headers(under: Headers, *, over: Headers) -> Headers:
     """Return ``over`` merged over ``under``, name by name, whatever the case.
 
     Each name keeps the spelling of the one that sets it last.

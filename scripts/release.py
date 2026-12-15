@@ -54,7 +54,7 @@ def unreleased(changelog: str) -> str:
     return match[1].strip()
 
 
-def next_version(current: str, changes: str) -> tuple[str, str]:
+def next_version(current: str, *, changes: str) -> tuple[str, str]:
     """Return the version ``changes`` call for after ``current``, and why.
 
     ``changes`` is the ``[Unreleased]`` section's body. The rules are
@@ -82,7 +82,7 @@ def next_version(current: str, changes: str) -> tuple[str, str]:
     return f"{major}.{minor + 1}.0", f"`[Unreleased]` has {listed}, so it's a minor version"
 
 
-def date_changelog(changelog: str, version: str, day: date) -> str:
+def date_changelog(changelog: str, *, version: str, day: date) -> str:
     """Return the changelog with its ``[Unreleased]`` section released.
 
     The section becomes ``## [version] - day``, under a new, empty
@@ -101,7 +101,7 @@ def date_changelog(changelog: str, version: str, day: date) -> str:
     return changelog.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{version}] - {day.isoformat()}\n", 1)
 
 
-def release_notes(changelog: str, version: str) -> str:
+def release_notes(changelog: str, *, version: str) -> str:
     """Return a version's GitHub release notes, from its changelog section.
 
     Raises:
@@ -133,10 +133,10 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
     current: str = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
     changes = unreleased(changelog)
     if version is None:
-        version, reason = next_version(current, changes)
+        version, reason = next_version(current, changes=changes)
     else:
         reason = "chosen with `--version`"
-        _check_version(version, current)
+        _check_version(version, current=current)
         if not changes:
             raise ReleaseError("Nothing to release: the `[Unreleased]` section of CHANGELOG.md is empty.")
     if _run("git", "tag", "--list", f"v{version}"):
@@ -146,7 +146,7 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
     print(f"Releasing {version}: {reason}.")
 
     _run("git", "switch", "--create", branch)
-    CHANGELOG.write_text(date_changelog(changelog, version, day))
+    CHANGELOG.write_text(date_changelog(changelog, version=version, day=day))
     print("Setting the version with the latest uv, which relocks...")
     _run("uvx", "uv@latest", "version", version, "--no-sync")
     _check_one_line_changed("pyproject.toml")
@@ -193,7 +193,7 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
     print("Creating the draft release...")
     tag = f"v{version}"
     create = ("gh", "release", "create", tag, "--draft", "--target", "mainline", "--title", tag)
-    draft = _run(*create, "--notes-file", "-", stdin=release_notes(CHANGELOG.read_text(), version))
+    draft = _run(*create, "--notes-file", "-", stdin=release_notes(CHANGELOG.read_text(), version=version))
     return url, draft
 
 
@@ -208,7 +208,7 @@ def _check_mainline() -> None:
         raise ReleaseError("Bring mainline up to date first: git pull --ff-only.")
 
 
-def _check_version(version: str, current: str) -> None:
+def _check_version(version: str, *, current: str) -> None:
     """Raise ``ReleaseError`` unless ``version`` is X.Y.Z, after ``current``."""
     if not VERSION.fullmatch(version):
         raise ReleaseError(f"{version!r} isn't a version: use X.Y.Z, such as 0.4.0.")
@@ -256,7 +256,7 @@ def main() -> None:
             url, draft = open_release_pr(arguments.version)
             print(f"Pull request: {url}\nDraft release: {draft}")
         else:
-            print(release_notes(CHANGELOG.read_text(), arguments.version), end="")
+            print(release_notes(CHANGELOG.read_text(), version=arguments.version), end="")
     except ReleaseError as error:
         sys.exit(f"release.py: {error}")
 

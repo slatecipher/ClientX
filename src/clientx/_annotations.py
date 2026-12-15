@@ -59,7 +59,7 @@ _SECRET_TYPES = (SecretStr, SecretBytes, Secret)
 
 
 # --- Metadata in a type -------------------------------------------------------
-def contains_metadata(annotation: Any, wanted: Callable[[object], bool]) -> bool:
+def contains_metadata(annotation: Any, *, wanted: Callable[[object], bool]) -> bool:
     """Return whether ``annotation``, or a type inside it, has ``wanted``."""
     return any(wanted(meta) for _, metadata in _walk(annotation) for meta in metadata)
 
@@ -105,7 +105,7 @@ def type_var_in(signature: SignatureInfo) -> str | None:
     return None
 
 
-def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iterator[tuple[Any, tuple[Any, ...]]]:
+def _walk(annotation: Any, *, seen: frozenset[TypeAliasType] = frozenset()) -> Iterator[tuple[Any, tuple[Any, ...]]]:
     """Yield the type and each type inside it, outermost first.
 
     Each comes split by ``unwrap_annotated`` into its type and its metadata.
@@ -122,7 +122,7 @@ def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iter
     base, metadata = unwrap_annotated(annotation)
     yield base, metadata
     for arg in get_args(base):
-        yield from _walk(arg, seen)
+        yield from _walk(arg, seen=seen)
 
 
 # --- What a type is -----------------------------------------------------------
@@ -152,7 +152,7 @@ def is_plain(annotation: Any) -> bool:
 _MAX_UNION_DEPTH = 100
 
 
-def union_arms(annotation: Any, depth: int = 0) -> list[Any]:
+def union_arms(annotation: Any, *, depth: int = 0) -> list[Any]:
     """Return the types a value of ``annotation`` can have, without ``None``.
 
     For a union, they're its members, each without ``Annotated`` or a ``type``
@@ -165,14 +165,14 @@ def union_arms(annotation: Any, depth: int = 0) -> list[Any]:
     # Union is Optional[int] and Union[int, str]; UnionType is int | str.
     if get_origin(base) not in {Union, UnionType} or depth > _MAX_UNION_DEPTH:
         return [base]
-    return [arm for member in get_args(base) for arm in union_arms(member, depth + 1)]
+    return [arm for member in get_args(base) for arm in union_arms(member, depth=depth + 1)]
 
 
 def all_plain(annotation: Any) -> bool:
     return all(is_plain(arm) for arm in union_arms(annotation))
 
 
-def allows_none(annotation: Any, depth: int = 0) -> bool:
+def allows_none(annotation: Any, *, depth: int = 0) -> bool:
     """Return whether ``None`` is one of the types a value can have.
 
     ``union_arms`` drops ``None``, so this is how to ask about it:
@@ -185,7 +185,7 @@ def allows_none(annotation: Any, depth: int = 0) -> bool:
         return None in get_args(base)
     if get_origin(base) not in {Union, UnionType} or depth > _MAX_UNION_DEPTH:
         return False
-    return any(allows_none(member, depth + 1) for member in get_args(base))
+    return any(allows_none(member, depth=depth + 1) for member in get_args(base))
 
 
 def class_of(annotation: Any) -> type[Any] | None:
@@ -270,10 +270,10 @@ def _is_file_content(annotation: Any) -> bool:
     if annotation is Any or annotation is NO_VALUE:
         return True
     cls = class_of(annotation)
-    return cls is not None and (issubclass(cls, bytes) or _is_binary_file(cls, annotation))
+    return cls is not None and (issubclass(cls, bytes) or _is_binary_file(cls, annotation=annotation))
 
 
-def _is_binary_file(cls: type[Any], annotation: Any) -> bool:
+def _is_binary_file(cls: type[Any], *, annotation: Any) -> bool:
     """Return whether the type, whose class is ``cls``, is a file of bytes.
 
     ``IO[bytes]`` and ``BinaryIO`` are; so are ``io.BytesIO`` and what

@@ -36,7 +36,7 @@ _PATH_SYNTAX = (
 )
 
 
-def _check_placeholder(path_template: str, name: str, spec: str | None, conversion: str | None) -> None:
+def _check_placeholder(path_template: str, *, name: str, spec: str | None, conversion: str | None) -> None:
     """Raise ``DefinitionError`` unless it's ``{name}`` or ``{name:path}``.
 
     ``Formatter`` only checks the braces, so ``{user-id}``, ``{a.b}``,
@@ -74,6 +74,6 @@ def parse_path(path_template: str) -> tuple[str | PathPlaceholder, ...]:
             parts.append(text)
         if name is None:
             continue
-        _check_placeholder(path_template, name, spec, conversion)
+        _check_placeholder(path_template, name=name, spec=spec, conversion=conversion)
         parts.append(PathPlaceholder(name, keep_slashes=spec == "path"))
     return tuple(parts)

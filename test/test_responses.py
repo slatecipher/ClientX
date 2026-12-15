@@ -62,7 +62,7 @@ class TrackedAsyncStream(httpx2.AsyncByteStream):
 
 
 def streaming(
-    stream: httpx2.SyncByteStream | httpx2.AsyncByteStream, status: int = 200, headers: dict[str, str] | None = None
+    stream: httpx2.SyncByteStream | httpx2.AsyncByteStream, *, status: int = 200, headers: dict[str, str] | None = None
 ) -> httpx2.MockTransport:
     """Return a transport that answers with ``stream`` as the body.
 

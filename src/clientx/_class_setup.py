@@ -59,21 +59,21 @@ def set_up_client(
     stops a resource from taking one and joining its prefix onto the client's
     path. Each endpoint's request plan is worked out once its path is final.
     """
-    _check_one_kind(cls, _CLIENT_BASES, "__clientx_is_async__")
-    _check_member_names(cls, base, fix="Rename it, or put it on a Resource mounted on the client.")
+    _check_one_kind(cls, bases=_CLIENT_BASES, attribute="__clientx_is_async__")
+    _check_member_names(cls, base=base, fix="Rename it, or put it on a Resource mounted on the client.")
     _check_resource_classes(cls)
-    _check_kinds(cls, _CLIENT_BASES, is_async=cls.__clientx_is_async__)
+    _check_kinds(cls, bases=_CLIENT_BASES, is_async=cls.__clientx_is_async__)
     try:
         if base_url is not None:
             cls.__clientx_base_url__ = parse_base_url(base_url)
         if headers is not None:
-            cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, check_headers(headers))
+            cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, over=check_headers(headers))
     except ValueError as error:
         raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
     if user_agent is not None:
         cls.__clientx_user_agent__ = user_agent
     if error_model is not None:
-        cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model)
+        cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model=error_model)
     if retry is not None:
         if not isinstance(retry, Retry):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise DefinitionError(
@@ -113,31 +113,31 @@ def set_up_resource(
         caller binds to the client's. ``__clientx_declared__`` holds them with
         the parent's, for ``set_up_client`` to check.
     """
-    _check_one_kind(cls, _RESOURCE_BASES, "__clientx_is_async__")
-    _check_member_names(cls, base, fix="Rename it.")
+    _check_one_kind(cls, bases=_RESOURCE_BASES, attribute="__clientx_is_async__")
+    _check_member_names(cls, base=base, fix="Rename it.")
     _check_resource_classes(cls)
-    _check_kinds(cls, _RESOURCE_BASES, is_async=cls.__clientx_is_async__)
+    _check_kinds(cls, bases=_RESOURCE_BASES, is_async=cls.__clientx_is_async__)
     declared = _declared_resources(cls)
     cls.__clientx_declared__ = {**cls.__clientx_declared__, **declared}
     if prefix is not None:
         cls.__clientx_prefix__ = prefix
     if tags is not None:
         # Until now, `cls` inherits its parent's tags: add its own after them.
-        own_tags = checked_tags(tags, f"'{cls.__qualname__}' can't have this class argument")
+        own_tags = checked_tags(tags, where=f"'{cls.__qualname__}' can't have this class argument")
         cls.__clientx_tags__ = tuple(dict.fromkeys([*cls.__clientx_tags__, *own_tags]))
     if headers is not None:
         try:
-            cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, check_headers(headers))
+            cls.__clientx_headers__ = merge_headers(cls.__clientx_headers__, over=check_headers(headers))
         except ValueError as error:
             raise DefinitionError(f"'{cls.__qualname__}' can't have this class argument: {error}") from error
     if error_model is not None:
-        cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model)
+        cls.__clientx_error_adapter__ = _class_error_adapter(cls, error_model=error_model)
     for endpoint in _claim_endpoints(cls):
         if endpoint.error_model is None:
             endpoint.error_adapter = cls.__clientx_error_adapter__
-        endpoint.raw_path = _join_path(cls.__clientx_prefix__, endpoint.raw_path)
+        endpoint.raw_path = _join_path(cls.__clientx_prefix__, path=endpoint.raw_path)
         endpoint.tags = list(dict.fromkeys([*cls.__clientx_tags__, *endpoint.tags]))
-        endpoint.headers = merge_headers(cls.__clientx_headers__, endpoint.headers)
+        endpoint.headers = merge_headers(cls.__clientx_headers__, over=endpoint.headers)
         endpoint.set_up_request_plan()
     tool_methods = {id(method): method for value in vars(cls).values() if (method := tool_method_for(value))}
     for tool_method in tool_methods.values():  # Each once, though it has a second name.
@@ -154,7 +154,7 @@ def set_up_tool_set(cls: type[ToolSet] | type[AsyncToolSet]) -> None:
     in its body raises in the resource's ``__set_name__``, as a tool set isn't
     a client.
     """
-    _check_one_kind(cls, _TOOL_SET_BASES, "__clientx_tool_set_is_async__")
+    _check_one_kind(cls, bases=_TOOL_SET_BASES, attribute="__clientx_tool_set_is_async__")
     if hasattr(cls, "__clientx_is_async__"):  # Only clients and resources have it.
         raise DefinitionError(
             f"'{cls.__qualname__}' can't be both a tool set and a client or resource: list a client's @tool methods "
@@ -167,10 +167,10 @@ def set_up_tool_set(cls: type[ToolSet] | type[AsyncToolSet]) -> None:
                 "client to send the request through. Put the endpoint on a client or resource, and call it from a "
                 "@tool method here."
             )
-    _check_kinds(cls, _TOOL_SET_BASES, is_async=cls.__clientx_tool_set_is_async__)
+    _check_kinds(cls, bases=_TOOL_SET_BASES, is_async=cls.__clientx_tool_set_is_async__)
 
 
-def _class_error_adapter(cls: type, error_model: Any) -> TypeAdapter[Any] | None:
+def _class_error_adapter(cls: type, *, error_model: Any) -> TypeAdapter[Any] | None:
     try:
         return error_adapter(error_model)
     except DefinitionError as error:
@@ -217,7 +217,7 @@ def parse_base_url(base_url: URL | str) -> URL:
 
 
 # --- Checks on a class body ---------------------------------------------------
-def _check_one_kind(cls: type, bases: tuple[str, str], attribute: str) -> None:
+def _check_one_kind(cls: type, *, bases: tuple[str, str], attribute: str) -> None:
     """Raise ``DefinitionError`` if ``cls`` has both a sync and an async base.
 
     Each base, such as ``ClientX`` or ``AsyncClientX``, sets ``attribute``
@@ -229,7 +229,7 @@ def _check_one_kind(cls: type, bases: tuple[str, str], attribute: str) -> None:
         raise DefinitionError(f"'{cls.__qualname__}' can't subclass both {bases[0]} and {bases[1]}: choose one.")
 
 
-def _check_kinds(cls: type, bases: tuple[str, str], *, is_async: bool) -> None:
+def _check_kinds(cls: type, *, bases: tuple[str, str], is_async: bool) -> None:
     """Raise ``DefinitionError`` for an endpoint or tool of the wrong kind.
 
     ``ClientX`` and ``Resource`` send with a sync ``httpx2.Client``, so their
@@ -257,7 +257,7 @@ def _check_kinds(cls: type, bases: tuple[str, str], *, is_async: bool) -> None:
             )
 
 
-def _check_member_names(cls: type, base: type, *, fix: str) -> None:
+def _check_member_names(cls: type, *, base: type, fix: str) -> None:
     """Raise ``DefinitionError`` if an endpoint or resource has a reserved name.
 
     Overriding one breaks the client: an endpoint named ``send`` would replace
@@ -373,7 +373,7 @@ def check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
     needs each resource it declares mounted on ``cls`` under the same name, as
     an instance of the declared class or a subclass.
     """
-    for path, resource in _mounted_resources(cls, cls.__qualname__):
+    for path, resource in _mounted_resources(cls, path=cls.__qualname__):
         for name, declared in type(resource).__clientx_declared__.items():
             mounted = getattr(cls, name, None)
             if isinstance(mounted, declared):
@@ -386,7 +386,7 @@ def check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
             )
 
 
-def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | AsyncResource]]:
+def _mounted_resources(cls: type, *, path: str) -> Iterator[tuple[str, Resource | AsyncResource]]:
     """Yield each resource mounted on ``cls``, nested ones too, and its path.
 
     A lazy mount is skipped: it isn't imported until it's first used.
@@ -395,7 +395,7 @@ def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | A
         if is_resource(value) and not getattr(type(value), "__clientx_lazy__", False):
             mounted = f"{path}.{name}"
             yield mounted, value
-            yield from _mounted_resources(type(value), mounted)
+            yield from _mounted_resources(type(value), path=mounted)
 
 
 # --- Claiming endpoints -------------------------------------------------------
@@ -424,7 +424,7 @@ def _claim_endpoints(cls: type) -> list[Endpoint]:
     return claimed
 
 
-def _join_path(prefix: str, path: str) -> str:
+def _join_path(prefix: str, *, path: str) -> str:
     """Join a resource's prefix and an endpoint's path with one slash.
 
     A path starting with ``:``, a custom method such as ``:batchDelete``

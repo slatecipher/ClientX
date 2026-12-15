@@ -70,6 +70,7 @@ _TEXT_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxA
 # --- Entry point --------------------------------------------------------------
 def build_request(
     path: tuple[str | PathPlaceholder, ...],
+    *,
     routes: Sequence[FieldRoute],
     validated: BaseModel,
     dump_options: DumpOptions,
@@ -92,11 +93,11 @@ def build_request(
             clashes, or a header name or value isn't ASCII.
     """
     in_path = {
-        route.name: _dump_text(validated, route, dump_options)
+        route.name: _dump_text(validated, route=route, dump_options=dump_options)
         for route in routes
         if route.argument is HttpxArgument.URL
     }
-    url = _build_path(path, in_path)
+    url = _build_path(path, values=in_path)
     # Each argument's keyed values: params, headers, data and json. Files are a
     # list of pairs instead, so one field can repeat.
     keyed: dict[HttpxArgument, dict[str, object]] = {}
@@ -107,13 +108,19 @@ def build_request(
     request_arguments: dict[str, object] = {}
     for route in routes:
         if route.argument in _TEXT_ARGUMENTS and not route.send.json_part:
-            texts = _text_values(route, _dump_text(validated, route, dump_options))
-            _add_texts(route, texts, keyed.setdefault(route.argument, {}), senders, fixed)
+            texts = _text_values(route, value=_dump_text(validated, route=route, dump_options=dump_options))
+            _add_texts(
+                route, texts=texts, values=keyed.setdefault(route.argument, {}), senders=senders, fixed_headers=fixed
+            )
         elif route.argument is HttpxArgument.JSON:
-            _add_json(validated, route, keyed, request_arguments, dump_options)
+            _add_json(
+                validated, route=route, keyed=keyed, request_arguments=request_arguments, dump_options=dump_options
+            )
         elif route.argument is HttpxArgument.DATA:  # A form's JSON part.
-            if (value := _dump_json(validated, route, dump_options)) is not None and value is not _LEFT_OUT:
-                files.append((route.key, (None, _encode_json(route, value), "application/json")))
+            if (
+                value := _dump_json(validated, route=route, dump_options=dump_options)
+            ) is not None and value is not _LEFT_OUT:
+                files.append((route.key, (None, _encode_json(route, data=value), "application/json")))
         elif route.argument is HttpxArgument.FILES:
             files.extend((route.key, file) for file in _files(getattr(validated, route.name)))
         elif route.argument is HttpxArgument.CONTENT and (content := getattr(validated, route.name)) is not None:
@@ -128,6 +135,7 @@ def build_request(
 
 def _add_json(
     validated: BaseModel,
+    *,
     route: FieldRoute,
     keyed: dict[HttpxArgument, dict[str, object]],
     request_arguments: dict[str, object],
@@ -139,7 +147,7 @@ def _add_json(
     ``None``, or a whole body of ``None``, sends nothing. It changes ``keyed``
     or ``request_arguments`` in place.
     """
-    value = _dump_json(validated, route, dump_options)
+    value = _dump_json(validated, route=route, dump_options=dump_options)
     if value is _LEFT_OUT or (value is None and (route.whole_body or route.name not in validated.model_fields_set)):
         return
     if route.whole_body:
@@ -149,7 +157,7 @@ def _add_json(
 
 
 # --- Dumping values -----------------------------------------------------------
-def _dump_text(validated: BaseModel, route: FieldRoute, dump_options: DumpOptions) -> object:
+def _dump_text(validated: BaseModel, *, route: FieldRoute, dump_options: DumpOptions) -> object:
     """Return a text field's value in JSON form, by attribute name.
 
     Nested models are dumped by attribute name, which the routes map to keys.
@@ -173,7 +181,7 @@ _SERIALIZABLE_HINT = (
 )
 
 
-def _dump_json(validated: BaseModel, route: FieldRoute, dump_options: DumpOptions) -> object:
+def _dump_json(validated: BaseModel, *, route: FieldRoute, dump_options: DumpOptions) -> object:
     """Return a JSON field's, body's or part's value as JSON-ready data.
 
     It's ``_LEFT_OUT`` if ``exclude_if`` leaves it out. Its models are dumped by
@@ -186,23 +194,23 @@ def _dump_json(validated: BaseModel, route: FieldRoute, dump_options: DumpOption
         ArgumentError: If pydantic can't serialize the value, or it holds NaN
             or infinity.
     """
-    with _guard_argument(route.name, "as JSON", hint=_SERIALIZABLE_HINT):
+    with _guard_argument(route.name, target="as JSON", hint=_SERIALIZABLE_HINT):
         dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True, **dump_options)
     if not dumped:
         return _LEFT_OUT
     # The one field dumped, under its alias.
     value = next(iter(dumped.values()))
-    _encode_json(route, value)
+    _encode_json(route, data=value)
     return value
 
 
-def _encode_json(route: FieldRoute, data: object) -> str:
+def _encode_json(route: FieldRoute, *, data: object) -> str:
     """Return JSON-ready data as JSON text, as httpx2 encodes a JSON body.
 
     Raises:
         ArgumentError: If the data holds NaN or infinity, which JSON can't.
     """
-    with _guard_argument(route.name, "as JSON"):
+    with _guard_argument(route.name, target="as JSON"):
         return _compact_json(data, allow_nan=False)
 
 
@@ -212,7 +220,7 @@ def _compact_json(data: object, *, allow_nan: bool) -> str:
 
 
 @contextmanager
-def _guard_argument(name: str, target: str = "", *, hint: str = "") -> Generator[None]:
+def _guard_argument(name: str, *, target: str = "", hint: str = "") -> Generator[None]:
     """Raise ``ArgumentError`` if a parameter's value can't be sent.
 
     Such as ``bytes`` that aren't UTF-8 as text, or NaN as JSON, so the error
@@ -234,7 +242,7 @@ def _guard_argument(name: str, target: str = "", *, hint: str = "") -> Generator
 _DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
 
 
-def _build_path(path: tuple[str | PathPlaceholder, ...], values: Mapping[str, object]) -> str:
+def _build_path(path: tuple[str | PathPlaceholder, ...], *, values: Mapping[str, object]) -> str:
     """Return the path with each placeholder filled with its encoded value.
 
     The rules checked that every placeholder names a parameter, so ``values``
@@ -242,11 +250,11 @@ def _build_path(path: tuple[str | PathPlaceholder, ...], values: Mapping[str, ob
     """
     parts: list[str] = []
     for part in path:
-        parts.append(part if isinstance(part, str) else _encode_path_value(part, values[part.name]))
+        parts.append(part if isinstance(part, str) else _encode_path_value(part, value=values[part.name]))
     return "".join(parts)
 
 
-def _encode_path_value(placeholder: PathPlaceholder, value: object) -> str:
+def _encode_path_value(placeholder: PathPlaceholder, *, value: object) -> str:
     """Return ``value`` as percent-encoded text for ``placeholder``.
 
     Every character that isn't unreserved is encoded, slashes too unless the
@@ -260,17 +268,19 @@ def _encode_path_value(placeholder: PathPlaceholder, value: object) -> str:
             ``/users/``.
     """
     if value is None:
-        raise _path_value_error(placeholder, value, "None would be sent as 'null'")
+        raise _path_value_error(placeholder, value=value, problem="None would be sent as 'null'")
     text = _to_text(value)
     if not text:
-        raise _path_value_error(placeholder, value, "an empty value would remove the segment")
+        raise _path_value_error(placeholder, value=value, problem="an empty value would remove the segment")
     segments = text.split("/") if placeholder.keep_slashes else [text]
     if "" in segments:
-        raise _path_value_error(placeholder, value, "a leading, trailing or doubled slash leaves an empty segment")
+        raise _path_value_error(
+            placeholder, value=value, problem="a leading, trailing or doubled slash leaves an empty segment"
+        )
     return "/".join(_DOT_SEGMENTS.get(segment) or quote(segment, safe="") for segment in segments)
 
 
-def _path_value_error(placeholder: PathPlaceholder, value: object, problem: str) -> ArgumentError:
+def _path_value_error(placeholder: PathPlaceholder, *, value: object, problem: str) -> ArgumentError:
     """Return the error for a value that would call a different path."""
     return ArgumentError(
         f"Can't fill {placeholder} with {value!r}: {problem}, so a different path would be called. "
@@ -280,7 +290,7 @@ def _path_value_error(placeholder: PathPlaceholder, value: object, problem: str)
 
 
 # --- Parameters sent as text under a key --------------------------------------
-def _text_values(route: FieldRoute, value: object) -> dict[str, str | list[str]]:
+def _text_values(route: FieldRoute, *, value: object) -> dict[str, str | list[str]]:
     """Return a query, header or form route's values as text, by key.
 
     A plain route sends its value under its key; a spread one, each field of
@@ -316,13 +326,14 @@ def _text_values(route: FieldRoute, value: object) -> dict[str, str | list[str]]
         if text is None:
             continue
         if is_header:
-            _check_header(route, key, cast("str", text))
+            _check_header(route, key=key, text=cast("str", text))
         texts[key] = text
     return texts
 
 
 def _add_texts(
     route: FieldRoute,
+    *,
     texts: dict[str, str | list[str]],
     values: dict[str, object],
     senders: dict[tuple[HttpxArgument, str], str],
@@ -374,7 +385,7 @@ def _text_value(value: object, *, many: bool) -> str | list[str] | None:
     return texts or None
 
 
-def _check_header(route: FieldRoute, key: str, text: str) -> None:
+def _check_header(route: FieldRoute, *, key: str, text: str) -> None:
     """Raise ``ArgumentError`` if a header can't be sent.
 
     httpx2 sends a name and value as ASCII, and would raise

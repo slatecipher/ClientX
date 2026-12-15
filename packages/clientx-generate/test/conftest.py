@@ -19,7 +19,7 @@ def mock_transport() -> Callable[..., httpx2.MockTransport]:
     """Return a function that builds a transport that needs no network.
 
     It's called as
-    ``mock_transport(sent=None, handler=None, *, status=200, **response)``. Each
+    ``mock_transport(sent=None, *, handler=None, status=200, **response)``. Each
     request is appended to ``sent``, if given. The answer comes from ``handler``
     if given, or else is a new ``httpx2.Response(status, **response)`` for each
     request, such as ``mock_transport(sent, json={"id": 1})`` or
@@ -29,8 +29,8 @@ def mock_transport() -> Callable[..., httpx2.MockTransport]:
 
     def build(
         sent: list[httpx2.Request] | None = None,
-        handler: Handler | None = None,
         *,
+        handler: Handler | None = None,
         status: int = 200,
         **response: Any,
     ) -> httpx2.MockTransport:

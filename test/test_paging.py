@@ -33,7 +33,9 @@ class ItemsAPI(ClientX, base_url=BASE_URL):
     @method.get(
         "/items", paginate=Cursor(param="after", next="meta.next"), headers={"X-Team": "a"}, error_model=Problem
     )
-    def items(self, limit: Annotated[int, Query()] = 2, after: Annotated[str | None, Query()] = None) -> Iterator[Item]:
+    def items(
+        self, limit: Annotated[int, Query()] = 2, *, after: Annotated[str | None, Query()] = None
+    ) -> Iterator[Item]:
         """Items, two at a time."""
 
 
@@ -43,7 +45,7 @@ def answer_pages(request: httpx2.Request) -> httpx2.Response:
 
 def test_a_cursor_endpoint_yields_the_items_on_every_page_lazily(mock_transport: MockTransport) -> None:
     sent: list[httpx2.Request] = []
-    with ItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
+    with ItemsAPI(transport=mock_transport(sent, handler=answer_pages)) as api:
         items = api.items(limit=2)
         assert sent == []  # nothing is sent until an item is asked for
         assert next(items) == Item(id=1)
@@ -62,7 +64,7 @@ class AsyncItemsAPI(AsyncClientX, base_url=BASE_URL):
 @pytest.mark.anyio
 async def test_an_async_endpoint_yields_the_items_on_every_page_lazily(mock_transport: MockTransport) -> None:
     sent: list[httpx2.Request] = []
-    async with AsyncItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
+    async with AsyncItemsAPI(transport=mock_transport(sent, handler=answer_pages)) as api:
         items = await api.items()
         assert sent == []  # nothing is sent until an item is asked for
         assert [item.id async for item in items] == [1, 2, 3]
@@ -71,7 +73,7 @@ async def test_an_async_endpoint_yields_the_items_on_every_page_lazily(mock_tran
 
 def test_a_caller_can_start_from_a_saved_cursor(mock_transport: MockTransport) -> None:
     sent: list[httpx2.Request] = []
-    with ItemsAPI(transport=mock_transport(sent, answer_pages)) as api:
+    with ItemsAPI(transport=mock_transport(sent, handler=answer_pages)) as api:
         assert [item.id for item in api.items(after="b")] == [3]
     assert [request.url.params.get("after") for request in sent] == ["b", "c"]
 
@@ -167,7 +169,7 @@ def test_each_strategy_follows_the_pages_until_the_last(
         return httpx2.Response(200, **pages[request.url.raw_path.decode()])
 
     sent: list[httpx2.Request] = []
-    with API(transport=mock_transport(sent, answer)) as api:
+    with API(transport=mock_transport(sent, handler=answer)) as api:
         assert list(api.items()) == [1, 2, 3]
     assert [request.url.raw_path.decode() for request in sent] == list(pages)
 
@@ -182,7 +184,7 @@ def test_an_empty_page_ends_the_pages_whatever_it_links_to(mock_transport: MockT
         return httpx2.Response(200, json={"results": [1] if page == 1 else [], "next": f"/items?page={page + 1}"})
 
     sent: list[httpx2.Request] = []
-    with API(transport=mock_transport(sent, link_past_the_end)) as api:
+    with API(transport=mock_transport(sent, handler=link_past_the_end)) as api:
         assert list(api.items()) == [1]
     assert len(sent) == 2
 

@@ -184,15 +184,15 @@ class Method:
                 union of models. ``None`` uses the resource's, else the
                 client's; ``False`` uses none, leaving ``body`` as ``None``.
         """
-        path = _checked_path(self.method, path)
+        path = _checked_path(self.method, path=path)
 
         def decorator[T: EndpointOwner, **P, R](func: Callable[Concatenate[T, P], R]) -> Callable[Concatenate[T, P], R]:
-            signature = inspect_definition(func, "Endpoint")
+            signature = inspect_definition(func, kind="Endpoint")
             endpoint = Endpoint(
                 method=self.method,
                 raw_path=path,
                 signature=signature,
-                tags=checked_tags(tags, f"Endpoint '{signature.qualname}'"),
+                tags=checked_tags(tags, where=f"Endpoint '{signature.qualname}'"),
                 fixed_headers=headers,
                 timeout=timeout,
                 raise_for_status=raise_for_status,
@@ -213,32 +213,32 @@ class Method:
                     # `stacklevel=2` names the caller's line. The warning must
                     # stay in the wrapper's own frame.
                     warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
-                client = client_of(_self, ClientX)
+                client = client_of(_self, kind=ClientX)
                 bound = endpoint.bind(_self, *args, **kwargs)
                 url, request_arguments = endpoint.request_arguments(bound)
                 request = client.build_request(endpoint.method, url, **request_arguments)
-                return cast(R, _send(endpoint, client, request))
+                return cast(R, _send(endpoint, client=client, request=request))
 
             @wraps(func)
             async def async_wrapper(_self: T, /, *args: P.args, **kwargs: P.kwargs) -> object:
                 if endpoint.deprecated is not None:
                     warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
-                client = client_of(_self, AsyncClientX)
+                client = client_of(_self, kind=AsyncClientX)
                 bound = endpoint.bind(_self, *args, **kwargs)
                 url, request_arguments = endpoint.request_arguments(bound)
                 request = client.build_request(endpoint.method, url, **request_arguments)
-                return await _asend(endpoint, client, request)
+                return await _asend(endpoint, client=client, request=request)
 
             endpoint_function = (
                 cast(Callable[Concatenate[T, P], R], async_wrapper) if endpoint.signature.is_async else wrapper
             )
-            register_endpoint_function(endpoint_function, endpoint)
+            register_endpoint_function(endpoint_function, endpoint=endpoint)
             return endpoint_function
 
         return decorator
 
 
-def _checked_path(method: MethodType, path: str | Callable[..., object]) -> str:
+def _checked_path(method: MethodType, *, path: str | Callable[..., object]) -> str:
     """Return ``path``; raise ``DefinitionError`` if it's the decorated method.
 
     That's a verb without its parentheses, such as ``@method.get``.
@@ -251,7 +251,7 @@ def _checked_path(method: MethodType, path: str | Callable[..., object]) -> str:
     return path
 
 
-def _send(endpoint: Endpoint, client: ClientX, request: Request) -> object:
+def _send(endpoint: Endpoint, *, client: ClientX, request: Request) -> object:
     """Send ``request`` and return what ``endpoint`` returns for its response.
 
     That's the decoded response, the open one for ``stream=True``, or, with
@@ -259,30 +259,42 @@ def _send(endpoint: Endpoint, client: ClientX, request: Request) -> object:
     nothing yet.
     """
     if endpoint.paginate is not None and endpoint.items_adapter is not None:
-        error_adapter = _error_adapter(endpoint, client)
-        return iter_items(client, request, endpoint.paginate, endpoint.items_adapter, error_adapter)
+        error_adapter = _error_adapter(endpoint, client=client)
+        return iter_items(
+            client,
+            request=request,
+            pagination=endpoint.paginate,
+            items_adapter=endpoint.items_adapter,
+            error_adapter=error_adapter,
+        )
     response = client.send(request, stream=endpoint.stream)
-    if response.is_error and _raises_for_status(endpoint, client):
-        raise_status_error(response, _error_adapter(endpoint, client))
+    if response.is_error and _raises_for_status(endpoint, client=client):
+        raise_status_error(response, adapter=_error_adapter(endpoint, client=client))
     if endpoint.stream_response:
         return response  # Open and unread: the caller reads and closes it.
-    return decode(endpoint.decoder, response, stream=endpoint.stream)
+    return decode(endpoint.decoder, response=response, stream=endpoint.stream)
 
 
-async def _asend(endpoint: Endpoint, client: AsyncClientX, request: Request) -> object:
+async def _asend(endpoint: Endpoint, *, client: AsyncClientX, request: Request) -> object:
     """Send ``request`` and return what ``endpoint`` returns, like ``_send``."""
     if endpoint.paginate is not None and endpoint.items_adapter is not None:
-        error_adapter = _error_adapter(endpoint, client)
-        return aiter_items(client, request, endpoint.paginate, endpoint.items_adapter, error_adapter)
+        error_adapter = _error_adapter(endpoint, client=client)
+        return aiter_items(
+            client,
+            request=request,
+            pagination=endpoint.paginate,
+            items_adapter=endpoint.items_adapter,
+            error_adapter=error_adapter,
+        )
     response = await client.send(request, stream=endpoint.stream)
-    if response.is_error and _raises_for_status(endpoint, client):
-        await araise_status_error(response, _error_adapter(endpoint, client))
+    if response.is_error and _raises_for_status(endpoint, client=client):
+        await araise_status_error(response, adapter=_error_adapter(endpoint, client=client))
     if endpoint.stream_response:
         return response  # Open and unread: the caller reads and closes it.
-    return await adecode(endpoint.decoder, response, stream=endpoint.stream)
+    return await adecode(endpoint.decoder, response=response, stream=endpoint.stream)
 
 
-def _raises_for_status(endpoint: Endpoint, client: ClientX | AsyncClientX) -> bool:
+def _raises_for_status(endpoint: Endpoint, *, client: ClientX | AsyncClientX) -> bool:
     """Return whether ``endpoint`` raises for a 4xx or 5xx response.
 
     Its own setting, if it has one, wins over the client's. Not ``or``: an
@@ -291,7 +303,7 @@ def _raises_for_status(endpoint: Endpoint, client: ClientX | AsyncClientX) -> bo
     return client.__clientx_raise_for_status__ if endpoint.raise_for_status is None else endpoint.raise_for_status
 
 
-def _error_adapter(endpoint: Endpoint, client: ClientX | AsyncClientX) -> TypeAdapter[Any] | None:
+def _error_adapter(endpoint: Endpoint, *, client: ClientX | AsyncClientX) -> TypeAdapter[Any] | None:
     """Return the adapter for ``endpoint``'s error bodies, or ``None``.
 
     The endpoint's own, or its resource's, wins over the client class's, which

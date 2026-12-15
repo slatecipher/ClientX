@@ -28,6 +28,7 @@ def get_httpx_argument(field_info: object) -> HttpxArgument | None:
 
 def bind_argument[**P](
     name: str,
+    *,
     location: HttpxArgument,
     field_fn: Callable[P, Any],
 ) -> Callable[P, Any]:

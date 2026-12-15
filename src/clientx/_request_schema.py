@@ -60,7 +60,7 @@ class _MarkUnknown(GenerateJsonSchema):
 
     ignored_warning_kinds: set[JsonSchemaWarningKind] = {"skipped-choice", "non-serializable-default"}  # noqa: RUF012
 
-    def handle_invalid_for_json_schema(
+    def handle_invalid_for_json_schema(  # noqa: PLR0917 - pydantic's GenerateJsonSchema method
         self,
         schema: core_schema.CoreSchema
         | core_schema.ModelField
@@ -72,7 +72,7 @@ class _MarkUnknown(GenerateJsonSchema):
         return {_UNKNOWN: True}
 
 
-def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
+def resolve_refs(schema: JsonSchemaValue, *, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
     """Return a schema with its ``$ref`` replaced by the definition.
 
     Pydantic puts an Enum or a model under ``$defs`` and refers to it. A union's
@@ -85,15 +85,15 @@ def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> J
     resolved = dict(schema)
     for union in _UNION_KEYS:
         if union in schema:
-            resolved[union] = [resolve_refs(arm, defs) for arm in schema[union]]
+            resolved[union] = [resolve_refs(arm, defs=defs) for arm in schema[union]]
     if "items" in schema:
-        resolved["items"] = resolve_refs(schema["items"], defs)
+        resolved["items"] = resolve_refs(schema["items"], defs=defs)
     if "prefixItems" in schema:
-        resolved["prefixItems"] = [resolve_refs(item, defs) for item in schema["prefixItems"]]
+        resolved["prefixItems"] = [resolve_refs(item, defs=defs) for item in schema["prefixItems"]]
     return resolved
 
 
-def _union_arms(schema: JsonSchemaValue, default: list[JsonSchemaValue]) -> list[JsonSchemaValue]:
+def _union_arms(schema: JsonSchemaValue, *, default: list[JsonSchemaValue]) -> list[JsonSchemaValue]:
     """Return a union's arms, or ``default`` if the schema isn't a union.
 
     Pydantic writes a union as ``anyOf``, and a discriminated one as ``oneOf``.
@@ -105,7 +105,7 @@ def has_unknown_schema(schema: JsonSchemaValue) -> bool:
     """Return whether a schema, or a union arm or item in it, is unknown."""
     if _UNKNOWN in schema:
         return True
-    parts = [*_union_arms(schema, []), *schema.get("prefixItems", ())]
+    parts = [*_union_arms(schema, default=[]), *schema.get("prefixItems", ())]
     if "items" in schema:
         parts.append(schema["items"])
     return any(has_unknown_schema(part) for part in parts)
@@ -120,7 +120,7 @@ def is_plain_schema(schema: JsonSchemaValue) -> bool:
     parameter can't be ``None``.
     """
     if any(union in schema for union in _UNION_KEYS):
-        return all(is_plain_schema(arm) for arm in _union_arms(schema, []) if arm.get("type") != "null")
+        return all(is_plain_schema(arm) for arm in _union_arms(schema, default=[]) if arm.get("type") != "null")
     if "type" in schema:
         return schema["type"] in _PLAIN_SCHEMA_TYPES
     if "enum" in schema or "const" in schema:
@@ -136,7 +136,7 @@ def is_plain_or_list_schema(schema: JsonSchemaValue) -> bool:
 
     A union's ``null`` arm is skipped, as ``None`` is left out.
     """
-    arms = [arm for arm in _union_arms(schema, [schema]) if arm.get("type") != "null"]
+    arms = [arm for arm in _union_arms(schema, default=[schema]) if arm.get("type") != "null"]
     return all(is_plain_schema(arm) or _is_plain_list_schema(arm) for arm in arms)
 
 
@@ -155,7 +155,7 @@ def _is_plain_list_schema(schema: JsonSchemaValue) -> bool:
 
 
 # --- Keys ---------------------------------------------------------------------
-def spread_keys(field_info: FieldInfo, argument: HttpxArgument) -> tuple[tuple[str, str], ...] | None:
+def spread_keys(field_info: FieldInfo, *, argument: HttpxArgument) -> tuple[tuple[str, str], ...] | None:
     """Return each field of a spread parameter's type, with its key.
 
     The pairs are ``(attribute, key)``, computed fields included. A mapping, or
@@ -165,10 +165,13 @@ def spread_keys(field_info: FieldInfo, argument: HttpxArgument) -> tuple[tuple[s
     cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
     if issubclass(cls, Mapping) or has_model_serializer(cls):
         return None
-    return tuple((attribute, sent_key(attribute, alias, argument)) for attribute, (_, alias) in fields_of(cls).items())
+    return tuple(
+        (attribute, sent_key(attribute, alias=alias, argument=argument))
+        for attribute, (_, alias) in fields_of(cls).items()
+    )
 
 
-def is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
+def is_spread(field_info: FieldInfo, *, argument: HttpxArgument) -> bool:
     """Return whether a parameter is spread, a key per field of its type.
 
     That's a lone model, dataclass or mapping marked ``Query()``, ``Header()``
@@ -181,7 +184,7 @@ def is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
     return len(arms) == 1 and has_fields(arms[0])
 
 
-def sent_key(name: str, alias: str | None, argument: HttpxArgument) -> str:
+def sent_key(name: str, *, alias: str | None, argument: HttpxArgument) -> str:
     """Return the key a value is sent under: its alias, or else its name.
 
     A header name's ``_`` is sent as ``-``, as FastAPI's ``Header()`` does,

@@ -24,6 +24,7 @@ uv run pytest test/test_paths.py::test_name --no-cov   # one test, without cover
 
 - Ruff wraps code at 120 columns, and docstrings and comments at 80 (W505). `make lint` doesn't fix W505: rewrap by hand.
 - Pyright is strict on `src`: complete annotations, and explicit types on empty containers and dataclass default factories.
+- Every argument after a function's first is keyword-only (ruff's `FBT` and `PLR0917`), except in `test/` and `docs_src/`; CONTRIBUTING.md says where the rule stops.
 - CI runs the tests on Python 3.12 to 3.15, and on the lowest dependency versions `pyproject.toml` allows.
 
 ## Architecture
@@ -60,7 +61,7 @@ Rules that span modules:
 ## Tests
 
 - Tests go through the public API, one file per feature (`test_paths.py`, `test_query_and_headers.py`, `test_bodies.py`, `test_spreading.py`, `test_responses.py`, `test_clients.py`, `test_endpoints.py`, `test_validation.py`, `test_tools.py`); internals are tested directly only where that's simpler (`test_signature.py`).
-- pytest runs in strict mode and `importlib` import mode, so test modules can't import each other: shared helpers are fixtures in `conftest.py`. Send requests through `mock_transport(sent=None, handler=None, *, status=200, **response)`, which records each request in `sent` and serves async clients too. Async tests use anyio (`@pytest.mark.anyio`). A streamed response body must be an iterator: a `bytes` body is read at once.
+- pytest runs in strict mode and `importlib` import mode, so test modules can't import each other: shared helpers are fixtures in `conftest.py`. Send requests through `mock_transport(sent=None, *, handler=None, status=200, **response)`, which records each request in `sent` and serves async clients too. Async tests use anyio (`@pytest.mark.anyio`). A streamed response body must be an iterator: a `bytes` body is read at once.
 - `test/test_typing.py` is the static typing contract, checked by pyright and mypy in `make typecheck`, on its own, so it keeps its own transport instead of the fixtures. It uses `assert_type`, and each line that must be rejected has one comment per checker: `# type: ignore[code]  # pyright: ignore[rule]`. Pyright ignores `# type: ignore` (`enableTypeIgnoreComments = false`), so elsewhere in `test/` suppress it with `# pyright: ignore[rule]`.
 
 ## Docs

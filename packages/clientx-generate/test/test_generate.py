@@ -53,7 +53,7 @@ def json_body(schema: Spec) -> Spec:
 def cli(tmp_path: Path) -> Callable[..., Result]:
     """Return a function that writes a spec and runs ``clientx generate``."""
 
-    def run(spec: Spec, output: Path, *options: str, as_yaml: bool = False) -> Result:
+    def run(spec: Spec, *options: str, output: Path, as_yaml: bool = False) -> Result:
         path = tmp_path / ("spec.yaml" if as_yaml else "spec.json")
         path.write_text(yaml.safe_dump(spec) if as_yaml else json.dumps(spec))
         return CliRunner().invoke(main, ["generate", str(path), "-o", str(output), *options])
@@ -76,7 +76,7 @@ def generate(
     def run(spec: Spec, *options: str, package: bool = False, as_yaml: bool = False) -> ModuleType:
         name = f"generated_{tmp_path.name}_{len(names)}".replace("-", "_")
         names.append(name)
-        result = cli(spec, tmp_path / (name if package else f"{name}.py"), *options, as_yaml=as_yaml)
+        result = cli(spec, *options, output=tmp_path / (name if package else f"{name}.py"), as_yaml=as_yaml)
         assert result.exit_code == 0, result.output
         return importlib.import_module(name)
 
@@ -368,7 +368,7 @@ def test_a_one_arm_all_of_that_requires_a_field_is_a_subclass(generate: Callable
 def test_a_schema_that_inherits_from_itself_is_an_error(cli: Callable[..., Result], tmp_path: Path) -> None:
     looped = {"allOf": [{"$ref": "#/components/schemas/Looped"}, {"type": "object", "properties": {"x": {}}}]}
 
-    result = cli(api(schemas={"Looped": looped}), tmp_path / "shop.py")
+    result = cli(api(schemas={"Looped": looped}), output=tmp_path / "shop.py")
 
     assert result.exit_code == 1
     assert "schema 'Looped' inherits from itself through allOf" in result.output
@@ -730,7 +730,7 @@ def test_an_unsupported_operation_is_skipped_with_a_warning(
 ) -> None:
     spec = api({"/odd": {"post": operation("odd", **unsupported)}, "/fine": {"get": operation("fine")}})
 
-    result = cli(spec, tmp_path / "check.py")
+    result = cli(spec, output=tmp_path / "check.py")
     shop = generate(spec)
 
     assert f"warning: skipped odd: {reason}" in result.stderr
@@ -744,7 +744,7 @@ def test_an_optional_parameter_that_cant_be_sent_is_left_out_and_strict_passes(
     odd = parameter("filter", where="query", schema={"type": "object", "properties": {"a": {}}})
     spec = api({"/tags": {"get": operation("listTags", parameters=[odd, parameter("limit", where="query")])}})
 
-    result = cli(spec, tmp_path / "check.py", "--strict")
+    result = cli(spec, "--strict", output=tmp_path / "check.py")
     shop = generate(spec)
 
     assert result.exit_code == 0, result.output
@@ -825,8 +825,8 @@ def test_error_responses_give_the_error_model_and_an_extension_the_tool_hints(
 def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[..., Result], tmp_path: Path) -> None:
     spec = api({"/items": {"get": operation("listItems")}}, schemas={"Problem": {"type": "object", "properties": {}}})
 
-    result = cli(spec, tmp_path / "shop.py", "--error-model", "Problem")
-    unknown = cli(spec, tmp_path / "other.py", "--error-model", "Missing")
+    result = cli(spec, "--error-model", "Problem", output=tmp_path / "shop.py")
+    unknown = cli(spec, "--error-model", "Missing", output=tmp_path / "other.py")
 
     assert result.exit_code == 0, result.output
     assert (
@@ -859,7 +859,7 @@ def test_an_offset_paged_operation_gets_an_iter_twin_that_reads_every_page(
     shop = generate(api({"/rules": {"get": get_rule_page}}, schemas={"Rule": rule, "RulePage": page}))
     pages = iter([{"data": [{"id": 1}, {"id": 2}], "totalCount": 3}, {"data": [{"id": 3}], "totalCount": 3}])
     sent: list[httpx2.Request] = []
-    client = shop.Shop(transport=mock_transport(sent, lambda request: httpx2.Response(200, json=next(pages))))
+    client = shop.Shop(transport=mock_transport(sent, handler=lambda request: httpx2.Response(200, json=next(pages))))
 
     rules = list(client.iter_rule())
 
@@ -910,7 +910,7 @@ def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_ab
     spec["tags"] = [{"name": "Webhooks", "description": "Signed with HMAC."}]
     spec["webhooks"] = {"orderShipped": {"post": {"responses": OK}}}
 
-    result = cli(spec, tmp_path / "check.py")
+    result = cli(spec, output=tmp_path / "check.py")
     shop = generate(spec)
 
     assert not hasattr(shop, "UserAgentAuth")
@@ -933,8 +933,8 @@ def test_a_names_file_renames_methods_and_warns_about_unknown_operations(
     clash = tmp_path / "clash.toml"
     clash.write_text('[methods]\ngetTrafficMatchingLists = "list"\n')
 
-    result = cli(api(paths), tmp_path / "shop.py", "--names", str(names))
-    clashed = cli(api(paths), tmp_path / "other.py", "--names", str(clash))
+    result = cli(api(paths), "--names", str(names), output=tmp_path / "shop.py")
+    clashed = cli(api(paths), "--names", str(clash), output=tmp_path / "other.py")
 
     code = (tmp_path / "shop.py").read_text()
     assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
@@ -986,7 +986,7 @@ def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_woul
         },
     }
 
-    result = cli(api(paths), tmp_path / "check.py")
+    result = cli(api(paths), output=tmp_path / "check.py")
     shop = generate(api(paths))
     sent: list[httpx2.Request] = []
     shop.Shop(transport=mock_transport(sent)).store.upload(name="a", meta=shop.UploadMeta(tag="x"))
@@ -1043,8 +1043,8 @@ def test_a_module_too_large_to_type_check_is_warned_about(
     monkeypatch.setattr(_generator, "MODULE_SIZE", 1)
     schemas = {name: {"type": "object", "properties": {"id": {"type": "string"}}} for name in ("Pet", "Toy")}
 
-    as_module = cli(api(schemas=schemas), tmp_path / "shop.py")
-    as_package = cli(api(schemas=schemas), tmp_path / "shop")
+    as_module = cli(api(schemas=schemas), output=tmp_path / "shop.py")
+    as_package = cli(api(schemas=schemas), output=tmp_path / "shop")
 
     assert "warning: 2 models and aliases in one module: type checkers such as pyright" in as_module.stderr
     assert "in one module" not in as_package.stderr
@@ -1082,8 +1082,8 @@ def test_an_existing_output_is_replaced_only_with_overwrite(cli: Callable[..., R
     (output / "_resources").mkdir(parents=True)
     (output / "_resources" / "gone.py").write_text("")
 
-    refused = cli(api(), output)
-    replaced = cli(api(), output, "--overwrite")
+    refused = cli(api(), output=output)
+    replaced = cli(api(), "--overwrite", output=output)
 
     assert refused.exit_code == 1
     assert "already exists: pass --overwrite to replace it" in refused.output
@@ -1097,7 +1097,7 @@ def test_strict_fails_on_an_unsupported_operation_and_writes_nothing(
 ) -> None:
     spec = api({"/odd": {"get": operation("odd", parameters=[parameter("session", where="cookie", required=True)])}})
 
-    result = cli(spec, tmp_path / "shop.py", "--strict")
+    result = cli(spec, "--strict", output=tmp_path / "shop.py")
 
     assert result.exit_code == 1
     assert "error: can't generate odd: cookie parameter 'session'" in result.stderr
@@ -1106,14 +1106,14 @@ def test_strict_fails_on_an_unsupported_operation_and_writes_nothing(
 
 
 def test_a_swagger_2_spec_is_rejected(cli: Callable[..., Result], tmp_path: Path) -> None:
-    result = cli({"swagger": "2.0", "info": {"title": "Shop"}, "paths": {}}, tmp_path / "shop.py")
+    result = cli({"swagger": "2.0", "info": {"title": "Shop"}, "paths": {}}, output=tmp_path / "shop.py")
 
     assert result.exit_code == 1
     assert "isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)" in result.output
 
 
 def test_an_output_directory_needs_a_valid_package_name(cli: Callable[..., Result], tmp_path: Path) -> None:
-    result = cli(api(), tmp_path / "shop-client")
+    result = cli(api(), output=tmp_path / "shop-client")
 
     assert result.exit_code == 2
     assert "'shop-client' isn't a valid package name" in result.output

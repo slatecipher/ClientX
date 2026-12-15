@@ -160,7 +160,7 @@ class Endpoint:
     error_adapter: TypeAdapter[Any] | None = field(default=None, init=False, repr=False)
     items_adapter: TypeAdapter[list[Any]] | None = field(default=None, init=False, repr=False)
 
-    def __post_init__(self, tool_options: ToolOptions | None, fixed_headers: Mapping[str, str] | None) -> None:
+    def __post_init__(self, tool_options: ToolOptions | None, fixed_headers: Mapping[str, str] | None) -> None:  # noqa: PLR0917 - a dataclass's InitVar fields
         """Check the signature and work out how to decode the response, once.
 
         It runs when the method is decorated, before its class exists.
@@ -194,7 +194,7 @@ class Endpoint:
                 if self.decoder is None:
                     self.decoder = default_decoder(returns, is_async=is_async)
                 if self.stream and returns.iterator_item is ServerSentEvent:
-                    self.headers = merge_headers(Headers({"Accept": "text/event-stream"}), self.headers)
+                    self.headers = merge_headers(Headers({"Accept": "text/event-stream"}), over=self.headers)
             if self.error_model is not False:
                 self.error_adapter = error_adapter(self.error_model)
         except DefinitionError as error:
@@ -436,16 +436,16 @@ class Endpoint:
                 together, see ``check_request_model``.
         """
         try:
-            self.request_model = build_request_model(self.signature.qualname, self.parameters())
+            self.request_model = build_request_model(self.signature.qualname, parameters=self.parameters())
             schema = request_schema(self.request_model)
             check_request_model(
                 self.raw_path,
-                self.request_model,
-                schema,
+                model=self.request_model,
+                schema=schema,
                 is_async=self.signature.is_async,
                 dump_options=self.dump_options,
             )
-            self.request_routes = plan_routes(self.request_model, self.raw_path, schema)
+            self.request_routes = plan_routes(self.request_model, path_template=self.raw_path, schema=schema)
             self.request_path = parse_path(self.raw_path)
             self.label = f"{self.method} {self.raw_path or '/'}"
         except DefinitionError as error:
@@ -474,12 +474,16 @@ class Endpoint:
                 "ClientX, AsyncClientX, Resource or AsyncResource subclass."
             )
         passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
-        validated = validate_call(self.request_model, passed, self.signature.qualname)
+        validated = validate_call(self.request_model, arguments=passed, endpoint=self.signature.qualname)
         url, request_arguments = build_request(
-            self.request_path, self.request_routes, validated, self.dump_options, self.headers.keys()
+            self.request_path,
+            routes=self.request_routes,
+            validated=validated,
+            dump_options=self.dump_options,
+            fixed_headers=self.headers.keys(),
         )
         if self.headers:
-            request_arguments["headers"] = merge_headers(self.headers, Headers(request_arguments.get("headers")))
+            request_arguments["headers"] = merge_headers(self.headers, over=Headers(request_arguments.get("headers")))
         request_arguments["timeout"] = self.timeout
         request_arguments["extensions"] = {ENDPOINT_EXTENSION: self.label}
         if self.retry is not None:
@@ -498,7 +502,7 @@ def _items_adapter(item: Any) -> TypeAdapter[list[Any]]:
         raise DefinitionError(f"Pydantic can't validate {item!r}: annotate the items as a type it supports.") from error
 
 
-def checked_tags(tags: Sequence[str] | None, where: str) -> list[str]:
+def checked_tags(tags: Sequence[str] | None, *, where: str) -> list[str]:
     """Return ``tags`` as a list, each once, in order.
 
     A string is a sequence of strings too, so ``tags="users"`` would make each

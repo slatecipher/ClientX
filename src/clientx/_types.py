@@ -399,10 +399,10 @@ def client_transport(client: Client | AsyncClient) -> object:
 
 
 @overload
-def wrap_transports(client: Client, wrapper: Callable[[BaseTransport], BaseTransport]) -> None: ...
+def wrap_transports(client: Client, *, wrapper: Callable[[BaseTransport], BaseTransport]) -> None: ...
 @overload
-def wrap_transports(client: AsyncClient, wrapper: Callable[[AsyncBaseTransport], AsyncBaseTransport]) -> None: ...
-def wrap_transports(client: Client | AsyncClient, wrapper: Callable[[Any], Any]) -> None:
+def wrap_transports(client: AsyncClient, *, wrapper: Callable[[AsyncBaseTransport], AsyncBaseTransport]) -> None: ...
+def wrap_transports(client: Client | AsyncClient, *, wrapper: Callable[[Any], Any]) -> None:
     """Replace ``client``'s transport and each mounted one with ``wrapper(it)``.
 
     A mount of ``None``, which sends through the client's transport, stays.

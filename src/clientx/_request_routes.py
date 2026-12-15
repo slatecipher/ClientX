@@ -57,7 +57,7 @@ class FieldRoute:
     whole_body: bool = False
 
 
-def plan_routes(model: type[BaseModel], path_template: str, schema: JsonSchemaValue) -> tuple[FieldRoute, ...]:
+def plan_routes(model: type[BaseModel], *, path_template: str, schema: JsonSchemaValue) -> tuple[FieldRoute, ...]:
     """Return each of the request model's fields as a ``FieldRoute``, in order.
 
     ``path_template`` is the endpoint's final path, a resource's prefix joined
@@ -75,10 +75,10 @@ def plan_routes(model: type[BaseModel], path_template: str, schema: JsonSchemaVa
             continue
         # The rules checked that every field outside the path has a helper.
         argument = cast("HttpxArgument", get_httpx_argument(field_info))
-        key = sent_key(name, field_info.serialization_alias, argument)
-        keys = (spread_keys(field_info, argument) or ()) if is_spread(field_info, argument) else None
-        field_schema = resolve_refs(schema["properties"][name], defs)
-        whole_body = json_fields == [name] and _is_whole_json_body(field_info, field_schema, send)
+        key = sent_key(name, alias=field_info.serialization_alias, argument=argument)
+        keys = (spread_keys(field_info, argument=argument) or ()) if is_spread(field_info, argument=argument) else None
+        field_schema = resolve_refs(schema["properties"][name], defs=defs)
+        whole_body = json_fields == [name] and _is_whole_json_body(field_info, field_schema=field_schema, send=send)
         routes.append(FieldRoute(name, key, argument, send, spread_keys=keys, whole_body=whole_body))
     return tuple(routes)
 
@@ -88,7 +88,7 @@ def _send_of(field_info: FieldInfo) -> Send:
     return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
 
 
-def _is_whole_json_body(field_info: FieldInfo, field_schema: JsonSchemaValue, send: Send) -> bool:
+def _is_whole_json_body(field_info: FieldInfo, *, field_schema: JsonSchemaValue, send: Send) -> bool:
     """Return whether the lone ``Json()`` field is the whole JSON body.
 
     It is unless it has ``Send(embed=True)`` or dumps to a plain value. ``Any``

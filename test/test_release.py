@@ -39,7 +39,7 @@ CHANGELOG = """# Changelog
     ],
 )
 def test_the_next_version_follows_the_rules_before_1_0(changes: str, expected: str) -> None:
-    assert RELEASE["next_version"]("0.3.0", changes)[0] == expected
+    assert RELEASE["next_version"]("0.3.0", changes=changes)[0] == expected
 
 
 @pytest.mark.parametrize(
@@ -54,11 +54,11 @@ def test_the_next_version_follows_the_rules_before_1_0(changes: str, expected: s
 )
 def test_the_next_version_needs_known_sections_before_1_0(current: str, changes: str, message: str) -> None:
     with pytest.raises(RELEASE["ReleaseError"], match=message):
-        RELEASE["next_version"](current, changes)
+        RELEASE["next_version"](current, changes=changes)
 
 
 def test_releasing_dates_the_unreleased_section_and_links_its_tag() -> None:
-    released = RELEASE["date_changelog"](CHANGELOG, "0.3.1", date(2026, 11, 24))
+    released = RELEASE["date_changelog"](CHANGELOG, version="0.3.1", day=date(2026, 11, 24))
     assert "## [Unreleased]\n\n## [0.3.1] - 2026-11-24\n\n### Fixed\n\n- A fix.\n\n## [0.3.0]" in released
     assert released.endswith(
         "[Unreleased]: https://github.com/owner/repo/compare/v0.3.1...HEAD\n"
@@ -69,7 +69,7 @@ def test_releasing_dates_the_unreleased_section_and_links_its_tag() -> None:
 
 
 def test_release_notes_are_the_versions_section_and_its_compare_link() -> None:
-    assert RELEASE["release_notes"](CHANGELOG, "0.3.0") == (
+    assert RELEASE["release_notes"](CHANGELOG, version="0.3.0") == (
         "```bash\npip install --upgrade clientx\n```\n\n"
         "### Added\n\n- A feature.\n\n"
         "**Full changelog:** https://github.com/owner/repo/compare/v0.2.1...v0.3.0\n"
@@ -79,4 +79,4 @@ def test_release_notes_are_the_versions_section_and_its_compare_link() -> None:
 def test_the_changelog_has_notes_for_the_current_version() -> None:
     # make release-pr writes them into the version's draft release.
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    assert "**Full changelog:**" in RELEASE["release_notes"]((ROOT / "CHANGELOG.md").read_text(), version)
+    assert "**Full changelog:**" in RELEASE["release_notes"]((ROOT / "CHANGELOG.md").read_text(), version=version)

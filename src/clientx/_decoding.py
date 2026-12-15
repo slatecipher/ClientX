@@ -213,7 +213,7 @@ def raise_for_status(response: Response, *, error_model: Any = None) -> Response
             ``requires_response_body = True``.
     """
     adapter = _cached_error_adapter(error_model)
-    _raise_status_error(response, adapter)
+    _raise_status_error(response, adapter=adapter)
     return response
 
 
@@ -229,7 +229,7 @@ def _cached_error_adapter(error_model: Any) -> TypeAdapter[Any] | None:
 _error_adapter_cache = cache(error_adapter)
 
 
-def raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
+def raise_status_error(response: Response, *, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a 4xx or 5xx ``response``.
 
     The caller checks ``response.is_error`` first: called on a 3xx this would
@@ -242,10 +242,10 @@ def raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> 
         response.read()
     finally:
         response.close()
-    _raise_status_error(response, adapter)
+    _raise_status_error(response, adapter=adapter)
 
 
-async def araise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
+async def araise_status_error(response: Response, *, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a 4xx or 5xx async ``response``.
 
     See ``raise_status_error``.
@@ -254,10 +254,10 @@ async def araise_status_error(response: Response, adapter: TypeAdapter[Any] | No
         await response.aread()
     finally:
         await response.aclose()
-    _raise_status_error(response, adapter)
+    _raise_status_error(response, adapter=adapter)
 
 
-def _raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
+def _raise_status_error(response: Response, *, adapter: TypeAdapter[Any] | None) -> None:
     """Raise ``StatusError`` for a read 4xx or 5xx ``response``.
 
     httpx2's own ``raise_for_status`` writes the message, so it's the same as a
@@ -269,11 +269,11 @@ def _raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) ->
         message, request = str(error), error.request
     else:
         return
-    body, cause = _error_body(response, adapter)
+    body, cause = _error_body(response, adapter=adapter)
     raise StatusError(message, request=request, response=response, body=body) from cause
 
 
-def _error_body(response: Response, adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
+def _error_body(response: Response, *, adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
     """Return ``response``'s body decoded by ``adapter``, and why not.
 
     The body is ``None`` without an adapter, and with the ``ValidationError``
@@ -288,7 +288,7 @@ def _error_body(response: Response, adapter: TypeAdapter[Any] | None) -> tuple[A
 
 
 # --- Decoding a response ------------------------------------------------------
-def decode(decoder: Decoder | None, response: Response, *, stream: bool) -> object:
+def decode(decoder: Decoder | None, *, response: Response, stream: bool) -> object:
     """Return a ``def`` endpoint's result: ``decoder``'s output, or ``None``.
 
     For a streamed response, ``decoder`` returns an iterator. The response is
@@ -310,10 +310,10 @@ def decode(decoder: Decoder | None, response: Response, *, stream: bool) -> obje
     except BaseException:
         response.close()
         raise
-    return _close_when_done(items, response)
+    return _close_when_done(items, response=response)
 
 
-def _close_when_done(items: Iterable[object], response: Response) -> Iterator[object]:
+def _close_when_done(items: Iterable[object], *, response: Response) -> Iterator[object]:
     """Yield from ``items``, then close ``response`` however iteration ends.
 
     The ``finally`` block runs on exhaustion, on an exception, and when the
@@ -327,7 +327,7 @@ def _close_when_done(items: Iterable[object], response: Response) -> Iterator[ob
         response.close()
 
 
-async def adecode(decoder: Decoder | None, response: Response, *, stream: bool) -> object:
+async def adecode(decoder: Decoder | None, *, response: Response, stream: bool) -> object:
     """Return an ``async def`` endpoint's result, as ``decode`` does.
 
     A stream is an async iterator.
@@ -341,10 +341,10 @@ async def adecode(decoder: Decoder | None, response: Response, *, stream: bool) 
     except BaseException:
         await response.aclose()
         raise
-    return _aclose_when_done(items, response)
+    return _aclose_when_done(items, response=response)
 
 
-async def _aclose_when_done(items: AsyncIterable[object], response: Response) -> AsyncIterator[object]:
+async def _aclose_when_done(items: AsyncIterable[object], *, response: Response) -> AsyncIterator[object]:
     """Yield from ``items``, then close them and ``response``.
 
     The exit stack closes them on exhaustion, on an exception, and when the

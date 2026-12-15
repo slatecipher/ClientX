@@ -81,7 +81,7 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return recorded
 
 
-def send(server: Server, retry: Retry, method: str = "GET", url: str = BASE_URL, **request: object) -> Response:
+def send(server: Server, *, retry: Retry, method: str = "GET", url: str = BASE_URL, **request: object) -> Response:
     return RetryTransport(server, retry=retry).handle_request(Request(method, url, **request))  # pyright: ignore[reportArgumentType]
 
 
@@ -99,20 +99,20 @@ def test_a_status_with_retry_after_is_retried_after_the_wait_it_asks_for(waits: 
 
 
 def test_a_status_without_retry_after_is_retried_only_in_status_forcelist(waits: list[float]) -> None:
-    assert send(Server(BUSY, OK), Retry()).status_code == 503
-    assert send(Server(BUSY, OK), Retry(status_forcelist=[503])).status_code == 200
+    assert send(Server(BUSY, OK), retry=Retry()).status_code == 503
+    assert send(Server(BUSY, OK), retry=Retry(status_forcelist=[503])).status_code == 200
 
 
 def test_only_allowed_methods_are_retried_for_a_status(waits: list[float]) -> None:
-    assert send(Server(BUSY_RETRY_AFTER, OK), Retry(), "POST").status_code == 503
-    assert send(Server(BUSY_RETRY_AFTER, OK), Retry(allowed_methods=["post"]), "POST").status_code == 200
+    assert send(Server(BUSY_RETRY_AFTER, OK), retry=Retry(), method="POST").status_code == 503
+    assert send(Server(BUSY_RETRY_AFTER, OK), retry=Retry(allowed_methods=["post"]), method="POST").status_code == 200
 
 
 def test_a_connect_error_is_retried_for_any_method_and_a_read_error_for_allowed_ones(waits: list[float]) -> None:
-    assert send(Server(ConnectError("refused"), OK), Retry(), "POST").status_code == 200
-    assert send(Server(ReadTimeout("slow"), OK), Retry(), "GET").status_code == 200
+    assert send(Server(ConnectError("refused"), OK), retry=Retry(), method="POST").status_code == 200
+    assert send(Server(ReadTimeout("slow"), OK), retry=Retry(), method="GET").status_code == 200
     with pytest.raises(ReadTimeout):
-        send(Server(ReadTimeout("slow"), OK), Retry(), "POST")
+        send(Server(ReadTimeout("slow"), OK), retry=Retry(), method="POST")
 
 
 def test_when_retries_run_out_the_last_response_is_returned_or_the_last_error_raised(waits: list[float]) -> None:
@@ -123,12 +123,12 @@ def test_when_retries_run_out_the_last_response_is_returned_or_the_last_error_ra
     assert len(server.bodies) == 3
     server = Server(ConnectError("refused"))
     with pytest.raises(ConnectError):
-        send(server, Retry(total=5, connect=1))
+        send(server, retry=Retry(total=5, connect=1))
     assert len(server.bodies) == 2
 
 
 def test_the_backoff_doubles_after_an_immediate_first_retry_up_to_backoff_max(waits: list[float]) -> None:
-    send(Server(BUSY), Retry(total=4, status_forcelist=[503], backoff_factor=0.5, backoff_max=1.5))
+    send(Server(BUSY), retry=Retry(total=4, status_forcelist=[503], backoff_factor=0.5, backoff_max=1.5))
     assert waits == [0.0, 1.0, 1.5, 1.5]
 
 
@@ -137,7 +137,7 @@ def test_no_retry_is_made_whose_wait_would_end_past_max_duration(
 ) -> None:
     monkeypatch.setattr(time, "monotonic", lambda: sum(waits))  # the clock moves only by the waits
     server = Server(BUSY)
-    response = send(server, Retry(total=10, backoff_factor=1, status_forcelist=[503], max_duration=5))
+    response = send(server, retry=Retry(total=10, backoff_factor=1, status_forcelist=[503], max_duration=5))
     assert response.status_code == 503
     assert waits == [0.0, 2.0]  # waiting 4 more would end at 6 seconds
     assert len(server.bodies) == 3
@@ -155,7 +155,7 @@ def test_retry_after_is_read_as_seconds_or_a_date_and_capped() -> None:
 
 
 def test_a_malformed_retry_after_falls_back_to_the_backoff(waits: list[float]) -> None:
-    send(Server((503, {"Retry-After": "soon"}), (503, {"Retry-After": "soon"}), OK), Retry())
+    send(Server((503, {"Retry-After": "soon"}), (503, {"Retry-After": "soon"}), OK), retry=Retry())
     assert waits == [0.0, 1.0]
 
 
@@ -164,15 +164,17 @@ def test_a_streamed_or_multipart_body_is_never_retried_and_an_in_memory_one_is_s
         yield b"data"
 
     server = Server(BUSY_RETRY_AFTER, OK)
-    assert send(server, Retry(), "PUT", content=chunks()).status_code == 503
+    assert send(server, retry=Retry(), method="PUT", content=chunks()).status_code == 503
     assert server.bodies == [b"data"]
     with pytest.raises(ConnectError):
-        send(Server(ConnectError("refused"), OK), Retry(), "PUT", content=chunks())
+        send(Server(ConnectError("refused"), OK), retry=Retry(), method="PUT", content=chunks())
     server = Server(BUSY_RETRY_AFTER, OK)
-    assert send(server, Retry(), "PUT", files={"upload": b"data"}).status_code == 503  # bytes, but multipart
+    assert (
+        send(server, retry=Retry(), method="PUT", files={"upload": b"data"}).status_code == 503
+    )  # bytes, but multipart
     assert len(server.bodies) == 1
     server = Server(BUSY_RETRY_AFTER, OK)
-    assert send(server, Retry(), "PUT", json={"a": 1}).status_code == 200
+    assert send(server, retry=Retry(), method="PUT", json={"a": 1}).status_code == 200
     assert server.bodies == [b'{"a":1}', b'{"a":1}']
 
 
@@ -181,7 +183,7 @@ def test_each_retry_is_logged_and_traced(waits: list[float], caplog: pytest.LogC
     server = Server(ConnectError("refused"), BUSY_RETRY_AFTER, OK)
     url = "https://user:pass@api.example.com/users?api_key=secret"
     with caplog.at_level(logging.INFO, logger="clientx"):
-        send(server, Retry(), url=url, extensions={"trace": lambda name, info: events.append((name, info))})
+        send(server, retry=Retry(), url=url, extensions={"trace": lambda name, info: events.append((name, info))})
     assert caplog.messages == [
         "Retry 1 of GET https://api.example.com/users after ConnectError, in 0.0s",  # no query or credentials
         "Retry 2 of GET https://api.example.com/users after 503, in 2.0s",
@@ -194,7 +196,7 @@ def test_each_retry_is_logged_and_traced(waits: list[float], caplog: pytest.LogC
 
 def test_a_failed_response_is_closed_before_the_retry(waits: list[float]) -> None:
     server = Server(BUSY_RETRY_AFTER, OK)
-    send(server, Retry())
+    send(server, retry=Retry())
     assert [response.stream.closed for response in server.responses] == [True, False]  # pyright: ignore[reportAttributeAccessIssue]
 
 
@@ -306,7 +308,7 @@ async def test_the_async_transport_retries_errors_and_statuses(
 
     hooks = {"request": [attach_trace]}
     async with AsyncStatusAPI(
-        BASE_URL, transport=mock_transport(sent, answer), retry=Retry(), event_hooks=hooks
+        BASE_URL, transport=mock_transport(sent, handler=answer), retry=Retry(), event_hooks=hooks
     ) as api:
         assert await api.status() == "ok"
     assert len(sent) == 3

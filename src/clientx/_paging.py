@@ -64,9 +64,9 @@ class Cursor:
     next: str = "next_cursor"
     items: str | None = "data"
 
-    def next_url(self, response: Response, body: Any) -> URL | None:
+    def next_url(self, response: Response, body: Any) -> URL | None:  # noqa: PLR0917 - public: ClientX calls it, a subclass can override it
         """Return the next page's URL, or ``None`` after the last page."""
-        cursor = _dig(body, self.next)
+        cursor = _dig(body, path=self.next)
         if cursor is None or cursor == "":
             return None
         return response.request.url.copy_set_param(self.param, cursor)
@@ -90,9 +90,9 @@ class NextUrl:
     next: str = "next"
     items: str | None = "results"
 
-    def next_url(self, response: Response, body: Any) -> URL | None:
+    def next_url(self, response: Response, body: Any) -> URL | None:  # noqa: PLR0917 - public: ClientX calls it, a subclass can override it
         """Return the next page's URL, or ``None`` after the last page."""
-        return _join(response, _dig(body, self.next))
+        return _join(response, next_url=_dig(body, path=self.next))
 
 
 @dataclass(frozen=True)
@@ -110,9 +110,9 @@ class LinkHeader:
 
     items: str | None = None
 
-    def next_url(self, response: Response, body: Any) -> URL | None:
+    def next_url(self, response: Response, body: Any) -> URL | None:  # noqa: PLR0917 - public: ClientX calls it, a subclass can override it
         """Return the next page's URL, or ``None`` after the last page."""
-        return _join(response, response.links.get("next", {}).get("url"))
+        return _join(response, next_url=response.links.get("next", {}).get("url"))
 
 
 @dataclass(frozen=True)
@@ -136,9 +136,9 @@ class PageNumber:
     start: int = 1
     items: str | None = "data"
 
-    def next_url(self, response: Response, body: Any) -> URL | None:
+    def next_url(self, response: Response, body: Any) -> URL | None:  # noqa: PLR0917 - public: ClientX calls it, a subclass can override it
         """Return the next page's URL, or ``None`` after an empty page."""
-        if not _dig(body, self.items):
+        if not _dig(body, path=self.items):
             return None
         url = response.request.url
         page = int(url.params.get(self.param, self.start))
@@ -169,14 +169,14 @@ class Offset:
     items: str | None = "data"
     total: str | None = None
 
-    def next_url(self, response: Response, body: Any) -> URL | None:
+    def next_url(self, response: Response, body: Any) -> URL | None:  # noqa: PLR0917 - public: ClientX calls it, a subclass can override it
         """Return the next page's URL, or ``None`` after the last page."""
-        items = _dig(body, self.items)
+        items = _dig(body, path=self.items)
         if not items:
             return None
         url = response.request.url
         offset = int(url.params.get(self.param, 0)) + len(items)
-        total = _dig(body, self.total) if self.total is not None else None
+        total = _dig(body, path=self.total) if self.total is not None else None
         if isinstance(total, int) and offset >= total:
             return None
         return url.copy_set_param(self.param, offset)
@@ -186,14 +186,14 @@ type Pagination = Cursor | NextUrl | LinkHeader | PageNumber | Offset
 """A ``paginate=`` strategy."""
 
 
-def _join(response: Response, next_url: Any) -> URL | None:
+def _join(response: Response, *, next_url: Any) -> URL | None:
     """Return ``next_url`` joined to the page's URL, or ``None`` if unset."""
     if next_url is None or next_url == "":
         return None
     return response.request.url.join(str(next_url))
 
 
-def _dig(body: Any, path: str | None) -> Any:
+def _dig(body: Any, *, path: str | None) -> Any:
     """Return the value at ``path`` in ``body``; ``None`` if it isn't there."""
     if path is None:
         return body
@@ -231,6 +231,7 @@ def _next_url_guard(first: Request) -> Callable[[URL], None]:
 
 def iter_items(
     client: ClientX,
+    *,
     request: Request,
     pagination: Pagination,
     items_adapter: TypeAdapter[list[Any]],
@@ -241,9 +242,9 @@ def iter_items(
     while True:
         response = client.send(request)
         if response.is_error:
-            raise_status_error(response, error_adapter)
+            raise_status_error(response, adapter=error_adapter)
         body = response.json()
-        items = items_adapter.validate_python(_dig(body, pagination.items))
+        items = items_adapter.validate_python(_dig(body, path=pagination.items))
         yield from items
         url = pagination.next_url(response, body) if items else None
         if url is None:
@@ -254,6 +255,7 @@ def iter_items(
 
 async def aiter_items(
     client: AsyncClientX,
+    *,
     request: Request,
     pagination: Pagination,
     items_adapter: TypeAdapter[list[Any]],
@@ -264,9 +266,9 @@ async def aiter_items(
     while True:
         response = await client.send(request)
         if response.is_error:
-            await araise_status_error(response, error_adapter)
+            await araise_status_error(response, adapter=error_adapter)
         body = response.json()
-        items = items_adapter.validate_python(_dig(body, pagination.items))
+        items = items_adapter.validate_python(_dig(body, path=pagination.items))
         for item in items:
             yield item
         url = pagination.next_url(response, body) if items else None

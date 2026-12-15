@@ -52,12 +52,12 @@ from pydantic import Field
 from clientx._arguments import bind_argument
 from clientx._types import DumpOptions, HttpxArgument, Send
 
-Url = bind_argument("Url", HttpxArgument.URL, Field)
-Query = bind_argument("Query", HttpxArgument.PARAMS, Field)
-Header = bind_argument("Header", HttpxArgument.HEADERS, Field)
-Body = bind_argument("Body", HttpxArgument.CONTENT, Field)
-Form = bind_argument("Form", HttpxArgument.DATA, Field)
-File = bind_argument("File", HttpxArgument.FILES, Field)
-Json = bind_argument("Json", HttpxArgument.JSON, Field)
+Url = bind_argument("Url", location=HttpxArgument.URL, field_fn=Field)
+Query = bind_argument("Query", location=HttpxArgument.PARAMS, field_fn=Field)
+Header = bind_argument("Header", location=HttpxArgument.HEADERS, field_fn=Field)
+Body = bind_argument("Body", location=HttpxArgument.CONTENT, field_fn=Field)
+Form = bind_argument("Form", location=HttpxArgument.DATA, field_fn=Field)
+File = bind_argument("File", location=HttpxArgument.FILES, field_fn=Field)
+Json = bind_argument("Json", location=HttpxArgument.JSON, field_fn=Field)
 
 __all__ = ["Body", "DumpOptions", "File", "Form", "Header", "Json", "Query", "Send", "Url"]

@@ -135,9 +135,9 @@ _ANOTHER_TYPE = (
 # --- Entry point --------------------------------------------------------------
 def check_request_model(
     path_template: str,
+    *,
     model: type[BaseModel],
     schema: JsonSchemaValue,
-    *,
     is_async: bool,
     dump_options: DumpOptions,
 ) -> None:
@@ -151,30 +151,38 @@ def check_request_model(
     """
     placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
     if missing := [placeholder for placeholder in placeholders if placeholder.name not in model.model_fields]:
-        raise _unfilled_placeholder_error(path_template, missing)
+        raise _unfilled_placeholder_error(path_template, missing=missing)
 
     by_name = {placeholder.name: placeholder for placeholder in placeholders}
     defs: dict[str, JsonSchemaValue] = schema.get("$defs", {})
     together = _Parameters()
     for name, field_info in model.model_fields.items():
-        field_schema = resolve_refs(schema["properties"][name], defs)
-        if error := _find_secret_error(name, field_info) or _find_marked_model_field_error(name, field_info):
+        field_schema = resolve_refs(schema["properties"][name], defs=defs)
+        if error := _find_secret_error(name, field_info=field_info) or _find_marked_model_field_error(
+            name, field_info=field_info
+        ):
             raise error
         if placeholder := by_name.get(name):
             if error := _find_path_parameter_error(
-                path_template, placeholder, name, field_info, field_schema
-            ) or _find_excluded_path_default_error(path_template, placeholder, name, field_info, dump_options):
+                path_template, placeholder=placeholder, name=name, field_info=field_info, field_schema=field_schema
+            ) or _find_excluded_path_default_error(
+                path_template, placeholder=placeholder, name=name, field_info=field_info, dump_options=dump_options
+            ):
                 raise error
             continue
         argument = get_httpx_argument(field_info)
         if argument is None:
-            raise _missing_helper_error(name, field_info)
+            raise _missing_helper_error(name, field_info=field_info)
         if argument is HttpxArgument.URL:
-            raise _url_without_placeholder_error(path_template, name)
-        value_error = _find_value_error(name, field_info, argument, field_schema, defs)
-        if error := value_error or _find_file_or_body_error(name, field_info, argument, is_async=is_async):
+            raise _url_without_placeholder_error(path_template, name=name)
+        value_error = _find_value_error(
+            name, field_info=field_info, argument=argument, field_schema=field_schema, defs=defs
+        )
+        if error := value_error or _find_file_or_body_error(
+            name, field_info=field_info, argument=argument, is_async=is_async
+        ):
             raise error
-        together.add(name, field_info, argument)
+        together.add(name, field_info=field_info, argument=argument)
 
     if error := together.find_error():
         raise error
@@ -196,13 +204,15 @@ class _Parameters:
     # Each key sent, as (argument, key, source), in parameter order.
     keys: list[tuple[HttpxArgument, str, str]] = field(default_factory=list[tuple[HttpxArgument, str, str]])
 
-    def add(self, name: str, field_info: FieldInfo, argument: HttpxArgument) -> None:
+    def add(self, name: str, *, field_info: FieldInfo, argument: HttpxArgument) -> None:
         if argument in _BODY_KINDS:
             self.body_kinds[name] = _BODY_KINDS[argument]
         if argument is HttpxArgument.CONTENT:
             self.raw_bodies.append(name)
         if argument in _KEYED_ARGUMENTS:
-            self.keys.extend((argument, key, source) for key, source in _sent_keys(name, field_info, argument))
+            self.keys.extend(
+                (argument, key, source) for key, source in _sent_keys(name, field_info=field_info, argument=argument)
+            )
 
     def find_error(self) -> DefinitionError | None:
         if len(set(self.body_kinds.values())) > 1:
@@ -213,7 +223,7 @@ class _Parameters:
 
 
 # --- Helpers and Send on a model's fields -------------------------------------
-def _find_marked_model_field_error(name: str, field_info: FieldInfo) -> DefinitionError | None:
+def _find_marked_model_field_error(name: str, *, field_info: FieldInfo) -> DefinitionError | None:
     """Return the error for a helper or ``Send`` on a model's field, if any.
 
     Each arm of a union is checked, so ``Filters | None`` counts.
@@ -238,7 +248,7 @@ def _find_marked_model_field_error(name: str, field_info: FieldInfo) -> Definiti
 
 
 # --- The path -----------------------------------------------------------------
-def _find_secret_error(name: str, field_info: FieldInfo) -> DefinitionError | None:
+def _find_secret_error(name: str, *, field_info: FieldInfo) -> DefinitionError | None:
     if not contains_secret(field_info.annotation):
         return None
     return DefinitionError(
@@ -248,7 +258,7 @@ def _find_secret_error(name: str, field_info: FieldInfo) -> DefinitionError | No
     )
 
 
-def _unfilled_placeholder_error(path_template: str, missing: list[PathPlaceholder]) -> DefinitionError:
+def _unfilled_placeholder_error(path_template: str, *, missing: list[PathPlaceholder]) -> DefinitionError:
     """Return the error for placeholders no parameter is named after.
 
     They're listed in path order, as written, ``{name:path}`` included.
@@ -267,7 +277,7 @@ def _unfilled_placeholder_error(path_template: str, missing: list[PathPlaceholde
 
 
 def _find_path_parameter_error(
-    path_template: str, placeholder: PathPlaceholder, name: str, field_info: FieldInfo, field_schema: JsonSchemaValue
+    path_template: str, *, placeholder: PathPlaceholder, name: str, field_info: FieldInfo, field_schema: JsonSchemaValue
 ) -> DefinitionError | None:
     """Return the error for a parameter that can't fill its placeholder."""
     fills = f"Parameter {name!r} fills {placeholder} in the path {path_template!r}"
@@ -286,7 +296,7 @@ def _find_path_parameter_error(
         return DefinitionError(
             f"{fills}, so it can't be None: a None value would always fail at the call. Remove None from its type."
         )
-    judged = _judge(field_schema, field_info.annotation, field_info.metadata, lists=False)
+    judged = _judge(field_schema, annotation=field_info.annotation, metadata=field_info.metadata, lists=False)
     if judged == "unknown":
         return _unknown_dump_error(f"parameter {name!r}")
     if judged == "doesn't fit":
@@ -300,7 +310,7 @@ def _find_path_parameter_error(
 
 
 def _find_excluded_path_default_error(
-    path_template: str, placeholder: PathPlaceholder, name: str, field_info: FieldInfo, dump_options: DumpOptions
+    path_template: str, *, placeholder: PathPlaceholder, name: str, field_info: FieldInfo, dump_options: DumpOptions
 ) -> DefinitionError | None:
     """Return the error for a path parameter's default the dump leaves out."""
     excluding = [option for option in ("exclude_unset", "exclude_defaults") if dump_options.get(option)]
@@ -315,15 +325,15 @@ def _find_excluded_path_default_error(
 
 
 # --- Where a parameter goes ---------------------------------------------------
-def _missing_helper_error(name: str, field_info: FieldInfo) -> DefinitionError:
+def _missing_helper_error(name: str, *, field_info: FieldInfo) -> DefinitionError:
     return DefinitionError(
         f"Parameter {name!r} needs a helper that says where it goes: Query(), Header(), Json(), Body(), Form() "
-        f"or File(), as in {_example(name, field_info.annotation)}. Only a parameter named like a path "
+        f"or File(), as in {_example(name, annotation=field_info.annotation)}. Only a parameter named like a path "
         "placeholder goes without one."
     )
 
 
-def _example(name: str, annotation: Any) -> str:
+def _example(name: str, *, annotation: Any) -> str:
     """Return the parameter with the helper it most likely needs, for a message.
 
     That's ``Query()`` for a plain value, or a parameter without an annotation,
@@ -336,7 +346,7 @@ def _example(name: str, annotation: Any) -> str:
     return f"{name}: Annotated[{type_text}, {helper}]"
 
 
-def _url_without_placeholder_error(path_template: str, name: str) -> DefinitionError:
+def _url_without_placeholder_error(path_template: str, *, name: str) -> DefinitionError:
     return DefinitionError(
         f"Parameter {name!r} is marked Url(), but the path {path_template!r} has no placeholder {{{name}}}. Add "
         "the placeholder, or remove Url()."
@@ -346,6 +356,7 @@ def _url_without_placeholder_error(path_template: str, name: str) -> DefinitionE
 # --- Query strings, headers and forms -----------------------------------------
 def _find_value_error(
     name: str,
+    *,
     field_info: FieldInfo,
     argument: HttpxArgument,
     field_schema: JsonSchemaValue,
@@ -357,10 +368,15 @@ def _find_value_error(
     """
     if argument not in _ACCEPTS or _send_of(field_info).json_part:
         return None
-    if is_spread(field_info, argument):
-        return _find_spread_field_error(name, field_info, argument, field_schema, defs)
+    if is_spread(field_info, argument=argument):
+        return _find_spread_field_error(
+            name, field_info=field_info, argument=argument, field_schema=field_schema, defs=defs
+        )
     judged = _judge(
-        field_schema, field_info.annotation, field_info.metadata, lists=argument is not HttpxArgument.HEADERS
+        field_schema,
+        annotation=field_info.annotation,
+        metadata=field_info.metadata,
+        lists=argument is not HttpxArgument.HEADERS,
     )
     if judged == "unknown":
         return _unknown_dump_error(f"parameter {name!r}")
@@ -379,6 +395,7 @@ def _find_value_error(
 
 def _find_spread_field_error(
     name: str,
+    *,
     field_info: FieldInfo,
     argument: HttpxArgument,
     field_schema: JsonSchemaValue,
@@ -417,7 +434,7 @@ def _find_spread_field_error(
         }
     lists = argument is not HttpxArgument.HEADERS
     for attribute, (unresolved, part_type) in parts.items():
-        judged = _judge(resolve_refs(unresolved, defs), part_type, (), lists=lists)
+        judged = _judge(resolve_refs(unresolved, defs=defs), annotation=part_type, metadata=(), lists=lists)
         source = f"field {attribute!r} of parameter {name!r}" if attribute else f"each value of parameter {name!r}"
         if judged == "unknown":
             return _unknown_dump_error(source)
@@ -437,7 +454,7 @@ def _find_spread_field_error(
 
 
 def _judge(
-    schema: JsonSchemaValue, annotation: Any, metadata: Sequence[object], *, lists: bool
+    schema: JsonSchemaValue, *, annotation: Any, metadata: Sequence[object], lists: bool
 ) -> Literal["fits", "unknown", "doesn't fit"]:
     """Return whether a value dumps to a plain value, or a list of them.
 
@@ -449,7 +466,9 @@ def _judge(
     ``return_type``.
     """
     if has_unknown_schema(schema):
-        has_serializer = contains_metadata(annotation, _is_serializer) or any(_is_serializer(meta) for meta in metadata)
+        has_serializer = contains_metadata(annotation, wanted=_is_serializer) or any(
+            _is_serializer(meta) for meta in metadata
+        )
         return "fits" if not has_serializer and _fits_by_type(annotation, lists=lists) else "unknown"
     fits = is_plain_or_list_schema(schema) if lists else is_plain_schema(schema)
     return "fits" if fits else "doesn't fit"
@@ -495,7 +514,7 @@ def _send_of(field_info: FieldInfo) -> Send:
 
 # --- Files and the raw body ---------------------------------------------------
 def _find_file_or_body_error(
-    name: str, field_info: FieldInfo, argument: HttpxArgument, *, is_async: bool
+    name: str, *, field_info: FieldInfo, argument: HttpxArgument, is_async: bool
 ) -> DefinitionError | None:
     """Return the error for a file or raw body that can't be sent, if any.
 
@@ -519,10 +538,10 @@ def _find_file_or_body_error(
             f"Parameter {name!r} is marked Body(), so it goes to the raw body. The raw body is str, bytes, or an "
             "iterable or async iterable of bytes, or Any."
         )
-    elif error := _find_wrong_stream_error(name, arms, is_async=is_async):
+    elif error := _find_wrong_stream_error(name, arms=arms, is_async=is_async):
         return error
     if not holds_only_text_and_bytes(field_info.annotation) and not _skips_validation(field_info):
-        return _missing_skip_validation_error(name, argument)
+        return _missing_skip_validation_error(name, argument=argument)
     return None
 
 
@@ -538,7 +557,7 @@ def _skips_validation(field_info: FieldInfo) -> bool:
     return any(meta is skip_validation or isinstance(meta, skip_validation) for meta in field_info.metadata)
 
 
-def _missing_skip_validation_error(name: str, argument: HttpxArgument) -> DefinitionError:
+def _missing_skip_validation_error(name: str, *, argument: HttpxArgument) -> DefinitionError:
     helper = _HELPER_NAMES[argument]
     return DefinitionError(
         f"Parameter {name!r} is marked {helper} with a type that holds a binary file, a stream or Any, so it "
@@ -562,7 +581,7 @@ def _is_list_of_files(annotation: Any) -> bool:
     return all(is_file(arm) for item in get_args(annotation) for arm in union_arms(item))
 
 
-def _find_wrong_stream_error(name: str, arms: list[Any], *, is_async: bool) -> DefinitionError | None:
+def _find_wrong_stream_error(name: str, *, arms: list[Any], is_async: bool) -> DefinitionError | None:
     """Return the error for a stream the endpoint's client can't send, if any.
 
     httpx2 raises at the call otherwise: a sync ``Client`` can't send an async
@@ -606,18 +625,18 @@ def _several_raw_bodies_error(raw_bodies: list[str]) -> DefinitionError:
 
 
 # --- Keys ---------------------------------------------------------------------
-def _sent_keys(name: str, field_info: FieldInfo, argument: HttpxArgument) -> list[tuple[str, str]]:
+def _sent_keys(name: str, *, field_info: FieldInfo, argument: HttpxArgument) -> list[tuple[str, str]]:
     """Return each key a parameter is sent under, with where it comes from.
 
     A spread parameter sends each field of its type under its own key. A spread
     mapping, or a model with its own model serializer, has its keys only at
     the call, so none are known here.
     """
-    if not is_spread(field_info, argument):
-        return [(sent_key(name, field_info.serialization_alias, argument), f"parameter {name!r}")]
+    if not is_spread(field_info, argument=argument):
+        return [(sent_key(name, alias=field_info.serialization_alias, argument=argument), f"parameter {name!r}")]
     return [
         (key, f"field {attribute!r} of parameter {name!r}")
-        for attribute, key in spread_keys(field_info, argument) or ()
+        for attribute, key in spread_keys(field_info, argument=argument) or ()
     ]
 
 

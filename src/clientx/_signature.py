@@ -331,7 +331,7 @@ def inspect_signature(func: Callable[..., Any]) -> SignatureInfo:
     )
 
 
-def inspect_definition(func: Callable[..., Any], kind: str) -> SignatureInfo:
+def inspect_definition(func: Callable[..., Any], *, kind: str) -> SignatureInfo:
     """Inspect a method, raising ``DefinitionError`` for an undefined name.
 
     Its annotations are evaluated now, when it's decorated, so a type defined

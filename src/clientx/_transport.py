@@ -145,7 +145,7 @@ class Retry:
         object.__setattr__(self, "allowed_methods", methods)
         object.__setattr__(self, "status_forcelist", frozenset(self.status_forcelist))
 
-    def is_retry(self, method: str, status_code: int, has_retry_after: bool) -> bool:
+    def is_retry(self, method: str, status_code: int, has_retry_after: bool) -> bool:  # noqa: FBT001, PLR0917 - public: mirrors urllib3's Retry
         """Return whether a response with this status should be retried."""
         if method.upper() not in self.allowed_methods:
             return False
@@ -153,7 +153,7 @@ class Retry:
             return True
         return self.respect_retry_after_header and has_retry_after and status_code in RETRY_AFTER_STATUS_CODES
 
-    def is_retry_error(self, method: str, error: Exception) -> bool:
+    def is_retry_error(self, method: str, error: Exception) -> bool:  # noqa: PLR0917 - public: mirrors is_retry
         """Return whether a request that raised ``error`` should be retried."""
         if isinstance(error, _CONNECT_ERRORS):
             return True
@@ -217,21 +217,25 @@ class Retry:
 # --- The transports -----------------------------------------------------------
 
 
-def _after_error(retry: Retry, request: Request, error: TransportError, started: float) -> tuple[Retry, float] | None:
+def _after_error(
+    retry: Retry, *, request: Request, error: TransportError, started: float
+) -> tuple[Retry, float] | None:
     """Return the next try's policy and wait, or ``None`` to raise ``error``."""
-    if not _should_retry_error(retry, request, error):
+    if not _should_retry_error(retry, request=request, error=error):
         return None
-    return _next_try(retry.increment(error=error), None, started)
+    return _next_try(retry.increment(error=error), response=None, started=started)
 
 
-def _after_response(retry: Retry, request: Request, response: Response, started: float) -> tuple[Retry, float] | None:
+def _after_response(
+    retry: Retry, *, request: Request, response: Response, started: float
+) -> tuple[Retry, float] | None:
     """Return the next try's policy and wait, or ``None`` to return it."""
-    if not _should_retry_response(retry, request, response):
+    if not _should_retry_response(retry, request=request, response=response):
         return None
-    return _next_try(retry.increment(), response, started)
+    return _next_try(retry.increment(), response=response, started=started)
 
 
-def _next_try(retry: Retry, response: Response | None, started: float) -> tuple[Retry, float] | None:
+def _next_try(retry: Retry, *, response: Response | None, started: float) -> tuple[Retry, float] | None:
     """Return ``retry`` and its wait, or ``None`` if retries are used up.
 
     They are when a counter is below zero, or when the wait would end past
@@ -241,18 +245,18 @@ def _next_try(retry: Retry, response: Response | None, started: float) -> tuple[
     if retry.is_exhausted():
         return None
     wait = retry.get_wait(response)
-    if _ends_past_max_duration(retry, started, wait):
+    if _ends_past_max_duration(retry, started=started, wait=wait):
         return None
     return retry, wait
 
 
-def _ends_past_max_duration(retry: Retry, started: float, wait: float) -> bool:
+def _ends_past_max_duration(retry: Retry, *, started: float, wait: float) -> bool:
     if retry.max_duration is None:
         return False
     return time.monotonic() - started + wait > retry.max_duration
 
 
-def _retry_event(request: Request, retry: Retry, wait: float, cause: Response | TransportError) -> dict[str, object]:
+def _retry_event(request: Request, *, retry: Retry, wait: float, cause: Response | TransportError) -> dict[str, object]:
     """Log the retry about to be made, and return its ``trace`` event's details.
 
     The details are the ``request``, the retry's number (1 for the first), the
@@ -280,20 +284,20 @@ def _retry_event(request: Request, retry: Retry, wait: float, cause: Response | 
     }
 
 
-def _should_retry_error(retry: Retry, request: Request, error: TransportError) -> bool:
+def _should_retry_error(retry: Retry, *, request: Request, error: TransportError) -> bool:
     if not _body_can_be_resent(request):
         return False
     return retry.is_retry_error(request.method, error)
 
 
-def _should_retry_response(retry: Retry, request: Request, response: Response) -> bool:
+def _should_retry_response(retry: Retry, *, request: Request, response: Response) -> bool:
     if not _body_can_be_resent(request):
         return False
     has_retry_after = "Retry-After" in response.headers
     return retry.is_retry(request.method, response.status_code, has_retry_after)
 
 
-def _policy_for(request: Request, default: Retry) -> Retry:
+def _policy_for(request: Request, *, default: Retry) -> Retry:
     policy = request.extensions.get(RETRY_EXTENSION)
     return policy if isinstance(policy, Retry) else default
 
@@ -315,23 +319,23 @@ class RetryTransport(BaseTransport):
 
     def handle_request(self, request: Request) -> Response:
         """Send ``request``, retrying it while the policy allows."""
-        retry, started = _policy_for(request, self.retry), time.monotonic()
+        retry, started = _policy_for(request, default=self.retry), time.monotonic()
         while True:
             try:
                 response = self.transport.handle_request(request)
             except TransportError as error:
-                next_try = _after_error(retry, request, error, started)
+                next_try = _after_error(retry, request=request, error=error, started=started)
                 if next_try is None:
                     raise
                 cause: Response | TransportError = error
             else:
-                next_try = _after_response(retry, request, response, started)
+                next_try = _after_response(retry, request=request, response=response, started=started)
                 if next_try is None:
                     return response
                 response.close()
                 cause = response
             retry, wait = next_try
-            event = _retry_event(request, retry, wait, cause)
+            event = _retry_event(request, retry=retry, wait=wait, cause=cause)
             if (trace := request.extensions.get("trace")) is not None:
                 trace(RETRY_TRACE_EVENT, event)
             time.sleep(wait)
@@ -359,23 +363,23 @@ class AsyncRetryTransport(AsyncBaseTransport):
         # where importing clientx must still work.
         import anyio
 
-        retry, started = _policy_for(request, self.retry), time.monotonic()
+        retry, started = _policy_for(request, default=self.retry), time.monotonic()
         while True:
             try:
                 response = await self.transport.handle_async_request(request)
             except TransportError as error:
-                next_try = _after_error(retry, request, error, started)
+                next_try = _after_error(retry, request=request, error=error, started=started)
                 if next_try is None:
                     raise
                 cause: Response | TransportError = error
             else:
-                next_try = _after_response(retry, request, response, started)
+                next_try = _after_response(retry, request=request, response=response, started=started)
                 if next_try is None:
                     return response
                 await response.aclose()
                 cause = response
             retry, wait = next_try
-            event = _retry_event(request, retry, wait, cause)
+            event = _retry_event(request, retry=retry, wait=wait, cause=cause)
             if (trace := request.extensions.get("trace")) is not None:
                 await trace(RETRY_TRACE_EVENT, event)  # async, as httpcore2 awaits it too
             await anyio.sleep(wait)

@@ -455,12 +455,12 @@ def no_self() -> None:
     """Do something."""
 
 
-def generic[T](self: ClientX, value: T) -> list[T]:
+def generic[T](self: ClientX, *, value: T) -> list[T]:
     """Do something."""
     return [value]
 
 
-def json_named(self: ClientX, json: str) -> None:
+def json_named(self: ClientX, *, json: str) -> None:
     """Do something."""
 
 

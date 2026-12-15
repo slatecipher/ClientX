@@ -11,9 +11,11 @@ ignore = ["D105", "D107"]
 fixable = ["ALL"]
 
 [lint.per-file-ignores]
-"**/test/**" = ["D", "S101", "S105"]
-# Keyword-only arguments after the first (FBT, PLR0917): only the generator so far.
-"!packages/clientx-generate/src/**" = ["FBT", "PLR0917"]
+# Tests and the docs' samples declare endpoints, whose parameters are the
+# API's, and pytest passes a test's fixtures by name: neither follows the
+# keyword-only rule below (FBT, PLR0917), though test helpers do.
+"**/test/**" = ["D", "S101", "S105", "FBT", "PLR0917"]
+"docs_src/**" = ["FBT", "PLR0917"]
 
 # A function takes at most one positional argument, besides self or cls: the
 # rest are keyword-only, so each call names them.

@@ -128,11 +128,11 @@ class ClientX(_BaseClientX, Client):
             ValueError: If ``base_url`` isn't an absolute URL, with a scheme and
                 a host.
         """
-        super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
-        policy = _retry_policy(type(self), retry, client_transport(self))
+        super().__init__(base_url=_base_url(type(self), base_url=base_url), **kwargs)
+        policy = _retry_policy(type(self), retry=retry, transport=client_transport(self))
         if policy is not None:
             # httpx2 has built its transports: wrap each, its proxies' too.
-            wrap_transports(self, partial(RetryTransport, retry=policy))
+            wrap_transports(self, wrapper=partial(RetryTransport, retry=policy))
         _configure(
             self,
             user_agent=user_agent,
@@ -215,10 +215,10 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         ``mounts`` take async transports, and event hooks must be ``async``
         functions.
         """
-        super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
-        policy = _retry_policy(type(self), retry, client_transport(self))
+        super().__init__(base_url=_base_url(type(self), base_url=base_url), **kwargs)
+        policy = _retry_policy(type(self), retry=retry, transport=client_transport(self))
         if policy is not None:
-            wrap_transports(self, partial(AsyncRetryTransport, retry=policy))
+            wrap_transports(self, wrapper=partial(AsyncRetryTransport, retry=policy))
         _configure(
             self,
             user_agent=user_agent,
@@ -249,7 +249,7 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         )
 
 
-def _base_url(cls: type[ClientX | AsyncClientX], base_url: URL | str | None) -> URL:
+def _base_url(cls: type[ClientX | AsyncClientX], *, base_url: URL | str | None) -> URL:
     """Return the base URL given, or else the class's.
 
     Raises:
@@ -273,7 +273,7 @@ _NO_RETRIES = Retry(total=0)
 
 
 def _retry_policy(
-    cls: type[ClientX | AsyncClientX], retry: Retry | Literal[False] | None, transport: object
+    cls: type[ClientX | AsyncClientX], *, retry: Retry | Literal[False] | None, transport: object
 ) -> Retry | None:
     """Return the policy to wrap a client's transports in, or ``None`` not to.
 
@@ -339,11 +339,11 @@ class _BaseResource:
     # Set by `Resource` and `AsyncResource`, as on the clients.
     __clientx_is_async__: ClassVar[bool]
 
-    def __set_name__(self, owner: type[Any], name: str) -> None:
+    def __set_name__(self, owner: type[Any], name: str) -> None:  # noqa: PLR0917 - the descriptor protocol
         """Check that the resource is mounted on its own kind of class."""
         check_mount(type(self).__qualname__, is_async=self.__clientx_is_async__, owner=owner)
 
-    def __get__(self, instance: ClientX | AsyncClientX | _BaseResource | None, owner: type[Any] | None = None) -> Self:
+    def __get__(self, instance: ClientX | AsyncClientX | _BaseResource | None, owner: type[Any] | None = None) -> Self:  # noqa: PLR0917 - the descriptor protocol
         """Return a copy bound to ``instance``, or ``self`` on class access."""
         if instance is None:
             return self
@@ -449,14 +449,14 @@ class _DeclaredResource:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    def __get__(self, instance: _BaseResource | None, owner: type[Any] | None = None) -> Any:
+    def __get__(self, instance: _BaseResource | None, owner: type[Any] | None = None) -> Any:  # noqa: PLR0917 - the descriptor protocol
         if instance is None:
             return self
-        return getattr(client_of(instance, AsyncClientX if instance.__clientx_is_async__ else ClientX), self.name)
+        return getattr(client_of(instance, kind=AsyncClientX if instance.__clientx_is_async__ else ClientX), self.name)
 
 
 # --- Finding a call's client --------------------------------------------------
-def client_of[C: ClientX | AsyncClientX](owner: object, kind: type[C]) -> C:
+def client_of[C: ClientX | AsyncClientX](owner: object, *, kind: type[C]) -> C:
     """Return the client an endpoint call on ``owner`` goes through.
 
     Args:

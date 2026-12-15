@@ -42,7 +42,7 @@ def lazy_resource(path: str) -> Any:
     if not module or not name.isidentifier():
         msg = f"lazy_resource needs a path like 'package.module:ClassName', not {path!r}."
         raise DefinitionError(msg)
-    return _LazyResource(module, name)
+    return _LazyResource(module, name=name)
 
 
 def load_lazy_resources(client: type[ClientX | AsyncClientX]) -> None:
@@ -71,13 +71,13 @@ class _LazyResource:
     __clientx_prefix__: ClassVar[str] = ""
     __clientx_lazy__: ClassVar[bool] = True
 
-    def __init__(self, module: str, name: str) -> None:
+    def __init__(self, module: str, *, name: str) -> None:
         self.module = module
         self.name = name
         self.owner: type[Any] | None = None
         self.attribute = ""
 
-    def __set_name__(self, owner: type[Any], name: str) -> None:
+    def __set_name__(self, owner: type[Any], name: str) -> None:  # noqa: PLR0917 - the descriptor protocol
         """Raise ``DefinitionError`` unless ``owner`` is a client.
 
         A resource class can be mounted on several clients, so a lazy mount on
@@ -90,7 +90,7 @@ class _LazyResource:
                 "ClientX or AsyncClientX subclass. Mount it on the client, or mount the resource itself here."
             )
 
-    def __get__(
+    def __get__(  # noqa: PLR0917 - the descriptor protocol
         self, instance: ClientX | AsyncClientX | Resource | AsyncResource | None, owner: type[Any] | None = None
     ) -> Any:
         return self.load().__get__(instance, owner)
