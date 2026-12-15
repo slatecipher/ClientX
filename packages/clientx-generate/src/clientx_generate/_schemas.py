@@ -142,6 +142,15 @@ def union_arms(annotation: str) -> list[str]:
     return annotation.split(" | ")
 
 
+def json_media_type(content: dict[str, Any]) -> str | None:
+    """Return the first JSON media type of a body's ``content``, if any.
+
+    Besides ``application/json``, a type with a ``+json`` suffix is JSON, such
+    as ``application/problem+json``.
+    """
+    return next((media for media in content if media == "application/json" or media.endswith("+json")), None)
+
+
 def accepts_none(annotation: str) -> bool:
     """Return whether an annotation already takes ``None``."""
     return annotation.endswith("None") or annotation == "Any"
@@ -556,10 +565,9 @@ class Schemas:
         type alias would drop them.
         """
         arms = cast(list[Schema], schema.get("allOf", []))
-        if len(arms) != 1 or not schema.get("required") or self.schema_ref(arms[0]) is None:
+        if len(arms) != 1 or not schema.get("required"):
             return False
-        target = self.resolve(arms[0])
-        return bool(target.get("properties")) or self.is_object_all_of(target)
+        return self.is_model_ref(arms[0])
 
     def define_enum(self, name: str, *, schema: Schema) -> None:
         """Define a string enum as a ``Literal`` alias.

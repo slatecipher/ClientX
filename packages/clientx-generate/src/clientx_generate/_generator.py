@@ -50,11 +50,28 @@ from clientx_generate._names import (
     unique,
 )
 from clientx_generate._operations import Operations, common_prefix
-from clientx_generate._schemas import CLIENT_NAMES, OTHER_TAG, Definition, Schema, UnsupportedError
+from clientx_generate._schemas import (
+    CLIENT_NAMES,
+    OTHER_TAG,
+    Definition,
+    Schema,
+    UnsupportedError,
+    json_media_type,
+)
 
 # The definitions one module holds before a warning: pyright gave up on
 # GitHub's spec as one module at about 2,000, and checks UniFi's 650 cleanly.
 MODULE_SIZE = 1500
+
+
+def is_error_status(code: str) -> bool:
+    """Return whether a response's status code, or ``default``, is an error."""
+    return str(code).startswith(("4", "5")) or code == "default"
+
+
+def is_fixed_url(url: str) -> bool:
+    """Return whether a server URL is absolute, with no variables to fill in."""
+    return bool(re.match(r"https?://", url)) and "{" not in url
 
 
 def path_groups(operations: list[tuple[str, str, Schema, list[Any]]]) -> dict[str, str]:
@@ -241,10 +258,10 @@ class Generator(Operations):
         counts: dict[str, int] = {}
         for _, _, operation, _ in self.operations():
             for code, raw in cast(dict[str, Any], operation.get("responses", {})).items():
-                if not (str(code).startswith(("4", "5")) or code == "default"):
+                if not is_error_status(code):
                     continue
                 content = cast(dict[str, Any], self.resolve(raw).get("content", {}))
-                json_type = next((t for t in content if t == "application/json" or t.endswith("+json")), None)
+                json_type = json_media_type(content)
                 schema = cast(Schema, content[json_type].get("schema", {})) if json_type else {}
                 if self.schema_ref(schema) is not None:
                     ref = schema["$ref"]
@@ -673,7 +690,7 @@ class Generator(Operations):
         if not servers:
             return None
         url = cast(str, servers[0].get("url", ""))
-        return url.rstrip("/") + self.api_prefix if re.match(r"https?://", url) and "{" not in url else None
+        return url.rstrip("/") + self.api_prefix if is_fixed_url(url) else None
 
     def server_constructors(self) -> dict[str, str]:
         """Return a classmethod per server, by name, for a choice of hosts.

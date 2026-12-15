@@ -101,6 +101,15 @@ def summary_line(text: str) -> str:
     return first if first.endswith((".", "!", "?")) else f"{first}."
 
 
+def is_title_case(words: list[str]) -> bool:
+    """Return whether a summary's words are Title Case.
+
+    Three words at least, and each longer than three letters capitalized, so
+    a short word such as ``of`` or ``to`` can be either.
+    """
+    return len(words) >= 3 and all(word[0].isupper() for word in words if len(word) > 3)
+
+
 def sentence_case(summary: str) -> str:
     """Return a Title Case ``summary`` in sentence case.
 
@@ -108,8 +117,7 @@ def sentence_case(summary: str) -> str:
     its plain capitalized words: ``List Devices Pending Adoption.`` is ``List
     devices pending adoption.``, but ``WiFi`` and ``ACL`` stay.
     """
-    found = re.findall(r"[A-Za-z][\w'-]*", summary)
-    if len(found) < 3 or not all(word[0].isupper() for word in found if len(word) > 3):
+    if not is_title_case(re.findall(r"[A-Za-z][\w'-]*", summary)):
         return summary
     head, _, rest = summary.partition(" ")
     return f"{head} " + re.sub(r"\b[A-Z][a-z]+\b", lambda match: match[0].lower(), rest) if rest else summary
@@ -131,11 +139,22 @@ def paragraphs(text: str) -> list[str]:
     return lines[:-1]
 
 
+def table_start(rows: list[str]) -> int | None:
+    """Return the index of a Markdown table's header row, if a block has one.
+
+    A table's header row is followed by its separator row, such as ``|-|-|``.
+    """
+    start = next((i for i, row in enumerate(rows) if row.startswith("|")), None)
+    if start is None or len(rows) < start + 2 or not re.fullmatch(r"\|?[\s:|-]+\|?", rows[start + 1]):
+        return None
+    return start
+
+
 def table_as_list(block: str) -> str:
     """Return a block's Markdown table as a list, its text before kept."""
     rows = [line.strip() for line in block.splitlines()]
-    start = next((i for i, row in enumerate(rows) if row.startswith("|")), None)
-    if start is None or len(rows) < start + 2 or not re.fullmatch(r"\|?[\s:|-]+\|?", rows[start + 1]):
+    start = table_start(rows)
+    if start is None:
         return block
     cells = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[start:] if row.startswith("|")]
     header, body = cells[0], cells[2:]
