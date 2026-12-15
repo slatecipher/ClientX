@@ -11,22 +11,17 @@ from clientx_generate._names import docstring
 COMMON_MODULE_SIZE = 400
 # Where each name the generated code can use comes from.
 NAME_SOURCES = {
-    "Generator": "collections.abc",
     "StrEnum": "enum",
     "TYPE_CHECKING": "typing",
     "Annotated": "typing",
     "Any": "typing",
     "Literal": "typing",
-    "Self": "typing",
-    "Unpack": "typing",
     **dict.fromkeys(
         (
             "AsyncClientX",
-            "AsyncClientXOptions",
             "AsyncResource",
             "Body",
             "ClientX",
-            "ClientXOptions",
             "File",
             "Form",
             "Header",
@@ -40,15 +35,11 @@ NAME_SOURCES = {
         "clientx",
     ),
     "lazy_resource": "clientx.lazy",
-    "ToolOptions": "clientx.tools",
-    "Offset": "clientx.paging",
-    "Iterator": "collections.abc",
-    "AsyncIterator": "collections.abc",
     **dict.fromkeys(("BaseModel", "ConfigDict", "Discriminator", "Field", "PlainSerializer", "Tag"), "pydantic"),
     "cast": "typing",
 }
-STDLIB_MODULES = ("collections.abc", "enum", "typing")
-THIRD_PARTY_MODULES = ("clientx", "clientx.lazy", "clientx.paging", "clientx.tools", "pydantic")
+STDLIB_MODULES = ("enum", "typing")
+THIRD_PARTY_MODULES = ("clientx", "clientx.lazy", "pydantic")
 
 
 @dataclass
@@ -69,7 +60,6 @@ class ResourceBlock:
 class Rendered:
     """Every block of the client, and the models module of each definition."""
 
-    auth: dict[str, str]
     resources: list[ResourceBlock]
     client_methods: list[str]
     placement: dict[str, str]
