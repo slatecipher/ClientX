@@ -727,28 +727,28 @@ def test_an_optional_parameter_that_cant_be_sent_is_left_out_and_strict_passes(
     assert list(inspect.signature(shop.Shop.list_tags).parameters) == ["self", "limit"]
 
 
-def test_names_keep_known_words_and_path_parameters_follow_the_path(generate: Callable[..., ModuleType]) -> None:
+def test_names_are_snake_case_and_path_parameters_follow_the_path(generate: Callable[..., ModuleType]) -> None:
     radio = {
         "type": "object",
         "properties": {
-            "channelWidthMHz": {"type": "integer"},
+            "channelWidth": {"type": "integer"},
             "bytes": {"type": "integer"},
             "legacy": {"type": "string", "deprecated": True},
         },
     }
     get_port = operation(
         "getPort",
-        tag="WiFi Devices (Switches)",
+        tag="Network Devices (Switches)",
         parameters=[parameter("portIdx", where="path"), parameter("deviceId", where="path")],
     )
     shop = generate(api({"/devices/{deviceId}/ports/{portIdx}": {"get": get_port}}, schemas={"Radio": radio}))
 
-    radio = shop.Radio.model_validate({"channelWidthMHz": 80, "bytes": 1, "legacy": "x"})
+    radio = shop.Radio.model_validate({"channelWidth": 80, "bytes": 1, "legacy": "x"})
 
-    assert radio.channel_width_mhz == 80
+    assert radio.channel_width == 80
     assert radio.bytes_ == 1
     assert shop.Radio.model_fields["legacy"].deprecated
-    assert list(inspect.signature(shop.Shop.wifi_devices.get_port).parameters) == ["device_id", "port_idx"]
+    assert list(inspect.signature(shop.Shop.network_devices.get_port).parameters) == ["device_id", "port_idx"]
 
 
 def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[..., ModuleType]) -> None:
