@@ -82,6 +82,37 @@ def is_string_enum(schema: Schema) -> bool:
     return bool(enum) and all(isinstance(value, str) for value in enum) and declared_type(schema) in (None, "string")
 
 
+def is_object(schema: Schema) -> bool:
+    """Return whether a schema declares an object, by its type or properties."""
+    return schema.get("type") == "object" or "properties" in schema
+
+
+def is_nullable(schema: Schema) -> bool:
+    """Return whether a schema allows ``null``, by ``nullable`` or its type."""
+    return schema.get("nullable") is True or "null" in (schema.get("type") or [])
+
+
+def has_distinct_titles(titles: list[str]) -> bool:
+    """Return whether every title is set and no two are the same."""
+    return "" not in titles and len(set(titles)) == len(titles)
+
+
+def union_arms(annotation: str) -> list[str]:
+    """Split an annotation at its ``|``.
+
+    A bracket or an enum's marker holds a ``|`` of its own, so an annotation
+    with either stays whole.
+    """
+    if "[" in annotation or has_choice(annotation):
+        return [annotation]
+    return annotation.split(" | ")
+
+
+def accepts_none(annotation: str) -> bool:
+    """Return whether an annotation already takes ``None``."""
+    return annotation.endswith("None") or annotation == "Any"
+
+
 def enum_type(values: list[Any], *, declared: str | None) -> str:
     """Return the annotation for an ``enum``'s values, of its declared type.
 
@@ -215,14 +246,9 @@ class Schemas:
     def ref_type(self, schema: Schema, *, name: str, refs: set[str]) -> str:
         refs.add(name)
         # A model or enum drops its schema's nullable: references keep it.
-        target = self.resolve(schema)
-        nullable = target.get("nullable") is True or "null" in (target.get("type") or [])
+        nullable = is_nullable(self.resolve(schema))
         is_enum = name in self.enum_names
-        annotation = (
-            f"{reference(name)} | None"
-            if nullable and (is_enum or self.definitions.get(name, Definition(name, "", [])).kind != "alias")
-            else reference(name)
-        )
+        annotation = f"{reference(name)} | None" if nullable and self.references_add_none(name) else reference(name)
         # A shared enum is closed where it's sent, and open where received, as
         # an inline one is.
         return (
@@ -230,6 +256,14 @@ class Schemas:
             if is_enum
             else annotation
         )
+
+    def references_add_none(self, name: str) -> bool:
+        """Return whether references to a nullable definition add ``None``.
+
+        A model or an enum leaves its schema's ``None`` out of its definition;
+        another alias keeps it in its value.
+        """
+        return name in self.enum_names or self.definitions.get(name, Definition(name, "", [])).kind != "alias"
 
     def composite_type(self, schema: Schema, *, context: str, refs: set[str], nullable: bool) -> str | None:
         """Return the annotation for a ``const``, ``enum`` or combinator."""
@@ -249,7 +283,7 @@ class Schemas:
                 # one, or else numbered.
                 values = [arm for arm in arms if arm.get("type") != "null"]
                 titles = [pascal(str(arm.get("title", ""))) for arm in values]
-                if "" in titles or len(set(titles)) < len(titles):
+                if not has_distinct_titles(titles):
                     titles = [str(index) for index in range(1, len(values) + 1)]
                 parts = [
                     self.type_of(arm, context=f"{context}{title}", refs=refs)
@@ -291,8 +325,7 @@ class Schemas:
             parts = [*parts, "None"]
         flat: list[str] = []
         for part in parts:
-            # A bracket or an enum's marker holds a | of its own.
-            for arm in part.split(" | ") if "[" not in part and not has_choice(part) else [part]:
+            for arm in union_arms(part):
                 if arm not in flat:
                     flat.append(arm)
         if "Any" in flat:
@@ -310,12 +343,9 @@ class Schemas:
         if name in self.definitions:
             return
         schema = schema if isinstance(schema, dict) else {}  # pyright: ignore[reportUnnecessaryIsInstance]
-        is_object = schema.get("type") == "object" or "properties" in schema
         if is_string_enum(schema):
             self.define_enum(name, schema=schema)
-        elif (is_object and (not schema.get("additionalProperties") or schema.get("properties"))) or (
-            self.is_object_all_of(schema)
-        ):
+        elif self.is_model(schema):
             self.define_model(name, schema=schema)
         else:
             refs: set[str] = set()
@@ -325,6 +355,16 @@ class Schemas:
                 lines = [f"# {line}" for line in textwrap.wrap(summary_line(description), 78)] + lines
             # A type alias is evaluated lazily, so it can refer forward.
             self.definitions[name] = Definition(name, "alias", lines, refs=refs)
+
+    def is_model(self, schema: Schema) -> bool:
+        """Return whether a component schema that isn't an enum is a model.
+
+        An object is, unless it has only ``additionalProperties``, which make
+        it a ``dict``; so is an ``allOf`` of objects.
+        """
+        if is_object(schema) and (schema.get("properties") or not schema.get("additionalProperties")):
+            return True
+        return self.is_object_all_of(schema)
 
     def is_object_all_of(self, schema: Schema, *, seen: frozenset[int] = frozenset()) -> bool:
         """Return whether every ``allOf`` arm is an object, so it's a model.
@@ -340,9 +380,7 @@ class Schemas:
             target = self.resolve(arm)
             if id(target) in seen:
                 continue
-            if not (
-                target.get("type") == "object" or "properties" in target or self.is_object_all_of(target, seen=seen)
-            ):
+            if not (is_object(target) or self.is_object_all_of(target, seen=seen)):
                 return False
         return True
 
@@ -401,10 +439,11 @@ class Schemas:
         bases: list[str] = []
         for part in [schema, *cast(list[Schema], schema.get("allOf", []))]:
             if base := self.schema_ref(part):
-                if self.is_object_all_of(self.resolve(part)) or self.resolve(part).get("properties"):
+                target = self.resolve(part)
+                if self.is_object_all_of(target) or target.get("properties"):
                     bases.append(base)
                     continue
-                part = self.resolve(part)
+                part = target
             elif "$ref" in part:
                 part = self.resolve(part)
             properties.update(cast(dict[str, Schema], part.get("properties", {})))
@@ -434,7 +473,7 @@ class Schemas:
         default = ""
         if not is_required:
             default = " = None"
-            if not (annotation.endswith("None") or annotation == "Any"):
+            if not accepts_none(annotation):
                 annotation = f"{annotation} | None"
         # Options go in Annotated metadata, not `= Field(...)`: pyright gives
         # up on a module with thousands of Field() calls.

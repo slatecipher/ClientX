@@ -23,7 +23,7 @@ from clientx_generate._names import (
     pascal,
     unique,
 )
-from clientx_generate._schemas import Schema, Schemas
+from clientx_generate._schemas import Definition, Schema, Schemas
 
 
 class Generator(Schemas):
@@ -46,6 +46,16 @@ class Generator(Schemas):
             stack.extend(self.definitions[name].refs | self.definitions[name].bases)
         return received
 
+    def later_models(self, definition: Definition, *, names: set[str], defined: set[str]) -> set[str]:
+        """Return the models in ``names`` a model refers to, not yet defined."""
+        if definition.kind != "model":
+            return set()
+        return {
+            ref
+            for ref in definition.refs
+            if ref in names and ref not in defined and self.definitions[ref].kind != "alias"
+        }
+
     def model_code(self, names: set[str]) -> str:
         """Return the definitions in ``names`` in order, then their rebuilds.
 
@@ -65,15 +75,7 @@ class Generator(Schemas):
             # (``from __future__ import annotations``, which ``with_imports``
             # adds), so a forward name works anywhere, such as in a union. A
             # type alias's value is evaluated lazily, so it names any model.
-            forward = (
-                {
-                    ref
-                    for ref in definition.refs
-                    if ref in names and ref not in defined and self.definitions[ref].kind != "alias"
-                }
-                if definition.kind == "model"
-                else set[str]()
-            )
+            forward = self.later_models(definition, names=names, defined=defined)
             defined.add(definition.name)
             text = "\n".join(definition.lines)
             text = open_enums(text) if definition.name in received else closed_enums(text)
