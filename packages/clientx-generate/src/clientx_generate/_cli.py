@@ -10,6 +10,7 @@ import yaml
 
 from clientx_generate._config import find_config
 from clientx_generate._generator import GENERATED_MARK, Generator
+from clientx_generate._names import known_words
 from clientx_generate._schemas import UnsupportedError
 
 
@@ -83,16 +84,17 @@ def generate(  # noqa: PLR0913 - one per option
         raise click.UsageError(msg)
     _check_output(output)
     try:
-        generator = Generator(
-            document,
-            source=spec.name,
-            class_name=class_name,
-            with_sync=with_sync,
-            with_async=with_async,
-            method_names=config.methods,
-        )
-        files = {output / path: code for path, code in generator.generated_files(output.name).items()}
-        owned = generator.owned_files(output.name)
+        with known_words(config.words):
+            generator = Generator(
+                document,
+                source=spec.name,
+                class_name=class_name,
+                with_sync=with_sync,
+                with_async=with_async,
+                method_names=config.methods,
+            )
+            files = {output / path: code for path, code in generator.generated_files(output.name).items()}
+            owned = generator.owned_files(output.name)
     except UnsupportedError as error:
         raise click.ClickException(f"{spec} can't be generated: {error}") from error
     _report(generator, strict=strict)

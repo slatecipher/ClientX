@@ -3,6 +3,9 @@
 import keyword
 import re
 import textwrap
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from pydantic import BaseModel
 
@@ -10,14 +13,30 @@ MODEL_NAMES = frozenset(dir(BaseModel))
 # Types a field could be named after, hiding them from the annotations after it
 # in its class.
 TYPE_NAMES = frozenset({"bool", "bytes", "date", "datetime", "dict", "float", "int", "list", "str", "time", "uuid"})
-# Brand and unit words written in mixed case, kept whole rather than split at
-# each capital: ``UniFi`` is ``unifi``, not ``uni_fi``.
-KNOWN_WORDS = re.compile(r"(UniFi|WiFi|OAuth|IPv4|IPv6|MBytes|GBytes|KBytes|MHz|GHz|KHz|dBm)(?![a-z])")
+# The run's own words written in mixed case, from the config's ``words``, which
+# are kept whole rather than split at each capital: with ``UniFi``,
+# ``getUniFiDevices`` is ``get_unifi_devices``, not ``get_uni_fi_devices``.
+# None are built in, as which are words depends on the API.
+KNOWN_WORDS: ContextVar[re.Pattern[str] | None] = ContextVar("KNOWN_WORDS", default=None)
+
+
+@contextmanager
+def known_words(extra: Iterable[str]) -> Generator[None]:
+    """Keep ``extra`` whole in names until it exits."""
+    alternatives = sorted(set(extra), key=len, reverse=True)
+    pattern = re.compile(f"({'|'.join(map(re.escape, alternatives))})(?![a-z])") if alternatives else None
+    token = KNOWN_WORDS.set(pattern)
+    try:
+        yield
+    finally:
+        KNOWN_WORDS.reset(token)
 
 
 def words(name: str) -> list[str]:
     """Split camelCase, PascalCase, snake_case, kebab-case or prose."""
-    return split(KNOWN_WORDS.sub(lambda match: f" {match[1].capitalize()} ", name))
+    if pattern := KNOWN_WORDS.get():
+        name = pattern.sub(lambda match: f" {match[1].capitalize()} ", name)
+    return split(name)
 
 
 def split(name: str) -> list[str]:
