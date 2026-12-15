@@ -137,11 +137,7 @@ class Generator(Operations):
             names = ", ".join(map(repr, webhooks))
             self.warnings.append(f"webhooks aren't generated ({names}): the schemas they refer to are models")
         operation_ids = {operation.get("operationId") for _, _, operation, _ in operations}
-        self.warnings += [
-            f"[tool.clientx-generate.methods]: no operation {op!r}"
-            for op in self.method_names
-            if op not in operation_ids
-        ]
+        self.warnings += [f"[methods]: no operation {op!r}" for op in self.method_names if op not in operation_ids]
         module_names = {"base", "common"}
         resources: list[ResourceBlock] = []
         client_methods: list[str] = []

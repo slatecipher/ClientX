@@ -843,7 +843,7 @@ def test_a_pyproject_table_sets_the_options_and_a_flag_overrides_its_key(
     assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
     assert "class Store(ClientX" in (tmp_path / "src" / "shop" / "_generated" / "_client.py").read_text()
     assert "class AsyncListsResource" not in code
-    assert "warning: [tool.clientx-generate.methods]: no operation 'missing'" in from_table.stderr
+    assert "warning: [methods]: no operation 'missing'" in from_table.stderr
     assert "class AsyncShop(AsyncClientX" in (tmp_path / "other" / "_generated" / "_client.py").read_text()
 
 
@@ -851,14 +851,15 @@ def test_a_missing_spec_an_unknown_key_and_a_taken_method_name_are_errors(
     cli: Callable[..., Result], tmp_path: Path
 ) -> None:
     missing = cli(None, None)
-    (tmp_path / "pyproject.toml").write_text('[tool.clientx-generate]\nclas-name = "Shop"\n')
-    unknown = cli(api(), tmp_path / "shop")
     (tmp_path / "pyproject.toml").write_text('[tool.clientx-generate.methods]\ngetTrafficMatchingLists = "list"\n')
+    (tmp_path / "clientx-generate.toml").write_text('clas-name = "Shop"\n')
+    unknown = cli(api(), tmp_path / "shop")  # clientx-generate.toml comes first.
+    (tmp_path / "clientx-generate.toml").unlink()
     taken = cli(api(LISTS), tmp_path / "shop")
 
-    assert "give the spec and -o, or set spec and output in [tool.clientx-generate]" in missing.output
-    assert "pyproject.toml's [tool.clientx-generate]: clas-name: Extra inputs are not permitted" in unknown.output
-    assert "[tool.clientx-generate.methods] gives 'list', which its class has already or" in taken.output
+    assert "give the spec and -o, or set spec and output in clientx-generate.toml or pyproject.toml" in missing.output
+    assert "clientx-generate.toml: clas-name: Extra inputs are not permitted" in unknown.output
+    assert "[methods] gives 'list', which its class has already or" in taken.output
 
 
 def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_would_be_flattened(

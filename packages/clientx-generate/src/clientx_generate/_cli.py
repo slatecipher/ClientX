@@ -50,8 +50,9 @@ def generate(  # noqa: PLR0913 - one per option
     folder, replaced on every run. The client you change subclasses it in
     client.py, which is written once, as are __init__.py and models.py.
 
-    Options can also be set in [tool.clientx-generate] in pyproject.toml,
-    found from the current directory up; the command's own override them.
+    Options can also be set in clientx-generate.toml, or in
+    [tool.clientx-generate] in pyproject.toml, found from the current
+    directory up; the command's own override them.
     Experimental: the generated code may change.
     """
     try:
@@ -61,10 +62,10 @@ def generate(  # noqa: PLR0913 - one per option
     spec = spec or config.spec
     output = output or config.output
     if spec is None or output is None:
-        msg = "give the spec and -o, or set spec and output in [tool.clientx-generate] in pyproject.toml"
+        msg = "give the spec and -o, or set spec and output in clientx-generate.toml or pyproject.toml"
         raise click.UsageError(msg)
     if not spec.is_file():
-        msg = f"{spec}, from [tool.clientx-generate], isn't a file"
+        msg = f"{spec}, from the config, isn't a file"
         raise click.ClickException(msg)
     class_name = class_name or config.class_name
     strict = config.strict if strict is None else strict

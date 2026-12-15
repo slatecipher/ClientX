@@ -1,8 +1,9 @@
-"""Read the generator's options from ``[tool.clientx-generate]``.
+"""Read the generator's options from a config file, found as ruff finds its own.
 
-The table lives in the project's ``pyproject.toml``, found by searching up
-from the current directory for the first one that has it, as ruff finds its
-own. With it, ``clientx generate`` alone regenerates the client::
+The command searches up from the current directory, and in each folder reads
+``clientx-generate.toml`` if there's one, or else a ``pyproject.toml`` with a
+``[tool.clientx-generate]`` table. With it, ``clientx generate`` alone
+regenerates the client::
 
     [tool.clientx-generate]
     spec = "openapi.yaml"
@@ -12,9 +13,10 @@ own. With it, ``clientx generate`` alone regenerates the client::
     [tool.clientx-generate.methods]
     getTrafficMatchingLists = "find"
 
-Its paths are relative to the ``pyproject.toml``. A key it doesn't know, such
-as a misspelling, is an error. The command's flags override their keys for
-one run.
+``clientx-generate.toml`` holds the same keys at its top level, and
+``[methods]``. Paths are relative to the file. A key it doesn't know, such as
+a misspelling, is an error. The command's flags override their keys for one
+run.
 """
 
 import tomllib
@@ -26,10 +28,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from clientx_generate._schemas import UnsupportedError
 
 TABLE = "clientx-generate"
+STANDALONE = f"{TABLE}.toml"
 
 
 class Config(BaseModel):
-    """The ``[tool.clientx-generate]`` table: every key is optional."""
+    """The generator's options: every key is optional."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, alias_generator=lambda name: name.replace("_", "-"))
 
@@ -44,22 +47,24 @@ class Config(BaseModel):
 
 
 def find_config(start: Path) -> Config:
-    """Return the table of the first ``pyproject.toml`` up from ``start``.
+    """Return the options of the first config file up from ``start``.
 
-    Its paths are made absolute. With no table, it's an empty ``Config``.
-    Raise ``UnsupportedError`` for a file that isn't valid TOML, or a table
-    with a key it doesn't know or a value of the wrong type.
+    Its paths are made absolute. With none, it's an empty ``Config``. Raise
+    ``UnsupportedError`` for a file that isn't valid TOML, or options with a
+    key it doesn't know or a value of the wrong type.
     """
     for folder in [start, *start.parents]:
-        path = folder / "pyproject.toml"
-        if not path.is_file():
-            continue
-        try:
-            document = tomllib.loads(path.read_text())
-        except tomllib.TOMLDecodeError as error:
-            raise UnsupportedError(f"{path} isn't valid TOML: {error}") from error
-        table: Any = document.get("tool", {}).get(TABLE)
-        if table is None:
+        if (folder / STANDALONE).is_file():
+            path = folder / STANDALONE
+            table: Any = read_toml(path)
+            where = str(path)
+        elif (folder / "pyproject.toml").is_file():
+            path = folder / "pyproject.toml"
+            table = read_toml(path).get("tool", {}).get(TABLE)
+            where = f"{path}'s [tool.{TABLE}]"
+            if table is None:
+                continue
+        else:
             continue
         try:
             config = Config.model_validate(table)
@@ -67,8 +72,16 @@ def find_config(start: Path) -> Config:
             problems = "; ".join(
                 f"{'.'.join(map(str, problem['loc'])) or 'the table'}: {problem['msg']}" for problem in error.errors()
             )
-            raise UnsupportedError(f"{path}'s [tool.{TABLE}]: {problems}") from error
+            raise UnsupportedError(f"{where}: {problems}") from error
         return config.model_copy(
             update={key: folder / value for key in ("spec", "output") if (value := getattr(config, key)) is not None}
         )
     return Config()
+
+
+def read_toml(path: Path) -> dict[str, Any]:
+    """Return a TOML file's document; raise ``UnsupportedError`` if invalid."""
+    try:
+        return tomllib.loads(path.read_text())
+    except tomllib.TOMLDecodeError as error:
+        raise UnsupportedError(f"{path} isn't valid TOML: {error}") from error
