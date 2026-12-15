@@ -21,7 +21,7 @@ run.
 
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -42,6 +42,9 @@ class Config(BaseModel):
     sync: bool = True
     async_: bool = Field(default=True, alias="async")
     strict: bool = False
+    # Words to keep whole in names, besides the built-in ones, such as a
+    # brand written in mixed case: ``UniFi`` makes ``unifi``, not ``uni_fi``.
+    words: list[Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9]*$")]] = Field(default_factory=list[str])
     # An ``operationId`` to the name of its method, instead of its own.
     methods: dict[str, str] = Field(default_factory=dict[str, str])
 

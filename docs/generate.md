@@ -41,6 +41,7 @@ clientx generate openapi.yaml -o src/shop   # in a src layout
 | `--class-name` | `class-name` | The client class's name. By default it comes from the spec's `info.title`. |
 | `--no-sync`, `--no-async` | `sync`, `async` | Leave out the sync or the [async](async.md) client. By default both are written: the async one, such as `AsyncShop`, has an `AsyncResource` twin of each resource, with `async def` endpoints, and shares the models. Leaving out both is an error. `--sync` and `--async` turn them back on. |
 | `--strict` | `strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. `--no-strict` turns it off. |
+| | `words` | Words to keep whole in names, besides the standard ones built in, as in the next section. |
 | | `[methods]` | Method names you choose, by `operationId`, as in the next section. |
 
 ### In a config file
@@ -68,6 +69,8 @@ getTrafficMatchingLists = "find"
 ```
 
 The command searches from the current directory up, and uses the first folder with a `clientx-generate.toml`, or a `pyproject.toml` with the table; in one folder, `clientx-generate.toml` comes first. Paths are relative to the file. An option on the command line replaces its key for that run. A key it doesn't know, such as a misspelling, is an error.
+
+`words` lists the spec's own words written in mixed case, such as a brand, to keep whole when names are split at each capital: with `words = ["UniFi"]`, `getUniFiDevices` is `get_unifi_devices`, not `get_uni_fi_devices`. Built in are only standard terms: `OAuth`, `IPv4`, `IPv6`, `WiFi`, `kHz`, `MHz`, `GHz` and `dBm`.
 
 `[methods]` maps an `operationId` to its method's name, so names you've chosen survive regenerating. A name its class already has, or a builtin such as `list`, which would hide the type from the annotations after it, is an error; an `operationId` the spec doesn't have is a warning.
 
@@ -288,7 +291,7 @@ with Shop(auth=auth) as shop:
 
 | In the spec | In the client |
 |---|---|
-| An object schema in `components.schemas` | A Pydantic model. Its fields are snake_case, with the API's names as aliases: it's built from either name, and sent with the API's. A brand or unit word written in mixed case stays one word (`channelWidthMHz` is `channel_width_mhz`), a field named after a type gets a trailing underscore (`bytes_`), and a `deprecated` property warns when it's read. An `allOf` that refers to another model makes that model its base class, and a property it redeclares keeps the base's: an inline object or array items that narrow a base's model become a subclass of it. `additionalProperties` beside `properties` are kept, with `extra="allow"`, and validated as their schema says; an object with only `additionalProperties` is a `dict[str, T]`. |
+| An object schema in `components.schemas` | A Pydantic model. Its fields are snake_case, with the API's names as aliases: it's built from either name, and sent with the API's. A standard term written in mixed case stays one word (`channelWidthMHz` is `channel_width_mhz`), and so does a word you list in [`words`](#in-a-config-file), a field named after a type gets a trailing underscore (`bytes_`), and a `deprecated` property warns when it's read. An `allOf` that refers to another model makes that model its base class, and a property it redeclares keeps the base's: an inline object or array items that narrow a base's model become a subclass of it. `additionalProperties` beside `properties` are kept, with `extra="allow"`, and validated as their schema says; an object with only `additionalProperties` is a `dict[str, T]`. |
 | A one-arm `allOf` that also requires fields | A subclass of that model, with the fields it requires redeclared as required. |
 | A schema with a `discriminator`, such as `Pet` with variants `Cat` and `Dog` | Each variant a model whose tag is a `Literal`, such as `pet_type: Literal["cat"]`. A reference to `Pet` is `AnyPet`, a discriminated union, where it's sent, and `ReceivedPet` where it's received: that union also decodes a variant it doesn't know into `OtherPet`, which keeps every field, so a variant the API adds later doesn't fail the response. The variants come from the `mapping`, or else the `oneOf` arms, or else the schemas whose `allOf` names `Pet`. |
 | An `enum` | A `Literal`: a string enum in `components.schemas` is a `type` alias of one, such as `type Color = Literal["red", "blue"]`, opened as `Color | str` where it's received. An `enum` is a `Literal`, its values converted to the schema's declared `type`, since servers send what the type says: `"2"` in an `integer` enum is `2`. An enum of non-integer numbers is `float`, which a `Literal` can't hold. In a model a response reaches, an enum is open, as in `Literal["pending", "shipped"] | str`, so a value the API adds later still decodes; parameters and models that are only sent keep it closed, so a typo fails before sending. |

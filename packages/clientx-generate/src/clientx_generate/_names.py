@@ -3,6 +3,9 @@
 import keyword
 import re
 import textwrap
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from pydantic import BaseModel
 
@@ -10,14 +13,37 @@ MODEL_NAMES = frozenset(dir(BaseModel))
 # Types a field could be named after, hiding them from the annotations after it
 # in its class.
 TYPE_NAMES = frozenset({"bool", "bytes", "date", "datetime", "dict", "float", "int", "list", "str", "time", "uuid"})
-# Brand and unit words written in mixed case, kept whole rather than split at
-# each capital: ``UniFi`` is ``unifi``, not ``uni_fi``.
-KNOWN_WORDS = re.compile(r"(UniFi|WiFi|OAuth|IPv4|IPv6|MBytes|GBytes|KBytes|MHz|GHz|KHz|dBm)(?![a-z])")
+# Standard terms written in mixed case, kept whole rather than split at each
+# capital: ``OAuth`` is ``oauth``, not ``o_auth``. A spec's own, such as a
+# brand, come from the config's ``words``.
+BUILT_IN_WORDS = ("OAuth", "IPv4", "IPv6", "WiFi", "kHz", "MHz", "GHz", "dBm")
+
+
+def word_pattern(extra: Iterable[str]) -> re.Pattern[str]:
+    """Return a pattern matching a built-in word or one of ``extra``."""
+    alternatives = sorted({*BUILT_IN_WORDS, *extra}, key=len, reverse=True)
+    return re.compile(f"({'|'.join(map(re.escape, alternatives))})(?![a-z])")
+
+
+BUILT_IN_PATTERN = word_pattern(())
+# The words of the run in progress, set by ``known_words``.
+KNOWN_WORDS: ContextVar[re.Pattern[str] | None] = ContextVar("KNOWN_WORDS", default=None)
+
+
+@contextmanager
+def known_words(extra: Iterable[str]) -> Generator[None]:
+    """Keep ``extra`` whole too, besides the built-in words, until it exits."""
+    token = KNOWN_WORDS.set(word_pattern(extra))
+    try:
+        yield
+    finally:
+        KNOWN_WORDS.reset(token)
 
 
 def words(name: str) -> list[str]:
     """Split camelCase, PascalCase, snake_case, kebab-case or prose."""
-    return split(KNOWN_WORDS.sub(lambda match: f" {match[1].capitalize()} ", name))
+    pattern = KNOWN_WORDS.get() or BUILT_IN_PATTERN
+    return split(pattern.sub(lambda match: f" {match[1].capitalize()} ", name))
 
 
 def split(name: str) -> list[str]:

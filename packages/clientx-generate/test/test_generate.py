@@ -738,7 +738,7 @@ def test_names_keep_known_words_and_path_parameters_follow_the_path(generate: Ca
     }
     get_port = operation(
         "getPort",
-        tag="UniFi Devices (Switches)",
+        tag="WiFi Devices (Switches)",
         parameters=[parameter("portIdx", where="path"), parameter("deviceId", where="path")],
     )
     shop = generate(api({"/devices/{deviceId}/ports/{portIdx}": {"get": get_port}}, schemas={"Radio": radio}))
@@ -748,7 +748,7 @@ def test_names_keep_known_words_and_path_parameters_follow_the_path(generate: Ca
     assert radio.channel_width_mhz == 80
     assert radio.bytes_ == 1
     assert shop.Radio.model_fields["legacy"].deprecated
-    assert list(inspect.signature(shop.Shop.unifi_devices.get_port).parameters) == ["device_id", "port_idx"]
+    assert list(inspect.signature(shop.Shop.wifi_devices.get_port).parameters) == ["device_id", "port_idx"]
 
 
 def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[..., ModuleType]) -> None:
@@ -817,6 +817,7 @@ def test_unused_parts_of_a_spec_are_warned_about(cli: Callable[..., Result], tmp
 
 LISTS = {
     "/lists": {"get": operation("getTrafficMatchingLists", tag="lists")},
+    "/lists/unifi": {"get": operation("getUniFiLists", tag="lists")},
     "/lists/{id}": {
         "get": operation("getTrafficMatchingList", tag="lists", parameters=[parameter("id", where="path")])
     },
@@ -828,7 +829,8 @@ def test_a_pyproject_table_sets_the_options_and_a_flag_overrides_its_key(
 ) -> None:
     (tmp_path / "openapi.json").write_text(json.dumps(api(LISTS)))
     (tmp_path / "pyproject.toml").write_text(
-        '[tool.clientx-generate]\nspec = "openapi.json"\noutput = "src/shop"\nclass-name = "Store"\nasync = false\n\n'
+        '[tool.clientx-generate]\nspec = "openapi.json"\noutput = "src/shop"\nclass-name = "Store"\nasync = false\n'
+        'words = ["UniFi"]\n\n'
         '[tool.clientx-generate.methods]\ngetTrafficMatchingLists = "find"\ngetTrafficMatchingList = "fetch"\n'
         'missing = "x"\n'
     )
@@ -841,6 +843,7 @@ def test_a_pyproject_table_sets_the_options_and_a_flag_overrides_its_key(
     assert (from_table.exit_code, overridden.exit_code) == (0, 0), from_table.output + overridden.output
     code = (tmp_path / "src" / "shop" / "_generated" / "_resources" / "lists.py").read_text()
     assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
+    assert "    def get_unifi(self)" in code
     assert "class Store(ClientX" in (tmp_path / "src" / "shop" / "_generated" / "_client.py").read_text()
     assert "class AsyncListsResource" not in code
     assert "warning: [methods]: no operation 'missing'" in from_table.stderr
