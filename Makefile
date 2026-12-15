@@ -2,7 +2,7 @@
 GENERATE := packages/clientx-generate
 CODE := src test docs_src scripts $(GENERATE)/src $(GENERATE)/test
 
-.PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check release-pr
+.PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check regress-generate release-pr
 
 # Formats and fixes, then copies the formatted samples into the docs.
 lint:
@@ -40,6 +40,11 @@ docs:
 	uv run python scripts/sync_docs.py
 
 check: lint typecheck test
+
+# Compares the generator's output on real specs with mainline's, or BASE=<ref>'s,
+# and checks it loads and type-checks. Before merging a change to the generator.
+regress-generate:
+	uv run python scripts/regress_generate.py $(if $(BASE),--base $(BASE)) $(ARGS)
 
 # Opens the release pull request and its draft release, with the version the
 # changelog calls for, or VERSION=X.Y.Z. See "Releasing" in CONTRIBUTING.md.
