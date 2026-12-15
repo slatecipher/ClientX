@@ -152,7 +152,7 @@ jobs:
           uv run --isolated --no-project --with dist/clientx-*.whl --with dist/clientx_generate-*.whl \
             clientx-generate docs_src/generate/shop.yaml -o "$RUNNER_TEMP/shop.py"
           uv run --isolated --no-project --with "$PWD"/dist/clientx-*.whl --directory "$RUNNER_TEMP" \
-            python -c "import shop; print(shop.Shop)"
+            python -c "import shop; print(shop.Shop, shop.AsyncShop)"
 
   # Merge Dependabot patch/minor updates once all jobs pass; majors need manual review.
   dependabot-auto-merge:

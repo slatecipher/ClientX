@@ -86,6 +86,12 @@ def is_user_agent(scheme: Schema) -> bool:
     )
 
 
+def as_async(method_text: str) -> str:
+    """Return an endpoint's lines as its async twin's."""
+    method_text = re.sub(r"^    def ", "    async def ", method_text, flags=re.MULTILINE)
+    return re.sub(r"\bIterator\[", "AsyncIterator[", method_text)
+
+
 def api_name(title: str) -> str:
     """Return ``title`` as the API's name: ``Petstore API``, ``GitHub API``."""
     return title if title.lower().endswith(" api") else f"{title} API"
@@ -101,15 +107,22 @@ class Generator(Operations):
         source: str,
         class_name: str | None,
         error_model: str | None = None,
+        with_async: bool = False,
+        method_names: dict[str, str] | None = None,
     ) -> None:
         """Read ``spec``; ``error_model`` names the schema of its error bodies.
 
-        Raise ``UnsupportedError`` if ``error_model`` isn't one of the spec's
-        schemas.
+        With ``with_async``, each class gets an async twin, such as
+        ``AsyncShop`` beside ``Shop``. ``method_names`` maps an
+        ``operationId`` to the method name it gets instead of its own. Raise
+        ``UnsupportedError`` if ``error_model`` isn't one of the spec's
+        schemas, or a method name isn't an identifier.
         """
-        super().__init__(spec)
+        super().__init__(spec, method_names=method_names)
         self.source = source
         self.class_name = unique(class_name or pascal(spec.get("info", {}).get("title", "Api")), taken=self.taken)
+        self.with_async = with_async
+        self.async_class_name = unique(f"Async{self.class_name}", taken=self.taken) if with_async else ""
         if error_model is not None and error_model not in self.schema_names:
             raise UnsupportedError(f"no schema named {error_model!r} for --error-model")
         self.error_model = error_model
@@ -179,6 +192,8 @@ class Generator(Operations):
         if webhooks := cast(dict[str, Any], self.spec.get("webhooks") or {}):
             names = ", ".join(map(repr, webhooks))
             self.warnings.append(f"webhooks aren't generated ({names}): the schemas they refer to are models")
+        operation_ids = {operation.get("operationId") for _, _, operation, _ in operations}
+        self.warnings += [f"--names: no operation {op!r}" for op in self.method_names if op not in operation_ids]
         module_names = {"base", "common"}
         resources: list[ResourceBlock] = []
         client_methods: list[str] = []
@@ -262,7 +277,12 @@ class Generator(Operations):
             lines += [docstring([summary], indent=4), ""]
         text = "\n".join(lines) + "\n" + "\n\n".join(methods)
         module = unique(attribute.strip("_") or "default", taken=module_names)
-        return ResourceBlock(tag, class_name, attribute, module, summary, text)
+        if not self.with_async:
+            return ResourceBlock(tag, class_name, attribute, module, summary, text)
+        async_name = unique(f"Async{class_name}", taken=self.taken)
+        head = lines[0].replace(f"class {class_name}(Resource,", f"class {async_name}(AsyncResource,", 1)
+        async_text = "\n".join([head, *lines[1:]]) + "\n" + "\n\n".join(map(as_async, methods))
+        return ResourceBlock(tag, class_name, attribute, module, summary, f"{text}\n\n\n{async_text}", async_name)
 
     def place_models(self, usage: dict[str, set[str | None]], *, resources: list["ResourceBlock"]) -> dict[str, str]:
         """Return each definition's models module.
@@ -449,7 +469,14 @@ class Generator(Operations):
         return "\n\n\n".join(parts)
 
     def client_code(self, rendered: "Rendered", *, package: str | None = None) -> str:
-        """Return the client class, mounting each resource lazily in a package.
+        """Return the client class, and its async twin if there's one."""
+        code = self.client_class(rendered, package=package, is_async=False)
+        if self.with_async:
+            code += "\n\n\n" + self.client_class(rendered, package=package, is_async=True)
+        return code
+
+    def client_class(self, rendered: "Rendered", *, package: str | None, is_async: bool) -> str:
+        """Return a client class, mounting each resource lazily in a package.
 
         In a package, a resource's module is imported the first time it's
         used, so a program loads only the resources, and models, it touches.
@@ -465,24 +492,32 @@ class Generator(Operations):
         if not base_url and self.constructors:
             names = ", ".join(f"``{name}()``" for name in self.constructors)
             client_doc += ["", f"Create it for one of the API's servers: {names}."]
-        lines = [f"class {self.class_name}(ClientX{client_options}):", docstring(client_doc, indent=4)]
+        name, base = (self.async_class_name, "AsyncClientX") if is_async else (self.class_name, "ClientX")
+        lines = [f"class {name}({base}{client_options}):", docstring(client_doc, indent=4)]
         for constructor in self.constructors.values():
-            lines += ["", constructor]
-        if rendered.resources and package:
+            options = "Unpack[AsyncClientXOptions]" if is_async else "Unpack[ClientXOptions]"
+            lines += ["", constructor.replace("Unpack[ClientXOptions]", options)]
+        resources = [
+            (block, (block.async_class_name if is_async else None) or block.class_name) for block in rendered.resources
+        ]
+        if resources and package:
             lines += [""]
-            for block in rendered.resources:
-                path = f"{package}._resources.{block.module}:{block.class_name}"
-                lines.append(f'    {block.attribute}: "{block.class_name}" = lazy_resource({path!r})')
-        elif rendered.resources:
-            lines += ["", *[f"    {block.attribute} = {block.class_name}()" for block in rendered.resources]]
+            for block, class_name in resources:
+                path = f"{package}._resources.{block.module}:{class_name}"
+                lines.append(f'    {block.attribute}: "{class_name}" = lazy_resource({path!r})')
+        elif resources:
+            lines += ["", *[f"    {block.attribute} = {class_name}()" for block, class_name in resources]]
         if rendered.client_methods:
-            lines += ["", "\n\n".join(rendered.client_methods)]
+            methods = map(as_async, rendered.client_methods) if is_async else rendered.client_methods
+            lines += ["", "\n\n".join(methods)]
         return bare("\n".join(lines))
 
     def lazy_client_code(self, rendered: "Rendered", *, package: str) -> str:
         """Return ``_client.py``: type-checking imports, then the client."""
         imports = [
-            f"    from {package}._resources.{block.module} import {block.class_name}" for block in rendered.resources
+            f"    from {package}._resources.{block.module} import "
+            + ", ".join(filter(None, (block.class_name, block.async_class_name)))
+            for block in rendered.resources
         ]
         type_checking = "if TYPE_CHECKING:\n" + "\n".join(imports) + "\n\n\n" if imports else ""
         return type_checking + self.client_code(rendered, package=package)
@@ -593,7 +628,7 @@ class Generator(Operations):
         files["_client.py"] = with_imports(
             [f"The {title} client."], body=self.lazy_client_code(rendered, package=name), local=private_of | auth_of
         )
-        exported = [self.class_name, *rendered.auth]
+        exported = [self.class_name, *([self.async_class_name] if self.with_async else []), *rendered.auth]
         init = [
             docstring(
                 self.module_doc(f"A client for the {api_name(title)}.") + ["", f"Its models are in ``{name}.models``."],
@@ -603,7 +638,8 @@ class Generator(Operations):
         ]
         if rendered.auth:
             init.append(f"from {name}._auth import {', '.join(sorted(rendered.auth, key=import_order))}")
-        init.append(f"from {name}._client import {self.class_name}")
+        clients = ", ".join(filter(None, (self.async_class_name, self.class_name)))
+        init.append(f"from {name}._client import {clients}")
         init += ["", "__all__ = [", *[f"    {n!r}," for n in sorted(exported, key=str.lower)], "]", ""]
         files["__init__.py"] = "\n".join(init)
         return files

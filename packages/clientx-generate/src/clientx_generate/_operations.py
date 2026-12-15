@@ -19,6 +19,8 @@
   in a multipart form is a JSON part. The response is the lowest 2xx code's:
   its JSON schema, ``str`` for text, ``bytes`` for other content, ``None``
   without content.
+- An operation that pages by offset and limit gets an ``iter_`` twin that
+  yields every page's items.
 
 An optional parameter ClientX can't express is left out, with a warning, and
 the operation kept. An operation ClientX can't express otherwise is skipped,
@@ -29,6 +31,7 @@ XML-only body.
 """
 
 import json
+import keyword
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -61,6 +64,10 @@ from clientx_generate._schemas import (
     UnsupportedError,
 )
 
+# Hints an operation's ``x-clientx-tool`` extension can set, as ``ToolOptions``
+# takes them.
+TOOL_HINTS = ("read_only", "destructive", "idempotent")
+
 
 class ArgEntry(NamedTuple):
     """An operation's ``Args:`` entry, such as ``name: The pet's name.``."""
@@ -87,14 +94,43 @@ class FormBody:
     label: str
 
 
-def endpoint_options(relative: str, *, operation: Schema, has_json: bool) -> list[str]:
+@dataclass
+class Paging:
+    """How an operation pages by offset, for its ``iter_`` twin."""
+
+    items: str
+    total: str | None
+    item: Schema
+    limit: int | None
+
+
+def endpoint_options(relative: str, *, operation: Schema, paging: Paging | None, has_json: bool) -> list[str]:
     """Return an endpoint's decorator arguments."""
     options = [repr(relative)] if relative else []
     if has_json:
         options.append('dump_options={"exclude_unset": True}')
     if operation.get("deprecated"):
         options.append('deprecated="Deprecated in the API spec."')
+    if paging:
+        total = f", total={paging.total!r}" if paging.total else ""
+        options.append(f"paginate=Offset(items={paging.items!r}{total})")
+    elif hints := tool_hints(operation):
+        # A paginated endpoint isn't a tool, so it takes no hints.
+        options.append(f"tool_options=ToolOptions({hints})")
     return options
+
+
+def tool_hints(operation: Schema) -> str:
+    """Return the ``ToolOptions`` arguments ``x-clientx-tool`` sets, if any.
+
+    The extension corrects the hints a tool takes from its HTTP method, such
+    as ``{destructive: true}`` on a ``POST`` that restarts a device.
+    """
+    extension = operation.get("x-clientx-tool")
+    if not isinstance(extension, dict):
+        return ""
+    hints = cast(Schema, extension)
+    return ", ".join(f"{hint}={hints[hint]!r}" for hint in TOOL_HINTS if isinstance(hints.get(hint), bool))
 
 
 def path_first(params: dict[tuple[str, str], Schema], *, path: str) -> dict[tuple[str, str], Schema]:
@@ -130,8 +166,15 @@ def common_prefix(paths: list[str]) -> str:
 class Operations(Schemas):
     """A spec's operations, as endpoint methods."""
 
-    def __init__(self, spec: Schema) -> None:
+    def __init__(self, spec: Schema, *, method_names: dict[str, str] | None = None) -> None:
+        """Read ``spec``; ``method_names`` maps an ``operationId`` to its name.
+
+        Raise ``UnsupportedError`` if a method name isn't an identifier.
+        """
         super().__init__(spec)
+        self.method_names = method_names or {}
+        if bad := [name for name in self.method_names.values() if not name.isidentifier() or keyword.iskeyword(name)]:
+            raise UnsupportedError(f"{bad[0]!r} in --names isn't a valid method name")
         self.skipped: list[str] = []
         # Optional parameters left out of operations that are kept: what
         # ClientX can't express, and the operations it's left out of.
@@ -163,10 +206,22 @@ class Operations(Schemas):
         prefix = common_prefix(paths)
         return prefix if all(len(path) > len(prefix) for path in paths) else ""
 
-    def render_operation(  # noqa: PLR0913 - an operation, and where it's mounted
-        self, path: str, *, verb: str, operation: Schema, shared: list[Any], prefix: str, name: str
+    def render_operation(  # noqa: PLR0913 - an operation, where it's mounted, and how
+        self,
+        path: str,
+        *,
+        verb: str,
+        operation: Schema,
+        shared: list[Any],
+        prefix: str,
+        name: str,
+        paging: "Paging | None" = None,
     ) -> list[str]:
-        """Return an endpoint's lines, or raise ``UnsupportedError``."""
+        """Return an endpoint's lines, or raise ``UnsupportedError``.
+
+        With ``paging``, it's the operation's ``iter_`` twin, which yields the
+        items of every page.
+        """
         # Inline models are named after the operationId, which is unique in
         # the spec, so two resources' ``create`` don't number their models.
         context = pascal(operation.get("operationId") or name)
@@ -175,20 +230,29 @@ class Operations(Schemas):
         required, optional, template = self.render_parameters(
             path, verb=verb, operation=operation, shared=shared, context=context, taken=taken, args_doc=args_doc
         )
+        if paging and paging.limit is not None:
+            # The largest page, so every page takes the fewest requests.
+            limit = re.compile(r"^(limit: Annotated\[int) \| None(.*) = None$")
+            optional = [limit.sub(rf"\1\2 = {paging.limit}", line) for line in optional]
         label = operation.get("operationId") or f"{verb.upper()} {path}"
         body_required, body_optional = self.render_body(
             operation, context=context, taken=taken, args_doc=args_doc, label=label
         )
         required.extend(body_required)
         optional.extend(body_optional)
-        returns = open_enums(self.render_response(operation, context=context))
+        if paging:
+            returns = f"Iterator[{open_enums(self.type_of(paging.item, context=context, refs=set()))}]"
+        else:
+            returns = open_enums(self.render_response(operation, context=context))
         self.received.update(references(returns))
         required = [closed_enums(line) for line in required]
         optional = [closed_enums(line) for line in optional]
         relative = template[len(prefix) :] if prefix else template
         has_json = any("Json()]" in line for line in (*body_required, *body_optional))
-        decorator_args = endpoint_options(relative, operation=operation, has_json=has_json)
+        decorator_args = endpoint_options(relative, operation=operation, paging=paging, has_json=has_json)
         doc = self.operation_doc(path, verb=verb, operation=operation, args_doc=args_doc)
+        if paging:
+            doc[0] = f"{doc[0].removesuffix('.')}, every page."
         signature = ", ".join(["self", *required, *optional])
         return [
             f"    @method.{verb}({', '.join(decorator_args)})",
@@ -232,6 +296,38 @@ class Operations(Schemas):
                 template = template.replace(f"{{{wire_name}}}", f"{{{python_name}}}")
             (required if is_required else optional).append(line)
         return required, optional, template
+
+    def offset_paging(self, verb: str, *, operation: Schema, shared: list[Any]) -> "Paging | None":
+        """Return how an operation pages, if it pages by offset.
+
+        It does when it's a ``GET`` with integer ``offset`` and ``limit`` query
+        parameters, and its response refers to an object with one list of
+        models, such as ``{"data": [...], "totalCount": 450}``.
+        """
+        params = {(p["in"], p["name"]): p for p in map(self.resolve, [*shared, *operation.get("parameters", [])])}
+        limit = self.resolve(params.get(("query", "limit"), {}).get("schema", {}))
+        offset = self.resolve(params.get(("query", "offset"), {}).get("schema", {}))
+        if verb != "get" or limit.get("type") != "integer" or offset.get("type") != "integer":
+            return None
+        response = self.resolve(cast(dict[str, Any], operation.get("responses", {})).get("200", {}))
+        schema = cast(Schema, response.get("content", {}).get("application/json", {}).get("schema", {}))
+        if self.schema_ref(schema) is None:
+            return None
+        properties = self.all_properties(self.resolve(schema))
+        lists = [key for key, prop in properties.items() if self.resolve(prop).get("type") == "array"]
+        item = cast(Schema, self.resolve(properties[lists[0]]).get("items", {})) if len(lists) == 1 else {}
+        if self.schema_ref(item) is None:
+            return None
+        total = next((key for key in ("totalCount", "total") if key in properties), None)
+        maximum = limit.get("maximum")
+        return Paging(lists[0], total, item, maximum if isinstance(maximum, int) else None)
+
+    def all_properties(self, schema: Schema) -> dict[str, Schema]:
+        """Return a schema's properties, those of its ``allOf`` parts too."""
+        properties = dict(cast(dict[str, Schema], schema.get("properties", {})))
+        for part in cast(list[Schema], schema.get("allOf", [])):
+            properties |= self.all_properties(self.resolve(part))
+        return properties
 
     def render_parameter(
         self, where: str, *, wire_name: str, param: Schema, context: str, taken: set[str], args_doc: list[ArgEntry]
@@ -492,8 +588,20 @@ class Operations(Schemas):
         return "bytes"
 
     def method_name(self, operation: Schema, *, verb: str, path: str, tag: str | None, taken: set[str]) -> str:
-        """Return an operation's method name."""
+        """Return an operation's method name, ``--names`` first.
+
+        Raise ``UnsupportedError`` if the name ``--names`` gives is taken, or
+        is one the class has already.
+        """
         reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)
+        if (chosen := self.method_names.get(operation.get("operationId", ""))) is not None:
+            if chosen in taken or chosen in reserved or chosen.startswith("_"):
+                # A builtin, such as list, would hide it from the annotations
+                # after the method in its class.
+                msg = f"--names gives {chosen!r}, which its class has already or which is a builtin it would hide"
+                raise UnsupportedError(msg)
+            taken.add(chosen)
+            return chosen
         base = snake(operation.get("operationId") or f"{verb}_{path}")
         candidates = [base]
         if tag:
@@ -520,7 +628,10 @@ class Operations(Schemas):
     def render_methods(
         self, tag: str | None, *, operations: list[tuple[str, str, Schema, list[Any]]], prefix: str, taken: set[str]
     ) -> list[str]:
-        """Return a group's endpoints, skipping those ClientX can't express."""
+        """Return a group's endpoints, skipping those ClientX can't express.
+
+        An operation that pages by offset is followed by its ``iter_`` twin.
+        """
         methods: list[str] = []
         for path, verb, operation, shared in operations:
             name = self.method_name(operation, verb=verb, path=path, tag=tag, taken=taken)
@@ -531,5 +642,13 @@ class Operations(Schemas):
             except UnsupportedError as error:
                 self.skipped.append(f"{operation.get('operationId') or f'{verb.upper()} {path}'}: {error}")
                 continue
+            if paging := self.offset_paging(verb, operation=operation, shared=shared):
+                stem = re.sub(r"^(get|list)_|_?page$", "", name) or (snake(tag_name(tag)) if tag else "items")
+                twin = unique(f"iter_{stem}", taken=taken)
+                text += "\n\n" + "\n".join(
+                    self.render_operation(
+                        path, verb=verb, operation=operation, shared=shared, prefix=prefix, name=twin, paging=paging
+                    )
+                )
             methods.append(text)
         return methods

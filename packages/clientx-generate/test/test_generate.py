@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from clientx import ArgumentError, StatusError
 from clientx.lazy import load_lazy_resources
+from clientx.tools import list_tools
 
 type Spec = dict[str, Any]
 
@@ -803,12 +804,13 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
     )
 
 
-def test_error_responses_give_the_error_model(
+def test_error_responses_give_the_error_model_and_an_extension_the_tool_hints(
     generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
 ) -> None:
     problem = {"type": "object", "properties": {"message": {"type": "string"}}}
     not_found = {"404": json_body({"$ref": "#/components/schemas/Problem"})["content"]}
     restart = operation("restart", responses={**OK, "404": {"description": "Missing", "content": not_found["404"]}})
+    restart["x-clientx-tool"] = {"destructive": True}
     shop = generate(api({"/restart": {"post": restart}}, schemas={"Problem": problem}))
     client = shop.Shop(transport=mock_transport(status=404, json={"message": "No device"}))
 
@@ -816,6 +818,8 @@ def test_error_responses_give_the_error_model(
         client.restart()
 
     assert caught.value.body == shop.Problem(message="No device")
+    tool = list_tools(client)[0]
+    assert (tool.read_only, tool.destructive, tool.idempotent) == (False, True, False)
 
 
 def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[..., Result], tmp_path: Path) -> None:
@@ -830,6 +834,72 @@ def test_error_model_names_the_error_schema_a_spec_doesnt_link(cli: Callable[...
         in (tmp_path / "shop.py").read_text()
     )
     assert "no schema named 'Missing' for --error-model" in unknown.output
+
+
+def test_an_offset_paged_operation_gets_an_iter_twin_that_reads_every_page(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+) -> None:
+    rule = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    page = {
+        "type": "object",
+        "properties": {
+            "data": {"type": "array", "items": {"$ref": "#/components/schemas/Rule"}},
+            "totalCount": {"type": "integer"},
+        },
+    }
+    integer = {"type": "integer"}
+    get_rule_page = operation(
+        "getRulePage",
+        parameters=[
+            parameter("offset", where="query", schema=integer),
+            parameter("limit", where="query", schema={**integer, "maximum": 2}),
+        ],
+        responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/RulePage"})}},
+    )
+    shop = generate(api({"/rules": {"get": get_rule_page}}, schemas={"Rule": rule, "RulePage": page}))
+    pages = iter([{"data": [{"id": 1}, {"id": 2}], "totalCount": 3}, {"data": [{"id": 3}], "totalCount": 3}])
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent, lambda request: httpx2.Response(200, json=next(pages))))
+
+    rules = list(client.iter_rule())
+
+    assert [rule.id for rule in rules] == [1, 2, 3]
+    assert [str(request.url) for request in sent] == [
+        "https://shop.example/rules?limit=2",
+        "https://shop.example/rules?limit=2&offset=2",
+    ]
+    assert [tool.name for tool in list_tools(client)] == ["get_rule_page"]
+
+
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+@pytest.mark.anyio
+async def test_each_class_gets_an_async_twin_unless_sync_only(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], *, package: bool
+) -> None:
+    item = {"type": "object", "properties": {"id": {"type": "integer"}}}
+    page = {"type": "object", "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}}}
+    integer = {"type": "integer"}
+    get_item_page = operation(
+        "getItemPage",
+        tag="items",
+        parameters=[
+            parameter("offset", where="query", schema=integer),
+            parameter("limit", where="query", schema=integer),
+        ],
+        responses={"200": {"description": "OK", **json_body({"$ref": "#/components/schemas/ItemPage"})}},
+    )
+    paths = {"/items": {"get": get_item_page}, "/ping": {"get": operation("ping")}}
+    shop = generate(api(paths, schemas={"Item": item, "ItemPage": page}), package=package)
+    sync_only = generate(api(paths, schemas={"Item": item, "ItemPage": page}), "--sync-only", package=package)
+    pages = iter([{"data": [{"id": 1}]}, {"data": []}])
+    transport = mock_transport(handler=lambda request: httpx2.Response(200, json=next(pages, None)))
+
+    async with shop.AsyncShop(transport=transport) as client:
+        found = [item.id async for item in await client.items.iter_items()]
+        await client.ping()
+
+    assert found == [1]
+    assert (hasattr(sync_only, "Shop"), hasattr(sync_only, "AsyncShop")) == (True, False)
 
 
 def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_about(
@@ -847,6 +917,29 @@ def test_a_user_agent_scheme_points_to_user_agent_and_unused_parts_are_warned_ab
     assert "pass ``user_agent=``" in (shop.Shop.__doc__ or "")
     assert "warning: tag 'Webhooks' has no operations, so its description isn't written" in result.stderr
     assert "warning: webhooks aren't generated ('orderShipped')" in result.stderr
+
+
+def test_a_names_file_renames_methods_and_warns_about_unknown_operations(
+    cli: Callable[..., Result], tmp_path: Path
+) -> None:
+    paths = {
+        "/lists": {"get": operation("getTrafficMatchingLists", tag="lists")},
+        "/lists/{id}": {
+            "get": operation("getTrafficMatchingList", tag="lists", parameters=[parameter("id", where="path")])
+        },
+    }
+    names = tmp_path / "names.toml"
+    names.write_text('[methods]\ngetTrafficMatchingLists = "find"\ngetTrafficMatchingList = "fetch"\nmissing = "x"\n')
+    clash = tmp_path / "clash.toml"
+    clash.write_text('[methods]\ngetTrafficMatchingLists = "list"\n')
+
+    result = cli(api(paths), tmp_path / "shop.py", "--names", str(names))
+    clashed = cli(api(paths), tmp_path / "other.py", "--names", str(clash))
+
+    code = (tmp_path / "shop.py").read_text()
+    assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
+    assert "warning: --names: no operation 'missing'" in result.stderr
+    assert "--names gives 'list', which its class has already or which is a builtin" in clashed.output
 
 
 def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_would_be_flattened(
