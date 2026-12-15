@@ -1,8 +1,8 @@
 """Compare ``clientx generate``'s output on real specs with a base commit's.
 
 A change to the generator can't be judged by small test specs alone. This
-generates large public specs, each as a module and as a package, with the
-working tree and with a base commit (``mainline`` unless ``--base`` names
+generates large public specs, each as a package, with the working tree and
+with a base commit (``mainline`` unless ``--base`` names
 another), and reports what changed. A refactor should leave every output
 identical, and a fix change only what it means to. It then checks the working
 tree's output: every client loads, with all its resources, sync and async, and
@@ -106,8 +106,6 @@ class Job(NamedTuple):
 
 def files(output: Path) -> dict[str, str]:
     """Return each generated file's text, by its path within ``output``."""
-    if output.is_file():
-        return {output.name: output.read_text()}
     return {str(path.relative_to(output)): path.read_text() for path in sorted(output.rglob("*.py"))}
 
 
@@ -133,7 +131,7 @@ def check(output: Path) -> tuple[str, str, int]:
     result = subprocess.run(load, capture_output=True, text=True, check=False)  # noqa: S603 - our command
     loads = "ok" if result.returncode == 0 else result.stderr.strip().splitlines()[-1][:60]
     errors = "-"
-    if output.is_dir() and (pyright := shutil.which("pyright")):
+    if pyright := shutil.which("pyright"):
         (output.parent / "pyrightconfig.json").write_text(json.dumps({"typeCheckingMode": "strict"}))
         command = [pyright, "--pythonpath", sys.executable, output.name]
         run = subprocess.run(command, cwd=output.parent, capture_output=True, text=True, check=False)  # noqa: S603 - our command
@@ -161,28 +159,25 @@ def main() -> None:
             if not (Path(worktree) / GENERATOR).is_dir():
                 raise SystemExit(f"{args.base} has no {GENERATOR}")
             jobs = [
-                Job(side, source, spec, out / side / f"{name}{suffix}")
+                Job(side, source, spec, out / side / name)
                 for side, source in (("base", Path(worktree) / GENERATOR), ("head", ROOT / GENERATOR))
                 for name, spec in specs.items()
-                for suffix in (".py", "")
             ]
             with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
                 stderr = list(pool.map(Job.run, jobs))
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", worktree], cwd=ROOT, check=False)  # noqa: S603, S607 - git
     warnings = {(job.side, job.output.name): text for job, text in zip(jobs, stderr, strict=True)}
-    print(f"{'spec':10} {'output':8} {'vs ' + args.base:22} {'loads':6} {'pyright':8} {'warnings':9} numbered")
+    print(f"{'spec':10} {'vs ' + args.base:22} {'loads':6} {'pyright':8} {'warnings':9} numbered")
     for name in specs:
-        for output in (f"{name}.py", name):
-            head = out / "head" / output
-            kind = "module" if output.endswith(".py") else "package"
-            if warnings[("head", output)].startswith("failed"):
-                print(f"{name:10} {kind:8} {warnings[('head', output)]}")
-                continue
-            diff = compare(out / "base" / output, head, show=args.show)
-            loads, errors, numbered = check(head)
-            lines = sum(1 for line in warnings[("head", output)].splitlines() if line.startswith("warning:"))
-            print(f"{name:10} {kind:8} {diff:22} {loads:6} {errors:8} {lines:<9} {numbered}")
+        head = out / "head" / name
+        if warnings[("head", name)].startswith("failed"):
+            print(f"{name:10} {warnings[('head', name)]}")
+            continue
+        diff = compare(out / "base" / name, head, show=args.show)
+        loads, errors, numbered = check(head)
+        lines = sum(1 for line in warnings[("head", name)].splitlines() if line.startswith("warning:"))
+        print(f"{name:10} {diff:22} {loads:6} {errors:8} {lines:<9} {numbered}")
 
 
 if __name__ == "__main__":

@@ -178,6 +178,7 @@ def with_imports(doc: list[str], *, body: str, local: dict[str, str]) -> str:
     # postponed annotations let it name without quotes, even in a union.
     future = ["from __future__ import annotations"] if rebuilds_models(tree) else []
     imports = "\n\n".join("\n".join(group) for group in (future, stdlib, third, first) if group)
-    # One blank line before a comment, two before code, as isort wants.
-    gap = "\n\n" if body.startswith("#") else "\n\n\n"
+    # Two blank lines before a class or function, one before anything else, as
+    # ruff's isort wants.
+    gap = "\n\n\n" if body.startswith(("class ", "def ", "async def ", "@")) else "\n\n"
     return f"{docstring(doc, indent=0)}\n\n{imports}{gap}{body}\n"

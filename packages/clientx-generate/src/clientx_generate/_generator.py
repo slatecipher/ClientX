@@ -3,16 +3,16 @@
 The work is in three layers, each a class built on the one before:
 ``Schemas`` (``_schemas.py``) turns schemas into annotations and definitions,
 ``Operations`` (``_operations.py``) turns operations into endpoint methods,
-and ``Generator``, here, arranges them into a module or a package with the
-client and resource classes.
+and ``Generator``, here, arranges them into a package with the client and
+resource classes.
 
-A ``.py`` output is one module, for a small spec. A directory is a package laid
-out like gravitywell: ``__init__.py`` exports the client classes,
-``_client.py`` mounts one resource per tag from ``_resources/<tag>.py``, and
-``models/`` re-exports the models from ``_<tag>.py`` (a model only one tag's
-operations use), ``_common.py`` (shared ones) and ``_base.py``. A shared
-model's dependencies are shared too, so the models modules never import each
-other in a cycle. Each module imports what its code uses, read from its AST.
+The package is laid out like gravitywell: ``__init__.py`` exports the client
+classes, ``_client.py`` mounts one resource per tag from
+``_resources/<tag>.py``, and ``models/`` re-exports the models from
+``_<tag>.py`` (a model only one tag's operations use), ``_common.py`` (shared
+ones) and ``_base.py``. A shared model's dependencies are shared too, so the
+models modules never import each other in a cycle. Each module imports what
+its code uses, read from its AST.
 
 The client is bare: the first server's URL as its ``base_url``, unless it has
 variables, and the resources mounted. Auth, ``error_model=``, paging and
@@ -51,10 +51,6 @@ from clientx_generate._schemas import (
     Definition,
     Schema,
 )
-
-# The definitions one module holds before a warning: pyright gave up on
-# GitHub's spec as one module at about 2,000, and checks UniFi's 650 cleanly.
-MODULE_SIZE = 1500
 
 
 def is_fixed_url(url: str) -> bool:
@@ -115,7 +111,7 @@ class Generator(Operations):
         self.with_async = with_async
         self.async_class_name = unique(f"Async{self.class_name}", taken=self.taken) if with_async else ""
         # Anything else worth a warning, such as webhooks, which aren't
-        # generated, or a module too large for type checkers.
+        # generated.
         self.warnings: list[str] = []
 
     def render(self) -> "Rendered":
@@ -415,7 +411,7 @@ class Generator(Operations):
         """Return ``_client.py``: type-checking imports, then the client."""
         imports = [
             f"    from {package}._resources.{block.module} import "
-            + ", ".join(filter(None, (block.class_name, block.async_class_name)))
+            + ", ".join(sorted(filter(None, (block.class_name, block.async_class_name)), key=import_order))
             for block in rendered.resources
         ]
         type_checking = "if TYPE_CHECKING:\n" + "\n".join(imports) + "\n\n\n" if imports else ""
@@ -436,33 +432,6 @@ class Generator(Operations):
             lines += ["", "Optional parameters left out, which ClientX can't express:", ""]
             lines += [f"- {error}: {', '.join(labels)}" for error, labels in self.dropped.items()]
         return lines
-
-    def single_module(self) -> dict[str, str]:
-        """Return the whole client as one module, for a small spec.
-
-        Past ``MODULE_SIZE`` definitions it warns: pyright gives up on a module
-        that large, and every type in it becomes unknown.
-        """
-        rendered = self.render()
-        if len(self.definitions) > MODULE_SIZE:
-            self.warnings.append(
-                f"{len(self.definitions)} models and aliases in one module: type checkers such as pyright "
-                "can give up on a module this large, so write a package instead (-o a directory)"
-            )
-        title = self.spec.get("info", {}).get("title", "API")
-        resources = "\n\n\n".join(bare(block.text) for block in rendered.resources)
-        uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
-        uses_lists = "CommaSeparated[" in resources or any("CommaSeparated[" in m for m in rendered.client_methods)
-        sections: list[str] = []
-        uses_variants = any(group.closed for group in self.groups.values())
-        if self.definitions or uses_files or uses_lists:
-            models = self.model_code(set(self.definitions))
-            base = self.base_code(uses_files=uses_files, uses_lists=uses_lists, uses_variants=uses_variants)
-            sections.append("# --- Models ---\n\n\n" + base + (f"\n\n\n{models}" if models else ""))
-        if resources:
-            sections.append("# --- Resources ---\n\n\n" + resources)
-        sections.append("# --- Client ---\n\n\n" + self.client_code(rendered))
-        return {"": with_imports(self.module_doc(f"{title} client."), body="\n\n\n".join(sections), local={})}
 
     def package(self, name: str) -> dict[str, str]:
         """Return the client as a package, by relative path, like gravitywell.
