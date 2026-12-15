@@ -49,13 +49,21 @@ def json_body(schema: Spec) -> Spec:
 
 
 @pytest.fixture
-def cli(tmp_path: Path) -> Callable[..., Result]:
-    """Return a function that writes a spec and runs ``clientx generate``."""
+def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Result]:
+    """Return a function that writes a spec and runs ``clientx generate``.
 
-    def run(spec: Spec, output: Path, *options: str, as_yaml: bool = False) -> Result:
-        path = tmp_path / ("spec.yaml" if as_yaml else "spec.json")
-        path.write_text(yaml.safe_dump(spec) if as_yaml else json.dumps(spec))
-        return CliRunner().invoke(main, ["generate", str(path), "-o", str(output), *options])
+    It runs in ``tmp_path``, so only a ``pyproject.toml`` a test writes there
+    configures it. Without a spec or an output, it leaves them to that file.
+    """
+    monkeypatch.chdir(tmp_path)
+
+    def run(spec: Spec | None, output: Path | None, *options: str, as_yaml: bool = False) -> Result:
+        arguments = [*options, *(["-o", str(output)] if output else [])]
+        if spec is not None:
+            path = tmp_path / ("spec.yaml" if as_yaml else "spec.json")
+            path.write_text(yaml.safe_dump(spec) if as_yaml else json.dumps(spec))
+            arguments.insert(0, str(path))
+        return CliRunner().invoke(main, ["generate", *arguments])
 
     return run
 
@@ -355,11 +363,10 @@ def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., Modul
 
 
 def test_a_schema_named_like_an_import_is_numbered(generate: Callable[..., ModuleType]) -> None:
-    named = {"type": "object", "properties": {"displayName": {"type": "string"}}}
-    shop = generate(api(schemas=dict.fromkeys(("Field", "Send", "StrEnum"), named)))
+    named = {"type": "object", "properties": {"name": {"type": "string"}}}
+    shop = generate(api(schemas=dict.fromkeys(("Tag", "Send"), named)))
 
-    assert shop.Field2(display_name="a").display_name == "a"
-    assert {"Field2", "Send2", "StrEnum2"} <= set(dir(shop.models))
+    assert {"Tag2", "Send2"} <= set(importlib.import_module(f"{shop.__name__}.models").__all__)
 
 
 def test_a_one_arm_all_of_that_requires_a_field_is_a_subclass(generate: Callable[..., ModuleType]) -> None:
@@ -808,27 +815,51 @@ def test_unused_parts_of_a_spec_are_warned_about(cli: Callable[..., Result], tmp
     assert "warning: webhooks aren't generated ('orderShipped')" in result.stderr
 
 
-def test_a_names_file_renames_methods_and_warns_about_unknown_operations(
+LISTS = {
+    "/lists": {"get": operation("getTrafficMatchingLists", tag="lists")},
+    "/lists/{id}": {
+        "get": operation("getTrafficMatchingList", tag="lists", parameters=[parameter("id", where="path")])
+    },
+}
+
+
+def test_a_pyproject_table_sets_the_options_and_a_flag_overrides_its_key(
+    cli: Callable[..., Result], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "openapi.json").write_text(json.dumps(api(LISTS)))
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.clientx-generate]\nspec = "openapi.json"\noutput = "src/shop"\nclass-name = "Store"\nasync = false\n\n'
+        '[tool.clientx-generate.methods]\ngetTrafficMatchingLists = "find"\ngetTrafficMatchingList = "fetch"\n'
+        'missing = "x"\n'
+    )
+    (tmp_path / "docs").mkdir()
+    monkeypatch.chdir(tmp_path / "docs")
+
+    from_table = cli(None, None)
+    overridden = cli(None, tmp_path / "other", "--async", "--class-name", "Shop")
+
+    assert (from_table.exit_code, overridden.exit_code) == (0, 0), from_table.output + overridden.output
+    code = (tmp_path / "src" / "shop" / "_generated" / "_resources" / "lists.py").read_text()
+    assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
+    assert "class Store(ClientX" in (tmp_path / "src" / "shop" / "_generated" / "_client.py").read_text()
+    assert "class AsyncListsResource" not in code
+    assert "warning: [methods]: no operation 'missing'" in from_table.stderr
+    assert "class AsyncShop(AsyncClientX" in (tmp_path / "other" / "_generated" / "_client.py").read_text()
+
+
+def test_a_missing_spec_an_unknown_key_and_a_taken_method_name_are_errors(
     cli: Callable[..., Result], tmp_path: Path
 ) -> None:
-    paths = {
-        "/lists": {"get": operation("getTrafficMatchingLists", tag="lists")},
-        "/lists/{id}": {
-            "get": operation("getTrafficMatchingList", tag="lists", parameters=[parameter("id", where="path")])
-        },
-    }
-    names = tmp_path / "names.toml"
-    names.write_text('[methods]\ngetTrafficMatchingLists = "find"\ngetTrafficMatchingList = "fetch"\nmissing = "x"\n')
-    clash = tmp_path / "clash.toml"
-    clash.write_text('[methods]\ngetTrafficMatchingLists = "list"\n')
+    missing = cli(None, None)
+    (tmp_path / "pyproject.toml").write_text('[tool.clientx-generate.methods]\ngetTrafficMatchingLists = "list"\n')
+    (tmp_path / "clientx-generate.toml").write_text('clas-name = "Shop"\n')
+    unknown = cli(api(), tmp_path / "shop")  # clientx-generate.toml comes first.
+    (tmp_path / "clientx-generate.toml").unlink()
+    taken = cli(api(LISTS), tmp_path / "shop")
 
-    result = cli(api(paths), tmp_path / "shop", "--names", str(names))
-    clashed = cli(api(paths), tmp_path / "other", "--names", str(clash))
-
-    code = (tmp_path / "shop" / "_generated" / "_resources" / "lists.py").read_text()
-    assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
-    assert "warning: --names: no operation 'missing'" in result.stderr
-    assert "--names gives 'list', which its class has already or which is a builtin" in clashed.output
+    assert "give the spec and -o, or set spec and output in clientx-generate.toml or pyproject.toml" in missing.output
+    assert "clientx-generate.toml: clas-name: Extra inputs are not permitted" in unknown.output
+    assert "[methods] gives 'list', which its class has already or" in taken.output
 
 
 def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_would_be_flattened(

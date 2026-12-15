@@ -29,6 +29,7 @@ dependencies = [
     # before 1.0: each release supports the ClientX versions it was tested with.
     "clientx>=0.17.0,<0.18",
     "click>=8.2.0",
+    "pydantic>=2.12.5",
     "pyyaml>=6.0.1",
 ]
 
