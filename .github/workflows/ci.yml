@@ -150,7 +150,7 @@ jobs:
       - name: Smoke-test the clientx-generate wheel in a clean environment
         run: |
           uv run --isolated --no-project --with dist/clientx-*.whl --with dist/clientx_generate-*.whl \
-            clientx-generate docs_src/generate/shop.yaml -o "$RUNNER_TEMP/shop"
+            clientx-generate packages/clientx-generate/docs_src/shop.yaml -o "$RUNNER_TEMP/shop"
           uv run --isolated --no-project --with "$PWD"/dist/clientx-*.whl --directory "$RUNNER_TEMP" \
             python -c "import shop, shop.models; print(shop.Shop, shop.AsyncShop, shop.models.Order)"
 

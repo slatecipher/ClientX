@@ -7,4 +7,4 @@ pip install clientx-generate
 clientx generate openapi.yaml -o shop   # writes the shop package
 ```
 
-Experimental: the code it writes may change between minor versions. See [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md) for the options and how a spec maps to code.
+Experimental: the code it writes may change between minor versions. See [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/packages/clientx-generate/docs/guide.md) for the options and how a spec maps to code.

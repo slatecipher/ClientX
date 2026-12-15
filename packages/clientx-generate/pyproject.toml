@@ -40,7 +40,7 @@ clientx-generate = "clientx_generate._cli:generate"
 
 [project.urls]
 Repository = "https://github.com/slatecipher/ClientX"
-Documentation = "https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md"
+Documentation = "https://github.com/slatecipher/ClientX/blob/mainline/packages/clientx-generate/docs/guide.md"
 Issues = "https://github.com/slatecipher/ClientX/issues"
 
 [build-system]
