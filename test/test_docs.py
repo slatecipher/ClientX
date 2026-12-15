@@ -11,9 +11,10 @@ Each sample also runs on its own, up to the first request it sends, which
 raises instead of reaching the network. That catches what only running finds,
 such as the ``DefinitionError`` for a parameter without a helper.
 
-The generator's sample, the package in docs_src/generate/shop/, is the
-exception: its modules import each other, and a page shows only some of them.
-The generator's own test checks it's what the generator writes.
+The generator's guide and samples are in packages/clientx-generate/docs and
+docs_src. Its sample package, docs_src/shop/, doesn't run on its own: its
+modules import each other, and the guide shows only some of them. The
+generator's own test checks it's what the generator writes.
 
 The ``Send`` table in docs/requests.md lists the helpers each option works
 with, and must match what the code allows.
@@ -32,8 +33,9 @@ import pytest
 from clientx import Send
 
 ROOT = Path(__file__).parent.parent
-GENERATED = ROOT / "docs_src" / "generate" / "shop"
-SAMPLES = sorted(path for path in (ROOT / "docs_src").rglob("*.py") if GENERATED not in path.parents)
+GENERATE_SAMPLES = ROOT / "packages" / "clientx-generate" / "docs_src"
+GENERATED = GENERATE_SAMPLES / "shop"
+SAMPLES = sorted((ROOT / "docs_src").rglob("*.py"))
 SYNC: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "sync_docs.py"))
 
 
@@ -53,7 +55,7 @@ def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:
         ]
     assert unshown == [], "Move each block's code into docs_src/ and name the file in a comment before the block."
     shown = {path for path in SYNC["shown_samples"]() if GENERATED not in path.parents}
-    assert shown == {*SAMPLES, *(ROOT / "docs_src").rglob("*.yaml")}
+    assert shown == {*SAMPLES, *(ROOT / "docs_src").rglob("*.yaml"), *GENERATE_SAMPLES.rglob("*.yaml")}
 
 
 class RequestSentError(Exception):

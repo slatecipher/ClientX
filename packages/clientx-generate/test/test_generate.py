@@ -1050,7 +1050,7 @@ def test_a_yaml_spec_works_like_json(
 
 
 def test_the_docs_sample_is_what_the_generator_writes(tmp_path: Path) -> None:
-    samples = Path(__file__).parents[3] / "docs_src" / "generate"
+    samples = Path(__file__).parents[1] / "docs_src"
 
     result = CliRunner().invoke(main, ["generate", str(samples / "shop.yaml"), "-o", str(tmp_path / "shop")])
 
@@ -1059,5 +1059,5 @@ def test_the_docs_sample_is_what_the_generator_writes(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert files(tmp_path / "shop") == files(samples / "shop"), (
-        "Regenerate docs_src/generate/shop/ from shop.yaml, then run make docs."
+        "Regenerate docs_src/shop/ from shop.yaml, then run make docs."
     )

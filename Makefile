@@ -1,6 +1,6 @@
 # The generator's package, a uv workspace member beside ClientX.
 GENERATE := packages/clientx-generate
-CODE := src test docs_src scripts $(GENERATE)/src $(GENERATE)/test
+CODE := src test docs_src scripts $(GENERATE)/src $(GENERATE)/test $(GENERATE)/docs_src
 
 .PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check regress-generate release-pr
 
@@ -20,7 +20,7 @@ lint-ci:
 # contract for decorated endpoints, so it gates alongside src rather than riding
 # the advisory test check.
 typecheck:
-	uv run pyright src docs_src scripts $(GENERATE)/src test/test_typing.py
+	uv run pyright src docs_src scripts $(GENERATE)/src $(GENERATE)/docs_src test/test_typing.py
 	uv run mypy
 
 # Advisory: reported in CI via continue-on-error, never blocks a merge.

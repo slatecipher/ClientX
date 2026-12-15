@@ -128,7 +128,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 
 - [Metrics and tracing by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint): every request carries its endpoint's label, such as `GET /users/{user_id}`, to log and count requests by endpoint rather than by URL.
 - [Testing without the network](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md), with a mock transport that can [answer by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md#answering-by-endpoint).
-- [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md) with `clientx generate`, from the separate `clientx-generate` package (experimental), as the same ClientX code you'd write by hand.
+- [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/packages/clientx-generate/docs/guide.md): available with `clientx generate`, from the separate `clientx-generate` package (experimental), which has its own guide.
 
 **AI tools**
 
@@ -146,7 +146,6 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 - [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource` for `async def` endpoints, concurrent requests, async streaming and pages.
 - [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): testing a client without the network, and answering by endpoint.
 - [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): where to put the client, resources, models and an MCP server, for small, medium and large APIs.
-- [Generating a client from an OpenAPI spec](https://github.com/slatecipher/ClientX/blob/mainline/docs/generate.md): `clientx generate`, its options, how the spec maps to code, and regenerating. Experimental.
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): a client's endpoints, and methods of your own, as tools a model can call, with hints, and served over MCP.
 - [Example: an LLM API client](https://github.com/slatecipher/ClientX/blob/mainline/docs/example-llm-client.md): a client for OpenRouter's chat API, step by step: typed errors, retries, streaming with server-sent events, and the client's own endpoint as a model's tool.
 - [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): recommended ways to handle polymorphic endpoints, envelopes, API changes, workflows and sessions, and what ClientX deliberately doesn't support.

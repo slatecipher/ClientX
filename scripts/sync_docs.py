@@ -10,6 +10,8 @@ the block that shows it:
     ```
 
 A YAML file, such as an OpenAPI spec, goes in a ``yaml`` block the same way.
+The generator, ``packages/clientx-generate/``, keeps its own guide and samples
+the same way: a page's markers name files in its own package's ``docs_src/``.
 
 Run it with ``make docs`` after changing a sample. ``test/test_docs.py`` fails
 while a block differs from its file.
@@ -19,9 +21,14 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+GENERATE = ROOT / "packages" / "clientx-generate"
 
-# Every page with samples: the guide, the README and llms.txt.
-PAGES = [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md", ROOT / "llms.txt"]
+# Every page with samples, and the folder its docs_src/ is in: ClientX's guide,
+# README and llms.txt, then the generator's guide.
+PAGES = {
+    **dict.fromkeys([*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md", ROOT / "llms.txt"], ROOT),
+    **dict.fromkeys(sorted((GENERATE / "docs").glob("*.md")), GENERATE),
+}
 
 MARKER = re.compile(r"<!-- (?P<path>docs_src/\S+\.(?P<suffix>py|yaml)) -->")
 FENCES = {"py": "```python", "yaml": "```yaml"}
@@ -44,7 +51,7 @@ def synced(page: Path) -> str:
         marker = MARKER.fullmatch(line)
         if marker is None:
             continue
-        sample = ROOT / marker["path"]
+        sample = PAGES[page] / marker["path"]
         fence = FENCES[marker["suffix"]]
         if index == len(lines) or lines[index] != fence or not sample.is_file():
             raise ValueError(
@@ -61,7 +68,7 @@ def synced(page: Path) -> str:
 
 def shown_samples() -> set[Path]:
     """Return the docs_src files the pages show."""
-    return {ROOT / match["path"] for page in PAGES for match in MARKER.finditer(page.read_text())}
+    return {root / match["path"] for page, root in PAGES.items() for match in MARKER.finditer(page.read_text())}
 
 
 def main() -> None:
