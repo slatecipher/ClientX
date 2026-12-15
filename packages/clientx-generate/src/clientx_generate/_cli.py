@@ -1,9 +1,66 @@
 """The ``clientx`` command."""
 
+import shutil
+import subprocess  # noqa: S404 - runs ruff, found on PATH, on files it wrote
+from pathlib import Path
+from typing import Any, cast
+
 import click
+import yaml
+
+from clientx_generate._generator import Generator
+from clientx_generate._schemas import UnsupportedError
 
 
 @click.group()
 @click.version_option(package_name="clientx-generate")
 def main() -> None:
     """ClientX's command-line tools."""
+
+
+@main.command()
+@click.argument("spec", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "-o",
+    "--output",
+    required=True,
+    type=click.Path(path_type=Path),
+    help="The .py file to write the client to.",
+)
+@click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
+@click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
+def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: bool) -> None:
+    """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
+
+    Experimental: the generated code may change.
+    """
+    document = cast(dict[str, Any], yaml.safe_load(spec.read_text()))
+    if not str(document.get("openapi", "")).startswith("3."):
+        msg = f"{spec} isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)"
+        raise click.ClickException(msg)
+    if output.suffix != ".py":
+        msg = f"{output.name!r} isn't a .py file"
+        raise click.BadParameter(msg, param_hint="--output")
+    if output.exists() and not overwrite:
+        msg = f"{output} already exists: pass --overwrite to replace it"
+        raise click.ClickException(msg)
+    try:
+        generator = Generator(document, source=spec.name, class_name=class_name)
+        files = {output: generator.single_module()[""]}
+    except UnsupportedError as error:
+        raise click.ClickException(f"{spec} can't be generated: {error}") from error
+    for path, code in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code)
+    _format(list(files))
+
+
+def _format(paths: list[Path]) -> None:
+    """Format ``paths`` with ruff if it's installed, else leave them as is."""
+    ruff = shutil.which("ruff")
+    if ruff is None:
+        return
+    command = [ruff, "format", "--line-length", "120", *map(str, paths)]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603 - our own paths
+    if result.returncode != 0:
+        click.echo(f"warning: ruff couldn't format the output:\n{result.stderr}", err=True)
