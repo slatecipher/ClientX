@@ -9,7 +9,7 @@ from typing import Any, cast
 import click
 import yaml
 
-from clientx_generate._generator import Generator
+from clientx_generate._generator import GENERATED_MARK, Generator
 from clientx_generate._schemas import UnsupportedError
 
 
@@ -29,7 +29,6 @@ def main() -> None:
     help="The package's directory, such as src/shop.",
 )
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
-@click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
 @click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
 @click.option("--sync/--no-sync", "with_sync", default=True, help="Write the sync client. On by default.")
 @click.option("--async/--no-async", "with_async", default=True, help="Write the async client. On by default.")
@@ -44,15 +43,16 @@ def generate(  # noqa: PLR0913 - one per option
     output: Path,
     class_name: str | None,
     names: Path | None,
-    overwrite: bool,
     strict: bool,
     with_sync: bool,
     with_async: bool,
 ) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
-    The client is a package, with a module per tag. Experimental: the
-    generated code may change.
+    The client is a package. What the spec states goes in its _generated/
+    folder, replaced on every run. The client you change subclasses it in
+    client.py, which is written once, as are __init__.py and models.py.
+    Experimental: the generated code may change.
     """
     document = cast(dict[str, Any], yaml.safe_load(spec.read_text()))
     if not str(document.get("openapi", "")).startswith("3."):
@@ -64,9 +64,7 @@ def generate(  # noqa: PLR0913 - one per option
     if not with_sync and not with_async:
         msg = "--no-sync and --no-async leave nothing to write: keep at least one"
         raise click.UsageError(msg)
-    if output.exists() and not overwrite:
-        msg = f"{output} already exists: pass --overwrite to replace it"
-        raise click.ClickException(msg)
+    _check_output(output)
     try:
         generator = Generator(
             document,
@@ -76,16 +74,33 @@ def generate(  # noqa: PLR0913 - one per option
             with_async=with_async,
             method_names=_method_names(names),
         )
-        files = {output / path: code for path, code in generator.package(output.name).items()}
+        files = {output / path: code for path, code in generator.generated_files(output.name).items()}
+        owned = generator.owned_files(output.name)
     except UnsupportedError as error:
         raise click.ClickException(f"{spec} can't be generated: {error}") from error
     _report(generator, strict=strict)
-    if output.is_dir():
-        shutil.rmtree(output)
+    files |= {output / path: code for path, code in owned.items() if not (output / path).exists()}
+    shutil.rmtree(output / "_generated", ignore_errors=True)
     for path, code in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(code)
     _format(list(files))
+
+
+def _check_output(output: Path) -> None:
+    """Raise ``click.ClickException`` unless ``output`` is safe to write to.
+
+    It is when it doesn't exist, is empty, or holds a ``_generated/`` folder
+    this command wrote, which is all a run replaces: so a mistyped path can't
+    delete a folder, or scatter files into one.
+    """
+    if not output.exists() or (output.is_dir() and not any(output.iterdir())):
+        return
+    init = output / "_generated" / "__init__.py"
+    if init.is_file() and init.read_text().startswith(GENERATED_MARK):
+        return
+    msg = f"{output} isn't empty and wasn't written by clientx generate: give a new or empty directory"
+    raise click.ClickException(msg)
 
 
 def _method_names(path: Path | None) -> dict[str, str]:

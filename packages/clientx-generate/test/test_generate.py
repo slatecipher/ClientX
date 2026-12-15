@@ -594,7 +594,8 @@ def test_operations_go_on_a_resource_per_tag_with_their_shared_prefix(
     client.store.get_order("7")
 
     assert (
-        importlib.import_module(f"{shop.__name__}._resources.store").StoreResource.__clientx_prefix__ == "/store/orders"
+        importlib.import_module(f"{shop.__name__}._generated._resources.store").StoreResource.__clientx_prefix__
+        == "/store/orders"
     )
     assert [request.url.path for request in sent] == ["/store/orders", "/store/orders/7"]
 
@@ -623,7 +624,7 @@ def test_a_method_is_named_after_its_operation_id_without_the_tags_word(generate
 
     # Without the tag's word: delete. That would leave a builtin (list), a
     # keyword (import) or nothing (pets), so those keep the whole name.
-    pets = importlib.import_module(f"{shop.__name__}._resources.pets").PetsResource
+    pets = importlib.import_module(f"{shop.__name__}._generated._resources.pets").PetsResource
     assert {"delete", "list_pets", "import_", "pets"} <= set(vars(pets))
 
 
@@ -690,7 +691,7 @@ def test_an_unsupported_operation_is_skipped_with_a_warning(
     shop = generate(spec)
 
     assert f"warning: skipped odd: {reason}" in result.stderr
-    assert f"- odd: {reason}" in (shop.__doc__ or "")
+    assert f"- odd: {reason}" in (importlib.import_module(f"{shop.__name__}._generated").__doc__ or "")
     assert (hasattr(shop.Shop, "odd"), hasattr(shop.Shop, "fine")) == (False, True)
 
 
@@ -705,7 +706,9 @@ def test_an_optional_parameter_that_cant_be_sent_is_left_out_and_strict_passes(
 
     assert result.exit_code == 0, result.output
     assert "warning: left out optional object in the query string ('filter') in listTags" in result.stderr
-    assert "- object in the query string ('filter'): listTags" in (shop.__doc__ or "")
+    assert "- object in the query string ('filter'): listTags" in (
+        importlib.import_module(f"{shop.__name__}._generated").__doc__ or ""
+    )
     assert list(inspect.signature(shop.Shop.list_tags).parameters) == ["self", "limit"]
 
 
@@ -814,7 +817,7 @@ def test_a_names_file_renames_methods_and_warns_about_unknown_operations(
     result = cli(api(paths), tmp_path / "shop", "--names", str(names))
     clashed = cli(api(paths), tmp_path / "other", "--names", str(clash))
 
-    code = (tmp_path / "shop" / "_resources" / "lists.py").read_text()
+    code = (tmp_path / "shop" / "_generated" / "_resources" / "lists.py").read_text()
     assert ("    def find(self)" in code, "    def fetch(self, id_: str)" in code) == (True, True)
     assert "warning: --names: no operation 'missing'" in result.stderr
     assert "--names gives 'list', which its class has already or which is a builtin" in clashed.output
@@ -922,7 +925,7 @@ def test_a_package_imports_its_resources_and_models_lazily(generate: Callable[..
     order = {"type": "object", "properties": {"id": {}}}
     get_order = operation("getOrder", tag="store", responses={"200": json_body({"$ref": "#/components/schemas/Order"})})
     shop = generate(api({"/store/order": {"get": get_order}}, schemas={"Order": order}))
-    resource, models = f"{shop.__name__}._resources.store", f"{shop.__name__}.models._store"
+    resource, models = f"{shop.__name__}._generated._resources.store", f"{shop.__name__}._generated.models._store"
 
     assert (resource in sys.modules, models in sys.modules) == (False, False)
     load_lazy_resources(shop.Shop)
@@ -937,24 +940,33 @@ def test_a_model_used_by_two_tags_goes_in_common(generate: Callable[..., ModuleT
     }
     shop = generate(api(paths, schemas={"Item": {"type": "object", "properties": {"id": {}}}}))
 
-    common = Path(shop.__file__ or "").parent / "models" / "_common.py"
+    common = Path(shop.__file__ or "").parent / "_generated" / "models" / "_common.py"
     assert "class Item(ApiModel):" in common.read_text()
-    assert importlib.import_module(f"{shop.__name__}.models").Item.__module__ == f"{shop.__name__}.models._common"
+    assert (
+        importlib.import_module(f"{shop.__name__}.models").Item.__module__
+        == f"{shop.__name__}._generated.models._common"
+    )
 
 
-def test_an_existing_output_is_replaced_only_with_overwrite(cli: Callable[..., Result], tmp_path: Path) -> None:
-    output = tmp_path / "shop"
-    (output / "_resources").mkdir(parents=True)
-    (output / "_resources" / "gone.py").write_text("")
+def test_regenerating_replaces_only_the_generated_folder(cli: Callable[..., Result], tmp_path: Path) -> None:
+    output, other = tmp_path / "shop", tmp_path / "other"
+    cli(api(), output)
+    (output / "client.py").write_text("# Mine.\n")
+    (output / "mcp.py").write_text("# Mine too.\n")
+    (output / "_generated" / "stale.py").write_text("")
+    (other / "_generated").mkdir(parents=True)
+    (other / "notes.txt").write_text("")
 
-    refused = cli(api(), output)
-    replaced = cli(api(), output, "--overwrite")
+    regenerated = cli(api({"/items": {"get": operation("listItems")}}), output)
+    refused = cli(api(), other)
 
-    assert refused.exit_code == 1
-    assert "already exists: pass --overwrite to replace it" in refused.output
-    assert replaced.exit_code == 0, replaced.output
-    assert not (output / "_resources" / "gone.py").exists()
-    assert (output / "_client.py").exists()
+    assert regenerated.exit_code == 0, regenerated.output
+    assert (output / "client.py").read_text() == "# Mine.\n"
+    assert (output / "mcp.py").read_text() == "# Mine too.\n"
+    assert not (output / "_generated" / "stale.py").exists()
+    assert "def list_items(self)" in (output / "_generated" / "_client.py").read_text()
+    assert "isn't empty and wasn't written by clientx generate" in refused.output
+    assert sorted(path.name for path in other.iterdir()) == ["_generated", "notes.txt"]
 
 
 def test_strict_fails_on_an_unsupported_operation_and_writes_nothing(
