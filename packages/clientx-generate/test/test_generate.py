@@ -111,6 +111,29 @@ def test_an_all_of_reference_becomes_a_base_class(generate: Callable[..., Module
     assert set(shop.Dog.model_fields) == {"name", "barks"}
 
 
+def test_an_all_of_that_narrows_a_bases_items_keeps_their_fields(generate: Callable[..., ModuleType]) -> None:
+    feature = {"type": "object", "properties": {"id": {"type": "string"}, "properties": {"type": "object"}}}
+    collection = {
+        "type": "object",
+        "properties": {"features": {"type": "array", "items": {"$ref": "#/components/schemas/Feature"}}},
+    }
+    narrowed = {"items": {"properties": {"properties": {"$ref": "#/components/schemas/Station"}}}}
+    stations = {"allOf": [{"$ref": "#/components/schemas/Collection"}, {"properties": {"features": narrowed}}]}
+    schemas = {
+        "Feature": feature,
+        "Collection": collection,
+        "Station": {"type": "object", "properties": {"name": {"type": "string"}}},
+        "Stations": stations,
+    }
+    shop = generate(api(schemas=schemas))
+
+    found = shop.Stations.model_validate({"features": [{"id": "KTOP", "properties": {"name": "Topeka"}}]})
+
+    assert isinstance(found.features[0], shop.Feature)
+    assert found.features[0].id == "KTOP"
+    assert isinstance(found.features[0].properties, shop.Station)
+
+
 def test_a_shared_string_enum_is_closed_where_sent_and_open_where_received(
     generate: Callable[..., ModuleType],
 ) -> None:
@@ -181,11 +204,71 @@ def test_an_enum_is_open_where_its_received_and_closed_where_its_sent(generate: 
         shop.Shop().create_device(mode="rebooting", body=shop.DeviceCreate(state="on"))
 
 
+PETS = {
+    "Pet": {
+        "type": "object",
+        "required": ["petType", "name"],
+        "properties": {"petType": {"type": "string"}, "name": {"type": "string"}},
+        "discriminator": {
+            "propertyName": "petType",
+            "mapping": {"cat": "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"},
+        },
+    },
+    "Cat": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"properties": {"lives": {"type": "integer"}}}]},
+    "Dog": {"allOf": [{"$ref": "#/components/schemas/Pet"}, {"properties": {"barks": {"type": "boolean"}}}]},
+}
+PET = {"$ref": "#/components/schemas/Pet"}
+
+
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_a_discriminated_schema_decodes_each_variant_and_keeps_an_unknown_one(
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], package: bool
+) -> None:
+    paths = {
+        "/pets": {
+            "get": operation("listPets", tag="pets", responses={"200": json_body({"type": "array", "items": PET})}),
+            "post": operation("createPet", tag="pets", requestBody=json_body(PET), responses=OK),
+        }
+    }
+    shop = generate(api(paths, schemas=PETS), package=package)
+    models = importlib.import_module(f"{shop.__name__}.models") if package else shop
+    answer = [{"petType": "cat", "name": "Tom", "lives": 9}, {"petType": "bird", "name": "Tweety", "wings": 2}]
+    sent: list[httpx2.Request] = []
+    client = shop.Shop(transport=mock_transport(sent, json=answer))
+
+    cat, bird = client.pets.list_pets()
+    client.pets.create(models.Dog(pet_type="dog", name="Rex", barks=True))
+
+    assert isinstance(cat, models.Cat) and cat.lives == 9
+    assert isinstance(bird, models.OtherPet) and bird.model_dump() == answer[1]
+    assert json.loads(sent[1].content) == {"petType": "dog", "name": "Rex", "barks": True}
+    with pytest.raises(ArgumentError):
+        client.pets.create(models.OtherPet(pet_type="bird", name="Tweety"))
+
+
 def test_any_other_schema_becomes_a_type_alias(generate: Callable[..., ModuleType]) -> None:
     shop = generate(api(schemas={"Tags": {"type": "array", "items": {"type": "string"}}}))
 
     assert isinstance(shop.Tags, TypeAliasType)
     assert shop.Tags.__value__ == list[str]
+
+
+def test_a_model_with_additional_properties_keeps_and_validates_them(generate: Callable[..., ModuleType]) -> None:
+    layer = {"type": "object", "properties": {"uom": {"type": "string"}}}
+    gridpoint = {
+        "type": "object",
+        "properties": {"updateTime": {"type": "string"}},
+        "additionalProperties": {"$ref": "#/components/schemas/Layer"},
+    }
+    problem = {"type": "object", "properties": {"title": {"type": "string"}}, "additionalProperties": True}
+    shop = generate(api(schemas={"Gridpoint": gridpoint, "Layer": layer, "Problem": problem}))
+
+    point = shop.Gridpoint.model_validate({"updateTime": "now", "temperature": {"uom": "degC"}})
+    problem = shop.Problem.model_validate({"title": "Oops", "detail": 1})
+
+    assert isinstance(point.model_extra["temperature"], shop.Layer)
+    assert point.model_dump() == {"updateTime": "now", "temperature": {"uom": "degC"}}
+    assert problem.model_dump() == {"title": "Oops", "detail": 1}
 
 
 def test_an_inline_object_becomes_a_model_named_after_where_it_appears(generate: Callable[..., ModuleType]) -> None:
@@ -269,6 +352,16 @@ def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., Modul
 
     assert models.Card.model_validate({"account": "acct_1"}).account == "acct_1"
     assert models.Card.model_validate({"account": {"id": "acct_1"}}).account == models.Account(id="acct_1")
+
+
+def test_a_one_arm_all_of_that_requires_a_field_is_a_subclass(generate: Callable[..., ModuleType]) -> None:
+    state = {"type": "object", "properties": {"state": {"type": "string"}, "name": {"type": "string"}}}
+    create = {"allOf": [{"$ref": "#/components/schemas/State"}], "required": ["state"]}
+    shop = generate(api(schemas={"StateCreate": create, "State": state}))
+
+    assert issubclass(shop.StateCreate, shop.State)
+    assert shop.StateCreate.model_fields["state"].is_required()
+    assert not shop.StateCreate.model_fields["name"].is_required()
 
 
 def test_a_schema_that_inherits_from_itself_is_an_error(cli: Callable[..., Result], tmp_path: Path) -> None:

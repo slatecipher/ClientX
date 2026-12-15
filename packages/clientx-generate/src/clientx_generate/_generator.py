@@ -50,7 +50,7 @@ from clientx_generate._names import (
     unique,
 )
 from clientx_generate._operations import Operations, common_prefix
-from clientx_generate._schemas import CLIENT_NAMES, Definition, Schema, UnsupportedError
+from clientx_generate._schemas import CLIENT_NAMES, OTHER_TAG, Definition, Schema, UnsupportedError
 
 # The definitions one module holds before a warning: pyright gave up on
 # GitHub's spec as one module at about 2,000, and checks UniFi's 650 cleanly.
@@ -413,7 +413,7 @@ class Generator(Operations):
             modules[-1].update(component)
         return modules
 
-    def base_code(self, *, uses_files: bool, uses_lists: bool = False) -> str:
+    def base_code(self, *, uses_files: bool, uses_lists: bool = False, uses_variants: bool = False) -> str:
         """Return the base model, and the helpers the client uses."""
         parts = [
             "class ApiModel(BaseModel):\n"
@@ -434,6 +434,17 @@ class Generator(Operations):
             parts.append(
                 "# A list sent as one comma-joined value, as in ``area=KS,MO``.\n"
                 "type CommaSeparated[T] = Annotated[list[T], PlainSerializer(join_with_commas, return_type=str)]"
+            )
+        if uses_variants:
+            parts.append(
+                "def variant_of(value: Any, key: str, attribute: str, variants: dict[str, str]) -> str:\n"
+                '    """Return the variant a value\'s tag selects, or ``__other__``."""\n'
+                "    if isinstance(value, dict):\n"
+                "        data = cast(dict[str, Any], value)\n"
+                "        tag = data.get(key, data.get(attribute))\n"
+                "    else:\n"
+                "        tag = getattr(value, attribute, None)\n"
+                f"    return variants.get(tag, {OTHER_TAG!r}) if isinstance(tag, str) else {OTHER_TAG!r}"
             )
         return "\n\n\n".join(parts)
 
@@ -509,9 +520,10 @@ class Generator(Operations):
         uses_files = "FileContent" in resources or any("FileContent" in m for m in rendered.client_methods)
         uses_lists = "CommaSeparated[" in resources or any("CommaSeparated[" in m for m in rendered.client_methods)
         sections: list[str] = []
+        uses_variants = any(group.closed for group in self.groups.values())
         if self.definitions or uses_files or uses_lists:
             models = self.model_code(set(self.definitions))
-            base = self.base_code(uses_files=uses_files, uses_lists=uses_lists)
+            base = self.base_code(uses_files=uses_files, uses_lists=uses_lists, uses_variants=uses_variants)
             sections.append("# --- Models ---\n\n\n" + base + (f"\n\n\n{models}" if models else ""))
         if rendered.auth:
             sections.append("# --- Auth ---\n\n\n" + "\n\n\n".join(rendered.auth.values()))
@@ -534,10 +546,12 @@ class Generator(Operations):
         texts = [block.text for block in rendered.resources] + rendered.client_methods
         uses_files = any("FileContent" in text for text in texts)
         uses_lists = any("CommaSeparated[" in text for text in texts)
+        uses_variants = any(group.closed for group in self.groups.values())
         base_names = [
             "ApiModel",
             *(["FileContent"] if uses_files else []),
             *(["CommaSeparated"] if uses_lists else []),
+            *(["variant_of"] if uses_variants else []),
         ]
         model_modules: dict[str, set[str]] = {}
         for definition_name, module in rendered.placement.items():
@@ -551,7 +565,7 @@ class Generator(Operations):
         private_of |= dict.fromkeys(base_names, f"{name}.models._base")
         files["models/_base.py"] = with_imports(
             ["The base of every model, and what models share."],
-            body=self.base_code(uses_files=uses_files, uses_lists=uses_lists),
+            body=self.base_code(uses_files=uses_files, uses_lists=uses_lists, uses_variants=uses_variants),
             local={},
         )
         tag_of_module = {block.module: block.tag for block in rendered.resources}
