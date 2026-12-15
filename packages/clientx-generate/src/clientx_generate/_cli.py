@@ -30,7 +30,20 @@ def main() -> None:
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
 @click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
 @click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
-def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: bool, strict: bool) -> None:
+@click.option(
+    "--error-model",
+    metavar="SCHEMA",
+    help="The schema of the API's error bodies, for a spec whose error responses don't name one.",
+)
+def generate(  # noqa: PLR0913 - one per option
+    spec: Path,
+    *,
+    output: Path,
+    class_name: str | None,
+    error_model: str | None,
+    overwrite: bool,
+    strict: bool,
+) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
     A small spec fits in one module; a large one reads better as a package,
@@ -47,7 +60,7 @@ def generate(spec: Path, *, output: Path, class_name: str | None, overwrite: boo
         msg = f"{output} already exists: pass --overwrite to replace it"
         raise click.ClickException(msg)
     try:
-        generator = Generator(document, source=spec.name, class_name=class_name)
+        generator = Generator(document, source=spec.name, class_name=class_name, error_model=error_model)
         if output.suffix == ".py":
             files = {output: generator.single_module()[""]}
         else:

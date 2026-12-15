@@ -11,15 +11,19 @@ from clientx_generate._names import docstring
 COMMON_MODULE_SIZE = 400
 # Where each name the generated code can use comes from.
 NAME_SOURCES = {
+    "Generator": "collections.abc",
     "StrEnum": "enum",
     "TYPE_CHECKING": "typing",
     "Annotated": "typing",
     "Any": "typing",
     "Literal": "typing",
+    "Self": "typing",
+    "Unpack": "typing",
     **dict.fromkeys(
         (
             "Body",
             "ClientX",
+            "ClientXOptions",
             "File",
             "Form",
             "Header",
@@ -55,6 +59,7 @@ class ResourceBlock:
 class Rendered:
     """Every block of the client, and the models module of each definition."""
 
+    auth: dict[str, str]
     resources: list[ResourceBlock]
     client_methods: list[str]
     placement: dict[str, str]
@@ -164,7 +169,9 @@ def with_imports(doc: list[str], *, body: str, local: dict[str, str]) -> str:
         return [f"from {m} import {', '.join(sorted(sources[m], key=import_order))}" for m in modules]
 
     stdlib = [f"import {name}" for name in plain] + from_lines([m for m in STDLIB_MODULES if m in sources])
-    third = from_lines([m for m in THIRD_PARTY_MODULES if m in sources])
+    third = (["import httpx2"] if "httpx2" in used else []) + from_lines(
+        [m for m in THIRD_PARTY_MODULES if m in sources]
+    )
     first = from_lines(sorted(m for m in sources if m not in STDLIB_MODULES and m not in THIRD_PARTY_MODULES))
     # A model rebuilt at the end refers to a model defined after it, which
     # postponed annotations let it name without quotes, even in a union.
