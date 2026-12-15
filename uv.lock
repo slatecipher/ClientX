@@ -332,6 +332,7 @@ source = { editable = "packages/clientx-generate" }
 dependencies = [
     { name = "click" },
     { name = "clientx" },
+    { name = "pydantic" },
     { name = "pyyaml" },
 ]
 
@@ -339,6 +340,7 @@ dependencies = [
 requires-dist = [
     { name = "click", specifier = ">=8.2.0" },
     { name = "clientx", editable = "." },
+    { name = "pydantic", specifier = ">=2.12.5" },
     { name = "pyyaml", specifier = ">=6.0.1" },
 ]
 

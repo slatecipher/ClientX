@@ -2,13 +2,13 @@
 
 import shutil
 import subprocess  # noqa: S404 - runs ruff, found on PATH, on files it wrote
-import tomllib
 from pathlib import Path
 from typing import Any, cast
 
 import click
 import yaml
 
+from clientx_generate._config import find_config
 from clientx_generate._generator import GENERATED_MARK, Generator
 from clientx_generate._schemas import UnsupportedError
 
@@ -20,40 +20,56 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("spec", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("spec", required=False, type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option(
     "-o",
     "--output",
-    required=True,
     type=click.Path(path_type=Path),
     help="The package's directory, such as src/shop.",
 )
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
-@click.option("--strict", is_flag=True, help="Fail on an operation ClientX can't express, rather than skip it.")
-@click.option("--sync/--no-sync", "with_sync", default=True, help="Write the sync client. On by default.")
-@click.option("--async/--no-async", "with_async", default=True, help="Write the async client. On by default.")
 @click.option(
-    "--names",
-    type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="A TOML file whose [methods] table maps an operationId to its method's name.",
+    "--strict/--no-strict",
+    default=None,
+    help="Fail on an operation ClientX can't express, rather than skip it. Off by default.",
 )
+@click.option("--sync/--no-sync", "with_sync", default=None, help="Write the sync client. On by default.")
+@click.option("--async/--no-async", "with_async", default=None, help="Write the async client. On by default.")
 def generate(  # noqa: PLR0913 - one per option
-    spec: Path,
+    spec: Path | None,
     *,
-    output: Path,
+    output: Path | None,
     class_name: str | None,
-    names: Path | None,
-    strict: bool,
-    with_sync: bool,
-    with_async: bool,
+    strict: bool | None,
+    with_sync: bool | None,
+    with_async: bool | None,
 ) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
     The client is a package. What the spec states goes in its _generated/
     folder, replaced on every run. The client you change subclasses it in
     client.py, which is written once, as are __init__.py and models.py.
+
+    Options can also be set in [tool.clientx-generate] in pyproject.toml,
+    found from the current directory up; the command's own override them.
     Experimental: the generated code may change.
     """
+    try:
+        config = find_config(Path.cwd())
+    except UnsupportedError as error:
+        raise click.ClickException(str(error)) from error
+    spec = spec or config.spec
+    output = output or config.output
+    if spec is None or output is None:
+        msg = "give the spec and -o, or set spec and output in [tool.clientx-generate] in pyproject.toml"
+        raise click.UsageError(msg)
+    if not spec.is_file():
+        msg = f"{spec}, from [tool.clientx-generate], isn't a file"
+        raise click.ClickException(msg)
+    class_name = class_name or config.class_name
+    strict = config.strict if strict is None else strict
+    with_sync = config.sync if with_sync is None else with_sync
+    with_async = config.async_ if with_async is None else with_async
     document = cast(dict[str, Any], yaml.safe_load(spec.read_text()))
     if not str(document.get("openapi", "")).startswith("3."):
         msg = f"{spec} isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)"
@@ -72,7 +88,7 @@ def generate(  # noqa: PLR0913 - one per option
             class_name=class_name,
             with_sync=with_sync,
             with_async=with_async,
-            method_names=_method_names(names),
+            method_names=config.methods,
         )
         files = {output / path: code for path, code in generator.generated_files(output.name).items()}
         owned = generator.owned_files(output.name)
@@ -101,25 +117,6 @@ def _check_output(output: Path) -> None:
         return
     msg = f"{output} isn't empty and wasn't written by clientx generate: give a new or empty directory"
     raise click.ClickException(msg)
-
-
-def _method_names(path: Path | None) -> dict[str, str]:
-    """Return the ``[methods]`` table of a ``--names`` file.
-
-    Raise ``click.BadParameter`` if it isn't a table of strings.
-    """
-    if path is None:
-        return {}
-    try:
-        methods: Any = tomllib.loads(path.read_text()).get("methods", {})
-    except tomllib.TOMLDecodeError as error:
-        raise click.BadParameter(f"{path} isn't valid TOML: {error}", param_hint="--names") from error
-    if not isinstance(methods, dict) or not all(
-        isinstance(name, str) for name in cast(dict[str, Any], methods).values()
-    ):
-        msg = f'{path}\'s [methods] must map each operationId to a name, such as getUserPage = "list"'
-        raise click.BadParameter(msg, param_hint="--names")
-    return cast(dict[str, str], methods)
 
 
 def _report(generator: Generator, *, strict: bool) -> None:

@@ -173,7 +173,7 @@ class Operations(Schemas):
         super().__init__(spec)
         self.method_names = method_names or {}
         if bad := [name for name in self.method_names.values() if not name.isidentifier() or keyword.iskeyword(name)]:
-            raise UnsupportedError(f"{bad[0]!r} in --names isn't a valid method name")
+            raise UnsupportedError(f"{bad[0]!r} in [tool.clientx-generate.methods] isn't a valid method name")
         self.skipped: list[str] = []
         # Optional parameters left out of operations that are kept: what
         # ClientX can't express, and the operations it's left out of.
@@ -540,9 +540,9 @@ class Operations(Schemas):
         return "bytes"
 
     def method_name(self, operation: Schema, *, verb: str, path: str, tag: str | None, taken: set[str]) -> str:
-        """Return an operation's method name, ``--names`` first.
+        """Return an operation's method name, the one ``methods`` gives first.
 
-        Raise ``UnsupportedError`` if the name ``--names`` gives is taken, or
+        Raise ``UnsupportedError`` if the name ``methods`` gives is taken, or
         is one the class has already.
         """
         reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)
@@ -554,7 +554,10 @@ class Operations(Schemas):
             if not is_free(chosen):
                 # A builtin, such as list, would hide it from the annotations
                 # after the method in its class.
-                msg = f"--names gives {chosen!r}, which its class has already or which is a builtin it would hide"
+                msg = (
+                    f"[tool.clientx-generate.methods] gives {chosen!r}, which its class has already or which is a"
+                    " builtin it would hide"
+                )
                 raise UnsupportedError(msg)
             taken.add(chosen)
             return chosen

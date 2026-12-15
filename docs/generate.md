@@ -34,13 +34,32 @@ clientx generate openapi.yaml -o shop
 clientx generate openapi.yaml -o src/shop   # in a src layout
 ```
 
-| Option | What it does |
-|---|---|
-| `-o`, `--output` | The package's directory, named as a Python package, such as `src/shop`. Required. |
-| `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
-| `--names` | A TOML file whose `[methods]` table maps an `operationId` to its method's name, so names you've chosen survive regenerating: `getTrafficMatchingLists = "find"`. A name its class already has, or a builtin such as `list`, which would hide the type from the annotations after it, is an error; an `operationId` the spec doesn't have is a warning. |
-| `--no-sync`, `--no-async` | Leave out the sync or the [async](async.md) client. By default both are written: the async one, such as `AsyncShop`, has an `AsyncResource` twin of each resource, with `async def` endpoints, and shares the models. Leaving out both is an error. `--sync` and `--async` turn them back on. |
-| `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
+| Option | Key in `pyproject.toml` | What it does |
+|---|---|---|
+| The spec | `spec` | The OpenAPI spec's file. |
+| `-o`, `--output` | `output` | The package's directory, named as a Python package, such as `src/shop`. |
+| `--class-name` | `class-name` | The client class's name. By default it comes from the spec's `info.title`. |
+| `--no-sync`, `--no-async` | `sync`, `async` | Leave out the sync or the [async](async.md) client. By default both are written: the async one, such as `AsyncShop`, has an `AsyncResource` twin of each resource, with `async def` endpoints, and shares the models. Leaving out both is an error. `--sync` and `--async` turn them back on. |
+| `--strict` | `strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. `--no-strict` turns it off. |
+| | `[methods]` | Method names you choose, by `operationId`, as in the next section. |
+
+### In pyproject.toml
+
+Put the options in a `[tool.clientx-generate]` table in your project's `pyproject.toml`, and `clientx generate` alone regenerates the client, the same way every time:
+
+```toml
+[tool.clientx-generate]
+spec = "openapi.yaml"
+output = "src/shop"
+class-name = "Shop"
+
+[tool.clientx-generate.methods]
+getTrafficMatchingLists = "find"
+```
+
+The command uses the first `pyproject.toml` with the table, from the current directory up, and reads its paths relative to that file. An option on the command line replaces its key for that run. A key it doesn't know, such as a misspelling, is an error.
+
+`[methods]` maps an `operationId` to its method's name, so names you've chosen survive regenerating. A name its class already has, or a builtin such as `list`, which would hide the type from the annotations after it, is an error; an `operationId` the spec doesn't have is a warning.
 
 ## What it writes
 
@@ -284,7 +303,7 @@ with Shop(auth=auth) as shop:
 
 Where the spec is silent, the generator guesses. These are the guesses worth checking in the diff:
 
-- **Method names.** The tag's word is taken out of each `operationId`. If a name reads poorly, such as a verb and a path, choose your own in a [`--names`](#generating) file.
+- **Method names.** The tag's word is taken out of each `operationId`. If a name reads poorly, such as a verb and a path, choose your own in [`[methods]`](#in-pyprojecttoml).
 - **What's left out.** The docstring of `_generated/__init__.py` lists every skipped operation and left-out parameter.
 
 ## Large specs
@@ -310,7 +329,7 @@ Pass `--strict` to make a skipped operation an error instead, such as in CI. A l
 
 ## Regenerating
 
-When the spec changes, run the same command again. It replaces `_generated/` and nothing else: `__init__.py`, `client.py`, `models.py` and any file you add, such as an MCP server in `mcp.py`, stay as they are. Keep the package in version control, so the diff of `_generated/` shows what changed in the API, and your type checker shows the code of yours it broke. To be safe, it writes only to a new or empty directory, or to one with a `_generated/` it wrote itself.
+When the spec changes, run the same command again: with the options in [`pyproject.toml`](#in-pyprojecttoml), that's `clientx generate`. It replaces `_generated/` and nothing else: `__init__.py`, `client.py`, `models.py` and any file you add, such as an MCP server in `mcp.py`, stay as they are. Keep the package in version control, so the diff of `_generated/` shows what changed in the API, and your type checker shows the code of yours it broke. To be safe, it writes only to a new or empty directory, or to one with a `_generated/` it wrote itself.
 
 Don't edit `_generated/`: the next run would undo it. Put your changes in `client.py`, on the subclasses, where a tag the spec adds appears without an edit:
 
@@ -318,4 +337,4 @@ Don't edit `_generated/`: the next run would undo it. Put your changes in `clien
 - [Class arguments](configuration.md#class-defaults) such as `error_model=` and `user_agent=`, and [`retry=`](configuration.md#retries): `class Shop(GeneratedShop, error_model=Problem):`.
 - Endpoints of your own, such as one that [pages](responses.md#pages), and [`@tool` methods](tools.md).
 
-If you change the options you generate with, such as `--class-name` or `--no-async`, update `client.py` to match: it isn't written again.
+If you change the options you generate with, such as `class-name` or `async`, update `client.py` to match: it isn't written again.
