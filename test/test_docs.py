@@ -11,6 +11,10 @@ Each sample also runs on its own, up to the first request it sends, which
 raises instead of reaching the network. That catches what only running finds,
 such as the ``DefinitionError`` for a parameter without a helper.
 
+The generator's sample, the package in docs_src/generate/shop/, is the
+exception: its modules import each other, and a page shows only some of them.
+The generator's own test checks it's what the generator writes.
+
 The ``Send`` table in docs/requests.md lists the helpers each option works
 with, and must match what the code allows.
 """
@@ -28,7 +32,8 @@ import pytest
 from clientx import Send
 
 ROOT = Path(__file__).parent.parent
-SAMPLES = sorted((ROOT / "docs_src").rglob("*.py"))
+GENERATED = ROOT / "docs_src" / "generate" / "shop"
+SAMPLES = sorted(path for path in (ROOT / "docs_src").rglob("*.py") if GENERATED not in path.parents)
 SYNC: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "sync_docs.py"))
 
 
@@ -47,7 +52,8 @@ def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:
             if line == "```python" and (number == 1 or not SYNC["MARKER"].fullmatch(lines[number - 2]))
         ]
     assert unshown == [], "Move each block's code into docs_src/ and name the file in a comment before the block."
-    assert SYNC["shown_samples"]() == {*SAMPLES, *(ROOT / "docs_src").rglob("*.yaml")}
+    shown = {path for path in SYNC["shown_samples"]() if GENERATED not in path.parents}
+    assert shown == {*SAMPLES, *(ROOT / "docs_src").rglob("*.yaml")}
 
 
 class RequestSentError(Exception):

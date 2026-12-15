@@ -26,7 +26,7 @@ def main() -> None:
     "--output",
     required=True,
     type=click.Path(path_type=Path),
-    help="A .py file for one module, or a directory for a package.",
+    help="The package's directory, such as src/shop.",
 )
 @click.option("--class-name", help="The client class's name. Defaults to one from the spec's title.")
 @click.option("--overwrite", is_flag=True, help="Replace the output if it exists, directory and all.")
@@ -51,15 +51,15 @@ def generate(  # noqa: PLR0913 - one per option
 ) -> None:
     """Generate a ClientX client from an OpenAPI 3.0 or 3.1 spec, YAML or JSON.
 
-    A small spec fits in one module; a large one reads better as a package,
-    with a module per tag. Experimental: the generated code may change.
+    The client is a package, with a module per tag. Experimental: the
+    generated code may change.
     """
     document = cast(dict[str, Any], yaml.safe_load(spec.read_text()))
     if not str(document.get("openapi", "")).startswith("3."):
         msg = f"{spec} isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)"
         raise click.ClickException(msg)
-    if output.suffix != ".py" and not output.name.isidentifier():
-        msg = f"{output.name!r} isn't a valid package name"
+    if not output.name.isidentifier():
+        msg = f"{output.name!r} isn't a valid package name: the output is a package's directory"
         raise click.BadParameter(msg, param_hint="--output")
     if not with_sync and not with_async:
         msg = "--no-sync and --no-async leave nothing to write: keep at least one"
@@ -76,10 +76,7 @@ def generate(  # noqa: PLR0913 - one per option
             with_async=with_async,
             method_names=_method_names(names),
         )
-        if output.suffix == ".py":
-            files = {output: generator.single_module()[""]}
-        else:
-            files = {output / path: code for path, code in generator.package(output.name).items()}
+        files = {output / path: code for path, code in generator.package(output.name).items()}
     except UnsupportedError as error:
         raise click.ClickException(f"{spec} can't be generated: {error}") from error
     _report(generator, strict=strict)
