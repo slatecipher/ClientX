@@ -37,6 +37,7 @@ from clientx_generate._markers import (
     has_choice,
     reference,
 )
+from clientx_generate._modules import MODULE_NAMES
 from clientx_generate._names import (
     docstring,
     field_name,
@@ -208,17 +209,6 @@ CLIENT_NAMES = frozenset(dir(httpx2.Client)) | frozenset(dir(ClientX))
 
 
 RESOURCE_NAMES = frozenset(dir(Resource))
-
-
-# Names the generated module defines or imports, which a schema can't take.
-MODULE_NAMES = frozenset(
-    {"ApiModel", "Annotated", "Any", "Literal", "BaseModel", "ConfigDict", "Field"}
-    | {"ClientX", "Resource", "Body", "File", "Form", "Header", "Json", "Query", "Response", "method"}
-    | {"FileContent", "Generator", "httpx2", "datetime", "uuid"}
-    | {"CommaSeparated", "PlainSerializer", "join_with_commas", "ClientXOptions", "Self", "Unpack"}
-    | {"Discriminator", "Tag", "cast", "variant_of", "ToolOptions", "Iterator", "Offset"}
-    | {"AsyncClientX", "AsyncClientXOptions", "AsyncResource", "AsyncIterator"}
-)
 
 
 class Schemas:

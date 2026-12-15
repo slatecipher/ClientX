@@ -38,6 +38,12 @@ NAME_SOURCES = {
     **dict.fromkeys(("BaseModel", "ConfigDict", "Discriminator", "Field", "PlainSerializer", "Tag"), "pydantic"),
     "cast": "typing",
 }
+# Modules the generated code imports whole, for ``datetime.date`` and the like.
+PLAIN_IMPORTS = ("datetime", "uuid")
+# Names the generated models' base module defines.
+BASE_NAMES = ("ApiModel", "FileContent", "CommaSeparated", "join_with_commas", "variant_of")
+# Every name a generated module imports or defines, which a schema can't take.
+MODULE_NAMES = frozenset({*NAME_SOURCES, *PLAIN_IMPORTS, *BASE_NAMES})
 STDLIB_MODULES = ("enum", "typing")
 THIRD_PARTY_MODULES = ("clientx", "clientx.lazy", "pydantic")
 
@@ -160,7 +166,7 @@ def with_imports(doc: list[str], *, body: str, local: dict[str, str]) -> str:
             defined.update(target.id for target in node.targets if isinstance(target, ast.Name))
     used = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
     used -= defined
-    plain = sorted(name for name in used if name in ("datetime", "uuid"))
+    plain = sorted(name for name in used if name in PLAIN_IMPORTS)
     sources: dict[str, set[str]] = {}
     for name in used:
         if source := NAME_SOURCES.get(name) or local.get(name):
@@ -170,9 +176,7 @@ def with_imports(doc: list[str], *, body: str, local: dict[str, str]) -> str:
         return [f"from {m} import {', '.join(sorted(sources[m], key=import_order))}" for m in modules]
 
     stdlib = [f"import {name}" for name in plain] + from_lines([m for m in STDLIB_MODULES if m in sources])
-    third = (["import httpx2"] if "httpx2" in used else []) + from_lines(
-        [m for m in THIRD_PARTY_MODULES if m in sources]
-    )
+    third = from_lines([m for m in THIRD_PARTY_MODULES if m in sources])
     first = from_lines(sorted(m for m in sources if m not in STDLIB_MODULES and m not in THIRD_PARTY_MODULES))
     # A model rebuilt at the end refers to a model defined after it, which
     # postponed annotations let it name without quotes, even in a union.
