@@ -25,17 +25,18 @@ It installs the command under two names, `clientx generate` and `clientx-generat
 
 ## Generating
 
-Give it the spec and the `.py` file to write the client to:
+Give it the spec and where to write the client: a `.py` file for one module, or a directory for a [package](#large-specs-a-package).
 
 ```bash
-clientx generate openapi.yaml -o shop.py
+clientx generate openapi.yaml -o shop.py   # one module, for a small spec
+clientx generate openapi.yaml -o shop      # a package, for a large one
 ```
 
 | Option | What it does |
 |---|---|
-| `-o`, `--output` | The `.py` file to write the client to, one module. Required. |
+| `-o`, `--output` | A `.py` file for one module, or a directory for a package, named as a Python package. Required. |
 | `--class-name` | The client class's name. By default it comes from the spec's `info.title`. |
-| `--overwrite` | Replace the output if it exists. Without it, an output that exists is an error, so a mistyped path can't replace a file of yours. |
+| `--overwrite` | Replace the output if it exists, directory and all. Without it, an output that exists is an error, so a mistyped path can't delete a folder. |
 | `--strict` | Fail on an operation ClientX can't express, and write nothing. Without it, those operations are [skipped](#what-isnt-generated) with a warning. An optional parameter ClientX can't express is left out with a warning either way. |
 
 ## What it writes
@@ -194,6 +195,29 @@ Where the spec is silent, the generator guesses. These are the guesses worth che
 
 - **Method names.** The tag's word is taken out of each `operationId`, which can leave a name that reads poorly, such as a verb and a path.
 - **What's left out.** The module's docstring lists every skipped operation and left-out parameter.
+
+## Large specs: a package
+
+A directory as the output gets a package laid out as [Recommended package layout](package-layout.md) describes, with a resource module per tag. Use one for a spec with more than a few hundred schemas: pyright gives up on a module of a couple of thousand models, so every type in it becomes unknown, and the command warns past 1,500. A package's modules stay small enough to check. It looks like this:
+
+```text
+github/
+    __init__.py         # the client and auth classes
+    _client.py          # the client, mounting each resource lazily
+    _auth.py
+    _resources/
+        repos.py        # one module per tag
+        issues.py
+        ...
+    models/
+        __init__.py     # every model, imported on first use
+        _base.py
+        _repos.py       # the models only that tag's operations use
+        _common.py      # the models several tags use
+        ...
+```
+
+Each resource is mounted with [`lazy_resource`](resources.md#loading-a-resource-on-first-use), and each models module is imported the first time one of its models is used, so a program loads only what it touches. For GitHub's spec, about 1,300 operations, the package imports in about a fifth of a second. Call `load_lazy_resources` on the client class in your tests to check that every resource loads.
 
 ## What isn't generated
 

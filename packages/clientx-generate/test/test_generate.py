@@ -12,10 +12,12 @@ import httpx2
 import pytest
 import yaml
 from click.testing import CliRunner, Result
+from clientx_generate import _generator
 from clientx_generate._cli import main
 from pydantic import ValidationError
 
 from clientx import ArgumentError
+from clientx.lazy import load_lazy_resources
 
 type Spec = dict[str, Any]
 
@@ -64,16 +66,16 @@ def generate(
 ) -> Iterator[Callable[..., ModuleType]]:
     """Return a function that generates a client from a spec and imports it.
 
-    It writes one module, under a name no other test uses, and forgets the
-    modules it imported afterwards.
+    It writes one module, or a package with ``package=True``, under a name no
+    other test uses, and forgets the modules it imported afterwards.
     """
     monkeypatch.syspath_prepend(str(tmp_path))
     names: list[str] = []
 
-    def run(spec: Spec, *options: str, as_yaml: bool = False) -> ModuleType:
+    def run(spec: Spec, *options: str, package: bool = False, as_yaml: bool = False) -> ModuleType:
         name = f"generated_{tmp_path.name}_{len(names)}".replace("-", "_")
         names.append(name)
-        result = cli(spec, tmp_path / f"{name}.py", *options, as_yaml=as_yaml)
+        result = cli(spec, tmp_path / (name if package else f"{name}.py"), *options, as_yaml=as_yaml)
         assert result.exit_code == 0, result.output
         return importlib.import_module(name)
 
@@ -204,7 +206,8 @@ def test_a_model_can_refer_to_itself(generate: Callable[..., ModuleType]) -> Non
     assert isinstance(node.children[0], shop.Node)
 
 
-def test_an_alias_can_name_models_defined_after_it(generate: Callable[..., ModuleType]) -> None:
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_an_alias_can_name_models_defined_after_it(generate: Callable[..., ModuleType], package: bool) -> None:
     schemas = {
         "Area": {"oneOf": [{"$ref": "#/components/schemas/State"}, {"$ref": "#/components/schemas/Marine"}]},
         "Wrapped": {"allOf": [{"$ref": "#/components/schemas/State"}], "description": "A state, wrapped."},
@@ -219,10 +222,11 @@ def test_an_alias_can_name_models_defined_after_it(generate: Callable[..., Modul
             "getWrapped", tag="areas", responses={"200": json_body({"$ref": "#/components/schemas/Wrapped"})}
         )
     }
-    shop = generate(api({"/area": area, "/wrapped": wrapped}, schemas=schemas))
+    shop = generate(api({"/area": area, "/wrapped": wrapped}, schemas=schemas), package=package)
+    models = importlib.import_module(f"{shop.__name__}.models") if package else shop
 
-    assert shop.Area.__value__ == shop.State | shop.Marine
-    assert shop.Wrapped.__value__ is shop.State
+    assert models.Area.__value__ == models.State | models.Marine
+    assert models.Wrapped.__value__ is models.State
 
 
 def test_inline_models_are_named_after_the_operation_and_union_arms_after_their_titles(
@@ -246,7 +250,8 @@ def test_inline_models_are_named_after_the_operation_and_union_arms_after_their_
     assert names <= set(vars(shop))
 
 
-def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., ModuleType]) -> None:
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
+def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., ModuleType], package: bool) -> None:
     account = {"anyOf": [{"type": "string"}, {"$ref": "#/components/schemas/Account"}], "nullable": True}
     schemas = {
         "Card": {"type": "object", "properties": {"account": account}},
@@ -259,10 +264,11 @@ def test_a_model_can_name_a_later_model_in_a_union(generate: Callable[..., Modul
     card = {
         "get": operation("getCard", tag="cards", responses={"200": json_body({"$ref": "#/components/schemas/Card"})})
     }
-    shop = generate(api({"/card": card}, schemas=schemas, openapi="3.0.3"))
+    shop = generate(api({"/card": card}, schemas=schemas, openapi="3.0.3"), package=package)
+    models = importlib.import_module(f"{shop.__name__}.models") if package else shop
 
-    assert shop.Card.model_validate({"account": "acct_1"}).account == "acct_1"
-    assert shop.Card.model_validate({"account": {"id": "acct_1"}}).account == shop.Account(id="acct_1")
+    assert models.Card.model_validate({"account": "acct_1"}).account == "acct_1"
+    assert models.Card.model_validate({"account": {"id": "acct_1"}}).account == models.Account(id="acct_1")
 
 
 def test_a_schema_that_inherits_from_itself_is_an_error(cli: Callable[..., Result], tmp_path: Path) -> None:
@@ -353,8 +359,9 @@ def test_query_and_header_parameters_keep_their_wire_names(
     assert (dict(sent[1].url.params), "X-Request-Id" in sent[1].headers) == ({}, False)
 
 
+@pytest.mark.parametrize("package", [False, True], ids=["module", "package"])
 def test_a_header_list_and_an_unexploded_query_list_are_joined_with_commas(
-    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport]
+    generate: Callable[..., ModuleType], mock_transport: Callable[..., httpx2.MockTransport], package: bool
 ) -> None:
     strings = {"type": "array", "items": {"type": "string"}}
     parameters = [
@@ -362,7 +369,9 @@ def test_a_header_list_and_an_unexploded_query_list_are_joined_with_commas(
         parameter("tag", where="query", schema=strings),
         parameter("Feature-Flags", where="header", schema={"type": "array", "items": {"enum": ["a", "b"]}}),
     ]
-    shop = generate(api({"/alerts": {"get": operation("alerts", tag="alerts", parameters=parameters)}}))
+    shop = generate(
+        api({"/alerts": {"get": operation("alerts", tag="alerts", parameters=parameters)}}), package=package
+    )
     sent: list[httpx2.Request] = []
 
     shop.Shop(transport=mock_transport(sent)).alerts.alerts(area=["KS", "MO"], tag=["x", "y"], feature_flags=["a", "b"])
@@ -708,12 +717,84 @@ def test_an_object_is_a_json_part_of_a_multipart_form_and_left_out_where_it_woul
         assert f"warning: left out optional {warning}" in result.stderr
 
 
+def test_shared_models_past_a_module_s_size_are_split_with_cycles_kept_together(
+    generate: Callable[..., ModuleType], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_generator, "COMMON_MODULE_SIZE", 2)
+
+    def model(**properties: str) -> Spec:
+        return {
+            "type": "object",
+            "properties": {k: {"$ref": f"#/components/schemas/{v}"} for k, v in properties.items()},
+        }
+
+    schemas = {
+        "Owner": {"type": "object", "properties": {"name": {"type": "string"}}},
+        "Pet": model(owner="Owner", toy="Toy"),
+        "Toy": model(pet="Pet"),  # A cycle with Pet.
+        "Shop": model(pet="Pet"),
+    }
+    paths = {
+        f"/{tag}": {
+            "get": operation(f"get{tag}", tag=tag, responses={"200": json_body({"$ref": "#/components/schemas/Shop"})})
+        }
+        for tag in ("north", "south")
+    }
+    shop = generate(api(paths, schemas=schemas), package=True)
+    models = importlib.import_module(f"{shop.__name__}.models")
+    module_of = {name: getattr(models, name).__module__.rsplit(".", 1)[1] for name in schemas}
+
+    assert len(set(module_of.values())) > 1
+    assert module_of["Pet"] == module_of["Toy"]
+    assert module_of["Owner"] <= module_of["Pet"] <= module_of["Shop"]
+    built = models.Shop.model_validate({"pet": {"owner": {"name": "Ann"}, "toy": {"pet": {}}}})
+    assert built.pet.owner == models.Owner(name="Ann")
+
+
+def test_a_module_too_large_to_type_check_is_warned_about(
+    cli: Callable[..., Result], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_generator, "MODULE_SIZE", 1)
+    schemas = {name: {"type": "object", "properties": {"id": {"type": "string"}}} for name in ("Pet", "Toy")}
+
+    as_module = cli(api(schemas=schemas), tmp_path / "shop.py")
+    as_package = cli(api(schemas=schemas), tmp_path / "shop")
+
+    assert "warning: 2 models and aliases in one module: type checkers such as pyright" in as_module.stderr
+    assert "in one module" not in as_package.stderr
+
+
 # --- Packages and the command ---
 
 
+def test_a_package_imports_its_resources_and_models_lazily(generate: Callable[..., ModuleType]) -> None:
+    order = {"type": "object", "properties": {"id": {}}}
+    get_order = operation("getOrder", tag="store", responses={"200": json_body({"$ref": "#/components/schemas/Order"})})
+    shop = generate(api({"/store/order": {"get": get_order}}, schemas={"Order": order}), package=True)
+    resource, models = f"{shop.__name__}._resources.store", f"{shop.__name__}.models._store"
+
+    assert (resource in sys.modules, models in sys.modules) == (False, False)
+    load_lazy_resources(shop.Shop)
+    assert (resource in sys.modules, models in sys.modules) == (True, True)
+
+
+def test_a_model_used_by_two_tags_goes_in_common(generate: Callable[..., ModuleType]) -> None:
+    returns_item = {"200": json_body(ITEM)}
+    paths = {
+        "/store/item": {"get": operation("getItem", tag="store", responses=returns_item)},
+        "/admin/item": {"get": operation("getItem", tag="admin", responses=returns_item)},
+    }
+    shop = generate(api(paths, schemas={"Item": {"type": "object", "properties": {"id": {}}}}), package=True)
+
+    common = Path(shop.__file__ or "").parent / "models" / "_common.py"
+    assert "class Item(ApiModel):" in common.read_text()
+    assert importlib.import_module(f"{shop.__name__}.models").Item.__module__ == f"{shop.__name__}.models._common"
+
+
 def test_an_existing_output_is_replaced_only_with_overwrite(cli: Callable[..., Result], tmp_path: Path) -> None:
-    output = tmp_path / "shop.py"
-    output.write_text("# Mine.\n")
+    output = tmp_path / "shop"
+    (output / "_resources").mkdir(parents=True)
+    (output / "_resources" / "gone.py").write_text("")
 
     refused = cli(api(), output)
     replaced = cli(api(), output, "--overwrite")
@@ -721,7 +802,8 @@ def test_an_existing_output_is_replaced_only_with_overwrite(cli: Callable[..., R
     assert refused.exit_code == 1
     assert "already exists: pass --overwrite to replace it" in refused.output
     assert replaced.exit_code == 0, replaced.output
-    assert "class Shop(ClientX" in output.read_text()
+    assert not (output / "_resources" / "gone.py").exists()
+    assert (output / "_client.py").exists()
 
 
 def test_strict_fails_on_an_unsupported_operation_and_writes_nothing(
@@ -744,11 +826,11 @@ def test_a_swagger_2_spec_is_rejected(cli: Callable[..., Result], tmp_path: Path
     assert "isn't an OpenAPI 3 spec (Swagger 2.0 isn't supported)" in result.output
 
 
-def test_the_output_is_a_python_file(cli: Callable[..., Result], tmp_path: Path) -> None:
-    result = cli(api(), tmp_path / "shop")
+def test_an_output_directory_needs_a_valid_package_name(cli: Callable[..., Result], tmp_path: Path) -> None:
+    result = cli(api(), tmp_path / "shop-client")
 
     assert result.exit_code == 2
-    assert "'shop' isn't a .py file" in result.output
+    assert "'shop-client' isn't a valid package name" in result.output
 
 
 def test_a_yaml_spec_works_like_json(
