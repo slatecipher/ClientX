@@ -49,6 +49,8 @@ dev = [
     # The generator, from this workspace, so its tests and checks run here too.
     "clientx-generate",
     "fastmcp>=4.2.0",
+    # scripts/release.py renders release_pr.md.j2 (make release-pr).
+    "jinja2>=3.1.6",
     "mypy>=2.4.1",
     "pyright>=1.1.411",
     "pytest>=9.0.2",
