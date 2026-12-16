@@ -43,7 +43,7 @@ class ErrorDetail(BaseModel):
 
 
 class OpenRouterError(BaseModel):
-    """OpenRouter's error body, such as ``{"error": {"message": ..., "code": 402}}``."""
+    """OpenRouter's error body, such as `{"error": {"message": ..., "code": 402}}`."""
 
     error: ErrorDetail
 

@@ -1,38 +1,38 @@
 """Decode an endpoint's response as its return annotation says.
 
 The return annotation decides how a response becomes the value an endpoint
-returns, so most endpoints need no ``decoder=``:
+returns, so most endpoints need no `decoder=`:
 
     -> None                       nothing
     -> Response                   the response, read (unread with
-                                  ``stream=True``)
+                                  `stream=True`)
     -> str / -> bytes             the body as text / as bytes
     -> Iterator[str]              the body streamed as lines
     -> Iterator[bytes]            the body streamed as chunks
     -> Iterator[ServerSentEvent]  the body streamed as httpx2's server-sent
-                                  events, parsed by its ``EventSource``
-    -> anything else              the JSON body, validated by a ``TypeAdapter``
+                                  events, parsed by its `EventSource`
+    -> anything else              the JSON body, validated by a `TypeAdapter`
 
-An ``async def`` endpoint streams with ``AsyncIterator[str]``,
-``AsyncIterator[bytes]`` and ``AsyncIterator[ServerSentEvent]`` instead.
+An `async def` endpoint streams with `AsyncIterator[str]`,
+`AsyncIterator[bytes]` and `AsyncIterator[ServerSentEvent]` instead.
 
-An endpoint's own ``decoder=``, any callable that takes an ``httpx2.Response``,
-replaces the decoder the annotation implies. An ``Iterator`` or
-``AsyncIterator`` annotation streams the response either way, and ``decode`` /
-``adecode`` close it when iteration ends.
+An endpoint's own `decoder=`, any callable that takes an `httpx2.Response`,
+replaces the decoder the annotation implies. An `Iterator` or
+`AsyncIterator` annotation streams the response either way, and `decode` /
+`adecode` close it when iteration ends.
 
 A 4xx or 5xx response isn't decoded when the endpoint checks the status: the
-wrapper calls ``raise_status_error`` (``araise_status_error`` for ``async def``)
-instead, which raises ``StatusError``. With an ``error_model=``, its
-``TypeAdapter``, built by ``error_adapter`` when the class is defined, decodes
-the JSON body into ``StatusError.body``. A body that doesn't fit, such as a
-proxy's HTML error page, leaves ``body`` as ``None``, with the
-``ValidationError`` as the error's ``__cause__``: the HTTP error is what the
+wrapper calls `raise_status_error` (`araise_status_error` for `async def`)
+instead, which raises `StatusError`. With an `error_model=`, its
+`TypeAdapter`, built by `error_adapter` when the class is defined, decodes
+the JSON body into `StatusError.body`. A body that doesn't fit, such as a
+proxy's HTML error page, leaves `body` as `None`, with the
+`ValidationError` as the error's `__cause__`: the HTTP error is what the
 caller handles, whatever the body.
 
-``raise_for_status``, public in ``clientx``, raises the same ``StatusError``
+`raise_for_status`, public in `clientx`, raises the same `StatusError`
 for a response no endpoint raised for, such as an auth flow's login, wherever
-httpx2's ``Response.raise_for_status`` would. It caches each ``error_model``'s
+httpx2's `Response.raise_for_status` would. It caches each `error_model`'s
 adapter, as it can be called on every request.
 """
 
@@ -58,8 +58,8 @@ if TYPE_CHECKING:
 def is_stream(returns: ReturnInfo, *, is_async: bool) -> bool:
     """Return whether an endpoint's return annotation makes it stream.
 
-    A ``def`` endpoint streams with ``-> Iterator[T]``, an ``async def`` one
-    with ``-> AsyncIterator[T]``.
+    A `def` endpoint streams with `-> Iterator[T]`, an `async def` one
+    with `-> AsyncIterator[T]`.
 
     Raises:
         DefinitionError: If the annotation is the other kind of endpoint's
@@ -73,17 +73,17 @@ def is_stream(returns: ReturnInfo, *, is_async: bool) -> bool:
 
 
 def default_decoder(returns: ReturnInfo, *, is_async: bool) -> Decoder | None:
-    """Return the decoder ``returns`` implies, or ``None`` for ``-> None``.
+    """Return the decoder `returns` implies, or `None` for `-> None`.
 
-    It's for an endpoint without ``decoder=``, and dispatches on
-    ``returns.base_type``, so ``Annotated`` and ``type`` aliases don't hide the
-    type. The ``TypeAdapter`` gets the full ``returns.annotation``, so
-    ``Annotated`` constraints are validated too. It's built here, once, so a
+    It's for an endpoint without `decoder=`, and dispatches on
+    `returns.base_type`, so `Annotated` and `type` aliases don't hide the
+    type. The `TypeAdapter` gets the full `returns.annotation`, so
+    `Annotated` constraints are validated too. It's built here, once, so a
     type Pydantic can't validate fails now rather than on the first call.
 
     Raises:
-        DefinitionError: If the annotation needs a ``decoder=``: it streams
-            items other than ``str`` or ``bytes``, or names a type Pydantic
+        DefinitionError: If the annotation needs a `decoder=`: it streams
+            items other than `str` or `bytes`, or names a type Pydantic
             can't validate. Also if it's the other kind of endpoint's iterator.
     """
     return_type = returns.base_type
@@ -108,10 +108,10 @@ def default_decoder(returns: ReturnInfo, *, is_async: bool) -> Decoder | None:
 
 
 def error_adapter(error_model: Any) -> TypeAdapter[Any] | None:
-    """Return the ``TypeAdapter`` for ``error_model=``, or ``None`` without one.
+    """Return the `TypeAdapter` for `error_model=`, or `None` without one.
 
     Raises:
-        DefinitionError: If Pydantic can't validate ``error_model``.
+        DefinitionError: If Pydantic can't validate `error_model`.
     """
     if error_model is None:
         return None
@@ -166,11 +166,11 @@ def _aevents(response: Response) -> AsyncIterator[ServerSentEvent]:
 
 
 def _stream_decoder(item: Any, *, is_async: bool) -> Decoder:
-    """Return ``item``'s stream decoder, raising ``DefinitionError`` if none.
+    """Return `item`'s stream decoder, raising `DefinitionError` if none.
 
     There's none when the annotation has no item type, or one ClientX doesn't
     stream by itself. Items are compared by identity, as an unhashable one,
-    such as ``Annotated`` with unhashable metadata, can't be a dict key.
+    such as `Annotated` with unhashable metadata, can't be a dict key.
     """
     iterator = "AsyncIterator" if is_async else "Iterator"
     if item is None:
@@ -195,22 +195,22 @@ _ASYNC_STREAM_DECODERS: tuple[tuple[type, Decoder], ...] = (
 
 # --- Errors for 4xx and 5xx ---------------------------------------------------
 def raise_for_status(response: Response, *, error_model: Any = None) -> Response:
-    """Return ``response``, or raise ``StatusError`` if it failed.
+    """Return `response`, or raise `StatusError` if it failed.
 
-    For a response no endpoint raised for, such as an ``httpx2.Auth`` flow's
+    For a response no endpoint raised for, such as an `httpx2.Auth` flow's
     login, so it raises what an endpoint would. It raises wherever
-    httpx2's ``response.raise_for_status()`` does, for any status but 2xx, with
-    the same message. ``error_model``, as for an endpoint's ``error_model=``,
+    httpx2's `response.raise_for_status()` does, for any status but 2xx, with
+    the same message. `error_model`, as for an endpoint's `error_model=`,
     such as a model or a union of models, decodes the JSON body into the
-    error's ``body``. A body that doesn't fit leaves ``body`` as ``None``, with
-    the ``ValidationError`` as the error's ``__cause__``.
+    error's `body`. A body that doesn't fit leaves `body` as `None`, with
+    the `ValidationError` as the error's `__cause__`.
 
     Raises:
         StatusError: If the status isn't 2xx.
-        DefinitionError: If Pydantic can't validate ``error_model``.
-        httpx2.ResponseNotRead: If the status isn't 2xx, ``error_model`` is
+        DefinitionError: If Pydantic can't validate `error_model`.
+        httpx2.ResponseNotRead: If the status isn't 2xx, `error_model` is
             given and the body isn't read, as in an auth flow without
-            ``requires_response_body = True``.
+            `requires_response_body = True`.
     """
     adapter = _cached_error_adapter(error_model)
     _raise_status_error(response, adapter)
@@ -218,7 +218,7 @@ def raise_for_status(response: Response, *, error_model: Any = None) -> Response
 
 
 def _cached_error_adapter(error_model: Any) -> TypeAdapter[Any] | None:
-    """Return ``error_adapter(error_model)``, built once per hashable model."""
+    """Return `error_adapter(error_model)`, built once per hashable model."""
     try:
         hash(error_model)
     except TypeError:  # Such as Annotated with unhashable metadata.
@@ -230,9 +230,9 @@ _error_adapter_cache = cache(error_adapter)
 
 
 def raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
-    """Raise ``StatusError`` for a 4xx or 5xx ``response``.
+    """Raise `StatusError` for a 4xx or 5xx `response`.
 
-    The caller checks ``response.is_error`` first: called on a 3xx this would
+    The caller checks `response.is_error` first: called on a 3xx this would
     raise, and on a successful streamed response it would read the body the
     decoder should stream. The body is read, so the error keeps it, and the
     response is closed, so a streamed one frees its connection. For a response
@@ -246,9 +246,9 @@ def raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> 
 
 
 async def araise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
-    """Raise ``StatusError`` for a 4xx or 5xx async ``response``.
+    """Raise `StatusError` for a 4xx or 5xx async `response`.
 
-    See ``raise_status_error``.
+    See `raise_status_error`.
     """
     try:
         await response.aread()
@@ -258,10 +258,10 @@ async def araise_status_error(response: Response, adapter: TypeAdapter[Any] | No
 
 
 def _raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) -> None:
-    """Raise ``StatusError`` for a read 4xx or 5xx ``response``.
+    """Raise `StatusError` for a read 4xx or 5xx `response`.
 
-    httpx2's own ``raise_for_status`` writes the message, so it's the same as a
-    plain ``httpx2.HTTPStatusError``'s.
+    httpx2's own `raise_for_status` writes the message, so it's the same as a
+    plain `httpx2.HTTPStatusError`'s.
     """
     try:
         response.raise_for_status()
@@ -274,10 +274,10 @@ def _raise_status_error(response: Response, adapter: TypeAdapter[Any] | None) ->
 
 
 def _error_body(response: Response, adapter: TypeAdapter[Any] | None) -> tuple[Any, ValidationError | None]:
-    """Return ``response``'s body decoded by ``adapter``, and why not.
+    """Return `response`'s body decoded by `adapter`, and why not.
 
-    The body is ``None`` without an adapter, and with the ``ValidationError``
-    when it doesn't fit, which becomes the ``StatusError``'s ``__cause__``.
+    The body is `None` without an adapter, and with the `ValidationError`
+    when it doesn't fit, which becomes the `StatusError`'s `__cause__`.
     """
     if adapter is None:
         return None, None
@@ -289,16 +289,16 @@ def _error_body(response: Response, adapter: TypeAdapter[Any] | None) -> tuple[A
 
 # --- Decoding a response ------------------------------------------------------
 def decode(decoder: Decoder | None, response: Response, *, stream: bool) -> object:
-    """Return a ``def`` endpoint's result: ``decoder``'s output, or ``None``.
+    """Return a `def` endpoint's result: `decoder`'s output, or `None`.
 
-    For a streamed response, ``decoder`` returns an iterator. The response is
+    For a streamed response, `decoder` returns an iterator. The response is
     closed if the decoder raises, and otherwise when iteration finishes, stops
     early, or fails.
 
     Args:
-        decoder: The endpoint's decoder, or ``None`` for an endpoint that
+        decoder: The endpoint's decoder, or `None` for an endpoint that
             returns nothing.
-        response: The response, read already unless ``stream`` is true.
+        response: The response, read already unless `stream` is true.
         stream: Whether the response was sent in streaming mode.
     """
     if decoder is None:
@@ -314,10 +314,10 @@ def decode(decoder: Decoder | None, response: Response, *, stream: bool) -> obje
 
 
 def _close_when_done(items: Iterable[object], response: Response) -> Iterator[object]:
-    """Yield from ``items``, then close ``response`` however iteration ends.
+    """Yield from `items`, then close `response` however iteration ends.
 
-    The ``finally`` block runs on exhaustion, on an exception, and when the
-    generator is closed (explicitly, or by a ``for`` loop that breaks early). An
+    The `finally` block runs on exhaustion, on an exception, and when the
+    generator is closed (explicitly, or by a `for` loop that breaks early). An
     iterator that's never started, or is kept alive, stays open until it's
     closed or garbage-collected.
     """
@@ -328,7 +328,7 @@ def _close_when_done(items: Iterable[object], response: Response) -> Iterator[ob
 
 
 async def adecode(decoder: Decoder | None, response: Response, *, stream: bool) -> object:
-    """Return an ``async def`` endpoint's result, as ``decode`` does.
+    """Return an `async def` endpoint's result, as `decode` does.
 
     A stream is an async iterator.
     """
@@ -345,10 +345,10 @@ async def adecode(decoder: Decoder | None, response: Response, *, stream: bool) 
 
 
 async def _aclose_when_done(items: AsyncIterable[object], response: Response) -> AsyncIterator[object]:
-    """Yield from ``items``, then close them and ``response``.
+    """Yield from `items`, then close them and `response`.
 
     The exit stack closes them on exhaustion, on an exception, and when the
-    iterator is closed with ``aclose()``. If the caller stops iterating without
+    iterator is closed with `aclose()`. If the caller stops iterating without
     closing it, the event loop closes it when it's garbage-collected (the async
     generator finalizer hook).
     """

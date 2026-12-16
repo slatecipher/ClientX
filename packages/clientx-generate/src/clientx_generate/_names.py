@@ -13,16 +13,16 @@ MODEL_NAMES = frozenset(dir(BaseModel))
 # Types a field could be named after, hiding them from the annotations after it
 # in its class.
 TYPE_NAMES = frozenset({"bool", "bytes", "date", "datetime", "dict", "float", "int", "list", "str", "time", "uuid"})
-# The run's own words written in mixed case, from the config's ``words``, which
-# are kept whole rather than split at each capital: with ``UniFi``,
-# ``getUniFiDevices`` is ``get_unifi_devices``, not ``get_uni_fi_devices``.
+# The run's own words written in mixed case, from the config's `words`, which
+# are kept whole rather than split at each capital: with `UniFi`,
+# `getUniFiDevices` is `get_unifi_devices`, not `get_uni_fi_devices`.
 # None are built in, as which are words depends on the API.
 KNOWN_WORDS: ContextVar[re.Pattern[str] | None] = ContextVar("KNOWN_WORDS", default=None)
 
 
 @contextmanager
 def known_words(extra: Iterable[str]) -> Generator[None]:
-    """Keep ``extra`` whole in names until it exits."""
+    """Keep `extra` whole in names until it exits."""
     alternatives = sorted(set(extra), key=len, reverse=True)
     pattern = re.compile(f"({'|'.join(map(re.escape, alternatives))})(?![a-z])") if alternatives else None
     token = KNOWN_WORDS.set(pattern)
@@ -40,14 +40,14 @@ def words(name: str) -> list[str]:
 
 
 def split(name: str) -> list[str]:
-    """Split ``name`` at each capital, keeping no word whole."""
+    """Split `name` at each capital, keeping no word whole."""
     name = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
     name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", name)
     return [word.lower() for word in re.split(r"[^A-Za-z0-9]+", name) if word]
 
 
 def snake(name: str) -> str:
-    """Return a lowercase identifier, with ``_`` after a keyword."""
+    """Return a lowercase identifier, with `_` after a keyword."""
     result = "_".join(words(name)) or "value"
     if result[0].isdigit():
         result = f"n{result}"
@@ -55,18 +55,18 @@ def snake(name: str) -> str:
 
 
 def pascal(name: str) -> str:
-    # A class name keeps a known word's capitals: ``UniFi``, not ``Unifi``.
+    # A class name keeps a known word's capitals: `UniFi`, not `Unifi`.
     result = "".join(word.capitalize() for word in split(name)) or "Value"
     return f"N{result}" if result[0].isdigit() else result
 
 
 def tag_name(tag: str) -> str:
-    """Return ``tag`` without a parenthetical, such as ``Access Control``."""
+    """Return `tag` without a parenthetical, such as `Access Control`."""
     return re.sub(r"\s*\([^)]*\)", "", tag).strip() or tag
 
 
 def unique(name: str, *, taken: set[str]) -> str:
-    """Return ``name``, numbered if it's taken, and mark it taken."""
+    """Return `name`, numbered if it's taken, and mark it taken."""
     candidate, number = name, 2
     while candidate in taken:
         candidate, number = f"{name}{number}", number + 1
@@ -75,7 +75,7 @@ def unique(name: str, *, taken: set[str]) -> str:
 
 
 def field_name(name: str) -> str:
-    """Return a name a pydantic model can hold for the wire name ``name``."""
+    """Return a name a pydantic model can hold for the wire name `name`."""
     result = snake(name)
     shadows = result in MODEL_NAMES or result in TYPE_NAMES or result.startswith("model_")
     return f"{result}_" if shadows else result
@@ -90,7 +90,7 @@ def docstring(lines: list[str], *, indent: int) -> str:
             out.append("")
             continue
         first = pad + " " * (len(line) - len(line.lstrip()))
-        # An ``Args:`` entry continues 4 spaces further in, and a list item
+        # An `Args:` entry continues 4 spaces further in, and a list item
         # under its text.
         rest = first + "    " if re.match(r"\s+\w+: ", line) else first
         if line.startswith(("- ", "* ", "+ ")):
@@ -114,7 +114,7 @@ def docstring(lines: list[str], *, indent: int) -> str:
 
 
 def summary_line(text: str) -> str:
-    """Return the first sentence of ``text``, ending with a period."""
+    """Return the first sentence of `text`, ending with a period."""
     first = text.strip().split("\n\n")[0].replace("\n", " ").strip()
     first = re.split(r"(?<=[.!?])\s", first)[0].strip()
     return first if first.endswith((".", "!", "?")) else f"{first}."
@@ -124,17 +124,17 @@ def is_title_case(words: list[str]) -> bool:
     """Return whether a summary's words are Title Case.
 
     Three words at least, and each longer than three letters capitalized, so
-    a short word such as ``of`` or ``to`` can be either.
+    a short word such as `of` or `to` can be either.
     """
     return len(words) >= 3 and all(word[0].isupper() for word in words if len(word) > 3)
 
 
 def sentence_case(summary: str) -> str:
-    """Return a Title Case ``summary`` in sentence case.
+    """Return a Title Case `summary` in sentence case.
 
     Only a summary whose words all start with a capital is changed, and only
-    its plain capitalized words: ``List Devices Pending Adoption.`` is ``List
-    devices pending adoption.``, but ``WiFi`` and ``ACL`` stay.
+    its plain capitalized words: `List Devices Pending Adoption.` is `List
+    devices pending adoption.`, but `WiFi` and `ACL` stay.
     """
     if not is_title_case(re.findall(r"[A-Za-z][\w'-]*", summary)):
         return summary
@@ -143,7 +143,7 @@ def sentence_case(summary: str) -> str:
 
 
 def paragraphs(text: str) -> list[str]:
-    """Return ``text`` as docstring lines: paragraphs, and list items apart.
+    """Return `text` as docstring lines: paragraphs, and list items apart.
 
     HTML tags are dropped, keeping their text, and a Markdown table becomes a
     list, an item per row, so it reads well once wrapped.
@@ -161,7 +161,7 @@ def paragraphs(text: str) -> list[str]:
 def table_start(rows: list[str]) -> int | None:
     """Return the index of a Markdown table's header row, if a block has one.
 
-    A table's header row is followed by its separator row, such as ``|-|-|``.
+    A table's header row is followed by its separator row, such as `|-|-|`.
     """
     start = next((i for i, row in enumerate(rows) if row.startswith("|")), None)
     if start is None or len(rows) < start + 2 or not re.fullmatch(r"\|?[\s:|-]+\|?", rows[start + 1]):

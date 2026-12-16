@@ -14,7 +14,7 @@ class ExampleAPI(ClientX, base_url="https://api.example.com"):
         ...
 
     def find_user(self, user_id: int) -> User | None:
-        """Fetch one user by ID, or ``None`` if there's no such user."""
+        """Fetch one user by ID, or `None` if there's no such user."""
         try:
             return self.user(user_id)
         except StatusError as error:

@@ -1,59 +1,59 @@
 """Check an endpoint's request model when its class is defined.
 
-``Endpoint.set_up_request_plan`` calls ``check_request_model`` right after
-``build_request_model``. The rules read the model's fields, which hold what
+`Endpoint.set_up_request_plan` calls `check_request_model` right after
+`build_request_model`. The rules read the model's fields, which hold what
 routing and calls use: each field's helper mark, alias, type and metadata.
-Each rule is one ``if`` in ``check_request_model``, with the function that
+Each rule is one `if` in `check_request_model`, with the function that
 builds its error next to it.
 
 - Every placeholder in the path needs a parameter of its name.
-- A parameter's type can't be, or hold, a pydantic secret (``SecretStr``,
-  ``SecretBytes``, ``Secret[...]``): pydantic dumps one as ``"**********"``,
-  so the API would get the stars. Credentials go in the client's ``auth=``.
+- A parameter's type can't be, or hold, a pydantic secret (`SecretStr`,
+  `SecretBytes`, `Secret[...]`): pydantic dumps one as `"**********"`,
+  so the API would get the stars. Credentials go in the client's `auth=`.
   A model's own secret fields are its author's to serialize.
-- A model's field can't have a helper or ``Send``: the parameter's helper
+- A model's field can't have a helper or `Send`: the parameter's helper
   decides where all of its fields go.
-- A parameter that fills a placeholder takes no helper but ``Url()``, no
-  alias, since it's matched to its placeholder by name, no ``Send``, and a
-  type that can't be ``None``, which would always fail at the call, and that
+- A parameter that fills a placeholder takes no helper but `Url()`, no
+  alias, since it's matched to its placeholder by name, no `Send`, and a
+  type that can't be `None`, which would always fail at the call, and that
   dumps to a plain value.
 - A parameter that fills a placeholder can't have a default when the
-  endpoint's ``dump_options=`` sets ``exclude_unset`` or ``exclude_defaults``:
+  endpoint's `dump_options=` sets `exclude_unset` or `exclude_defaults`:
   the default would leave it out, and the path can't be filled without it.
 - Every other parameter needs a helper, which says where it goes, and that
-  helper can't be ``Url()``: there's no placeholder for it to fill.
+  helper can't be `Url()`: there's no placeholder for it to fill.
 - A value is judged by what it dumps to, from the model's serialization
-  schema, so a serializer's ``return_type`` counts: a plain value dumps to a
+  schema, so a serializer's `return_type` counts: a plain value dumps to a
   string, number or boolean. The query string and a form take a plain value
   or a list of them, and headers a plain value. A spread model, dataclass or
   mapping is spread into them, each field or value fitting the same way, but
-  a model with ``extra="allow"`` can't be: only its declared fields would be
+  a model with `extra="allow"` can't be: only its declared fields would be
   sent. A
   type whose dump can't be known, such as a class of your own without a
   serializer, raises.
-- A file (``File()``) is ``bytes``, a binary file, or a ``(filename,
-  content[, content_type[, headers]])`` tuple, or a list of them, never
-  ``str``. The raw body (``Body()``) is ``str``, ``bytes``, or a stream of
-  bytes that matches the endpoint: sync for ``def``, async for ``async def``.
-- A ``File()`` or ``Body()`` whose type holds anything but ``str``,
-  ``bytes``, ``None``, tuples, lists and dicts, such as a binary file, a
-  stream or ``Any``, needs ``SkipValidation`` in its annotation, as in
-  ``Annotated[BinaryIO, File(), SkipValidation]``. Pydantic can't validate
-  ``typing``'s IO types, and its dump would wrap a file or stream in an
-  iterator, so such a value is passed on as it is; ``SkipValidation`` says so
-  in the signature. A file tuple such as ``tuple[str, bytes, str]``, or a
+- A file (`File()`) is `bytes`, a binary file, or a `(filename,
+  content[, content_type[, headers]])` tuple, or a list of them, never
+  `str`. The raw body (`Body()`) is `str`, `bytes`, or a stream of
+  bytes that matches the endpoint: sync for `def`, async for `async def`.
+- A `File()` or `Body()` whose type holds anything but `str`,
+  `bytes`, `None`, tuples, lists and dicts, such as a binary file, a
+  stream or `Any`, needs `SkipValidation` in its annotation, as in
+  `Annotated[BinaryIO, File(), SkipValidation]`. Pydantic can't validate
+  `typing`'s IO types, and its dump would wrap a file or stream in an
+  iterator, so such a value is passed on as it is; `SkipValidation` says so
+  in the signature. A file tuple such as `tuple[str, bytes, str]`, or a
   list of them, validates and dumps as it is, so it needs none.
-- A request has one kind of body: JSON, the raw content of one ``Body()``
-  parameter, or a form of ``Form()`` and ``File()`` parameters.
+- A request has one kind of body: JSON, the raw content of one `Body()`
+  parameter, or a form of `Form()` and `File()` parameters.
 - Two values sent to one argument under one key clash, as httpx2 would keep
   only one, but files, which repeat the field. Header names compare
   case-insensitively, and must be ASCII. A key is the alias, or else the
-  name, a header's ``_`` sent as ``-``; a spread model or dataclass sends each
+  name, a header's `_` sent as `-`; a spread model or dataclass sends each
   field under its own. A spread mapping's keys, and those of a model with its
   own model serializer, exist only at the call, so the builder checks them.
 
-The rules read each field's serialization schema, from ``request_schema``, and
-its keys through the helpers in ``_request_schema``, which the routes share.
+The rules read each field's serialization schema, from `request_schema`, and
+its keys through the helpers in `_request_schema`, which the routes share.
 """
 
 from collections.abc import AsyncIterable, Collection, Iterable, Mapping, Sequence
@@ -141,12 +141,12 @@ def check_request_model(
     is_async: bool,
     dump_options: DumpOptions,
 ) -> None:
-    """Raise ``DefinitionError`` at the first rule the model breaks.
+    """Raise `DefinitionError` at the first rule the model breaks.
 
-    ``path_template`` is the endpoint's final path, a resource's prefix joined
-    on; ``schema`` is the model's, from ``request_schema``; ``is_async`` says
-    whether the endpoint is ``async def``, which a streamed body must match;
-    and ``dump_options`` are the endpoint's. The rules are in the module
+    `path_template` is the endpoint's final path, a resource's prefix joined
+    on; `schema` is the model's, from `request_schema`; `is_async` says
+    whether the endpoint is `async def`, which a streamed body must match;
+    and `dump_options` are the endpoint's. The rules are in the module
     docstring.
     """
     placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
@@ -184,8 +184,8 @@ def check_request_model(
 class _Parameters:
     """What the parameters outside the path are checked for together.
 
-    ``check_request_model`` adds each in its one pass, then asks for the first
-    error: more than one kind of body, more than one ``Body()``, then a key that
+    `check_request_model` adds each in its one pass, then asks for the first
+    error: more than one kind of body, more than one `Body()`, then a key that
     can't be sent or that clashes.
     """
 
@@ -214,9 +214,9 @@ class _Parameters:
 
 # --- Helpers and Send on a model's fields -------------------------------------
 def _find_marked_model_field_error(name: str, field_info: FieldInfo) -> DefinitionError | None:
-    """Return the error for a helper or ``Send`` on a model's field, if any.
+    """Return the error for a helper or `Send` on a model's field, if any.
 
-    Each arm of a union is checked, so ``Filters | None`` counts.
+    Each arm of a union is checked, so `Filters | None` counts.
     """
     for arm in union_arms(field_info.annotation):
         cls = class_of(arm)
@@ -251,7 +251,7 @@ def _find_secret_error(name: str, field_info: FieldInfo) -> DefinitionError | No
 def _unfilled_placeholder_error(path_template: str, missing: list[PathPlaceholder]) -> DefinitionError:
     """Return the error for placeholders no parameter is named after.
 
-    They're listed in path order, as written, ``{name:path}`` included.
+    They're listed in path order, as written, `{name:path}` included.
     """
     if len(missing) == 1:
         (placeholder,) = missing
@@ -326,8 +326,8 @@ def _missing_helper_error(name: str, field_info: FieldInfo) -> DefinitionError:
 def _example(name: str, annotation: Any) -> str:
     """Return the parameter with the helper it most likely needs, for a message.
 
-    That's ``Query()`` for a plain value, or a parameter without an annotation,
-    and ``Json()`` for anything else.
+    That's `Query()` for a plain value, or a parameter without an annotation,
+    and `Json()` for anything else.
     """
     if annotation is Any:
         return f"{name}: Annotated[str, Query()]"
@@ -389,7 +389,7 @@ def _find_spread_field_error(
     Each field of a spread model or dataclass, computed fields included, or
     each value of a mapping, is sent under its own key, so it must fit as a
     parameter would. A model with its own model serializer decides its keys at
-    the call, so it isn't checked. A model with ``extra="allow"`` raises: its
+    the call, so it isn't checked. A model with `extra="allow"` raises: its
     extra fields would be dropped.
     """
     cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
@@ -441,12 +441,12 @@ def _judge(
 ) -> Literal["fits", "unknown", "doesn't fit"]:
     """Return whether a value dumps to a plain value, or a list of them.
 
-    The schema decides, so a serializer's ``return_type`` counts. Where the
-    schema can't tell, as for ``Collection[str]``, which pydantic only checks
-    with ``isinstance``, the type does: ``unknown`` only if neither can, such
-    as for a class of your own. A serializer in the type, ``metadata``
+    The schema decides, so a serializer's `return_type` counts. Where the
+    schema can't tell, as for `Collection[str]`, which pydantic only checks
+    with `isinstance`, the type does: `unknown` only if neither can, such
+    as for a class of your own. A serializer in the type, `metadata`
     included, rules the type out: what it returns is unknown without a
-    ``return_type``.
+    `return_type`.
     """
     if has_unknown_schema(schema):
         has_serializer = contains_metadata(annotation, _is_serializer) or any(_is_serializer(meta) for meta in metadata)
@@ -463,7 +463,7 @@ def _fits_by_type(annotation: Any, *, lists: bool) -> bool:
 def _is_collection_of_plain(annotation: Any) -> bool:
     """Return whether the type is a collection of plain values.
 
-    ``str``, ``bytes`` and mappings are collections too, but not of values.
+    `str`, `bytes` and mappings are collections too, but not of values.
     """
     cls = class_of(annotation)
     if cls is None or not issubclass(cls, Collection) or issubclass(cls, str | bytes | bytearray | Mapping):
@@ -478,8 +478,8 @@ def _is_serializer(meta: object) -> bool:
 def _unknown_dump_error(source: str) -> DefinitionError:
     """Return the error for a value whose dump can't be known.
 
-    ``source`` says where it comes from: ``"parameter 'pet'"`` or ``"field
-    'owner' of parameter 'filters'"``.
+    `source` says where it comes from: `"parameter 'pet'"` or `"field
+    'owner' of parameter 'filters'"`.
     """
     return DefinitionError(
         f"{source.capitalize()} has a type ClientX can't tell the dumped form of, such as a class of your own "
@@ -489,7 +489,7 @@ def _unknown_dump_error(source: str) -> DefinitionError:
 
 
 def _send_of(field_info: FieldInfo) -> Send:
-    """Return the field's ``Send``, or an empty one; the last one wins."""
+    """Return the field's `Send`, or an empty one; the last one wins."""
     return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
 
 
@@ -500,8 +500,8 @@ def _find_file_or_body_error(
     """Return the error for a file or raw body that can't be sent, if any.
 
     The schema can't describe files or streams, so this reads the type itself.
-    A type that isn't a file or raw body at all, such as ``Path``, is reported
-    before a missing ``SkipValidation``, as that error says more.
+    A type that isn't a file or raw body at all, such as `Path`, is reported
+    before a missing `SkipValidation`, as that error says more.
     """
     if argument not in {HttpxArgument.FILES, HttpxArgument.CONTENT}:
         return None
@@ -527,10 +527,10 @@ def _find_file_or_body_error(
 
 
 def _skips_validation(field_info: FieldInfo) -> bool:
-    """Return whether the field has ``SkipValidation`` in its annotation.
+    """Return whether the field has `SkipValidation` in its annotation.
 
-    ``Annotated[T, SkipValidation]`` adds the class itself to the metadata, and
-    ``SkipValidation[T]`` an instance of it.
+    `Annotated[T, SkipValidation]` adds the class itself to the metadata, and
+    `SkipValidation[T]` an instance of it.
     """
     # Pydantic declares SkipValidation as an Annotated alias for type checkers,
     # but at runtime it's a class, which isinstance needs.
@@ -550,9 +550,9 @@ def _missing_skip_validation_error(name: str, argument: HttpxArgument) -> Defini
 def _is_list_of_files(annotation: Any) -> bool:
     """Return whether the type is a collection of files, sent under one field.
 
-    A tuple is one file, ``(filename, content)``, so it isn't a collection
-    here; nor are ``str``, ``bytes`` and mappings. A bare collection's items
-    count as ``Any``.
+    A tuple is one file, `(filename, content)`, so it isn't a collection
+    here; nor are `str`, `bytes` and mappings. A bare collection's items
+    count as `Any`.
     """
     cls = class_of(annotation)
     if cls is None or not issubclass(cls, Collection):
@@ -565,9 +565,9 @@ def _is_list_of_files(annotation: Any) -> bool:
 def _find_wrong_stream_error(name: str, arms: list[Any], *, is_async: bool) -> DefinitionError | None:
     """Return the error for a stream the endpoint's client can't send, if any.
 
-    httpx2 raises at the call otherwise: a sync ``Client`` can't send an async
-    iterable, and an ``AsyncClient`` can't send a sync one, a ``list[bytes]``
-    included. ``str`` and ``bytes`` fit both.
+    httpx2 raises at the call otherwise: a sync `Client` can't send an async
+    iterable, and an `AsyncClient` can't send a sync one, a `list[bytes]`
+    included. `str` and `bytes` fit both.
     """
     for arm in arms:
         cls = class_of(arm)
@@ -624,8 +624,8 @@ def _sent_keys(name: str, field_info: FieldInfo, argument: HttpxArgument) -> lis
 def _find_key_error(keys: list[tuple[HttpxArgument, str, str]]) -> DefinitionError | None:
     """Return the error for a key that can't be sent or that clashes, if any.
 
-    ``keys`` are each ``(argument, key, source)``, in parameter order. httpx2
-    sends a header name as ASCII, and would raise ``UnicodeEncodeError`` at
+    `keys` are each `(argument, key, source)`, in parameter order. httpx2
+    sends a header name as ASCII, and would raise `UnicodeEncodeError` at
     the call; a Python name can be any letter.
     """
     # Each (argument, compared key) seen so far, to its source and key.

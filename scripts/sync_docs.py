@@ -9,11 +9,11 @@ the block that shows it:
     ...the file's contents...
     ```
 
-A YAML file, such as an OpenAPI spec, goes in a ``yaml`` block the same way.
-The generator, ``packages/clientx-generate/``, keeps its own guide and samples
-the same way: a page's markers name files in its own package's ``docs_src/``.
+A YAML file, such as an OpenAPI spec, goes in a `yaml` block the same way.
+The generator, `packages/clientx-generate/`, keeps its own guide and samples
+the same way: a page's markers name files in its own package's `docs_src/`.
 
-Run it with ``make docs`` after changing a sample. ``test/test_docs.py`` fails
+Run it with `make docs` after changing a sample. `test/test_docs.py` fails
 while a block differs from its file.
 """
 
@@ -38,7 +38,7 @@ def synced(page: Path) -> str:
     """Return a page's text with each marked block replaced by its file.
 
     Raises:
-        ValueError: If a marker isn't followed by a ``python`` block, or names
+        ValueError: If a marker isn't followed by a `python` block, or names
             a file that doesn't exist.
     """
     lines = page.read_text().splitlines()

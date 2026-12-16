@@ -1,6 +1,6 @@
 """The HTTP verb decorators that turn a client's methods into endpoints.
 
-Use them as ``@method.get("/users")``.
+Use them as `@method.get("/users")`.
 """
 
 from clientx._method import Method

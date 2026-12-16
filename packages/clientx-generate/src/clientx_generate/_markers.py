@@ -3,11 +3,11 @@
 The generator renders code as text before it knows two things, so it marks
 them in the text and resolves them once it does:
 
-- ``⟦Name⟧``, a reference to a definition. Once every endpoint is rendered,
+- `⟦Name⟧`, a reference to a definition. Once every endpoint is rendered,
   the generator collects the names each piece of code refers to, to place each
   model in a module and to write the imports, then writes the names bare.
-- ``⟪closed¦open⟫``, a type with a closed and an open form: an enum as
-  ``Literal["a", "b"]`` or ``Literal["a", "b"] | str``, and a discriminated
+- `⟪closed¦open⟫`, a type with a closed and an open form: an enum as
+  `Literal["a", "b"]` or `Literal["a", "b"] | str`, and a discriminated
   union without or with a variant for a tag it doesn't know. What's sent is
   closed and what's received open, so a value the API adds later decodes. A
   parameter is closed and a return type open; a model is open if a response
@@ -25,7 +25,7 @@ CHOICE = re.compile("⟪([^¦⟫]*)¦([^⟫]*)⟫")
 
 
 def reference(name: str) -> str:
-    """Return a marked reference to the definition ``name``."""
+    """Return a marked reference to the definition `name`."""
     return f"⟦{name}⟧"
 
 
@@ -35,25 +35,25 @@ def choice(closed: str, *, open_: str) -> str:
 
 
 def has_choice(text: str) -> bool:
-    """Return whether ``text`` holds a type with two forms."""
+    """Return whether `text` holds a type with two forms."""
     return "⟪" in text
 
 
 def references(text: str) -> list[str]:
-    """Return the names ``text`` refers to, in order, with repeats."""
+    """Return the names `text` refers to, in order, with repeats."""
     return REFERENCE.findall(text)
 
 
 def bare(text: str) -> str:
-    """Return ``text`` with its references written as plain names."""
+    """Return `text` with its references written as plain names."""
     return REFERENCE.sub(r"\1", text)
 
 
 def closed_enums(text: str) -> str:
-    """Return ``text`` with each type in its closed form, for what's sent."""
+    """Return `text` with each type in its closed form, for what's sent."""
     return CHOICE.sub(r"\1", text)
 
 
 def open_enums(text: str) -> str:
-    """Return ``text`` with each type in its open form, for what's received."""
+    """Return `text` with each type in its open form, for what's received."""
     return CHOICE.sub(r"\2", text)

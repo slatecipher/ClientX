@@ -1,4 +1,4 @@
-"""The ``clientx`` command."""
+"""The `clientx` command."""
 
 import shutil
 import subprocess  # noqa: S404 - runs ruff, found on PATH, on files it wrote
@@ -107,9 +107,9 @@ def generate(  # noqa: PLR0913 - one per option
 
 
 def _check_output(output: Path) -> None:
-    """Raise ``click.ClickException`` unless ``output`` is safe to write to.
+    """Raise `click.ClickException` unless `output` is safe to write to.
 
-    It is when it doesn't exist, is empty, or holds a ``_generated/`` folder
+    It is when it doesn't exist, is empty, or holds a `_generated/` folder
     this command wrote, which is all a run replaces: so a mistyped path can't
     delete a folder, or scatter files into one.
     """
@@ -123,9 +123,9 @@ def _check_output(output: Path) -> None:
 
 
 def _report(generator: Generator, *, strict: bool) -> None:
-    """Print what was left out; raise if ``strict`` and an operation was.
+    """Print what was left out; raise if `strict` and an operation was.
 
-    A left-out optional parameter is a warning, even with ``strict``: the
+    A left-out optional parameter is a warning, even with `strict`: the
     operation is still generated, and the warning names what's missing.
     """
     label = "error: can't generate" if strict else "warning: skipped"
@@ -144,7 +144,7 @@ def _report(generator: Generator, *, strict: bool) -> None:
 
 
 def _format(paths: list[Path]) -> None:
-    """Format ``paths`` with ruff if it's installed, else leave them as is."""
+    """Format `paths` with ruff if it's installed, else leave them as is."""
     ruff = shutil.which("ruff")
     if ruff is None:
         return

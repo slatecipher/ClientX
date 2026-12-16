@@ -1,7 +1,7 @@
 """Mount a resource on a client, imported the first time it's used.
 
-``lazy_resource`` returns a ``_LazyResource``, a descriptor that counts as a
-mounted resource, so the client's names are checked and ``list_tools`` walks
+`lazy_resource` returns a `_LazyResource`, a descriptor that counts as a
+mounted resource, so the client's names are checked and `list_tools` walks
 it. The checks that walk a client's mounts when it's defined skip it, as its
 module isn't imported yet. On first use it imports the class, mounts an
 instance on the client class in its place, and runs the checks it skipped: the
@@ -20,7 +20,7 @@ from clientx.exceptions import DefinitionError
 def lazy_resource(path: str) -> Any:
     """Mount a resource on a client, imported the first time it's used.
 
-    ``path`` names the resource class as ``"package.module:ClassName"``. A
+    `path` names the resource class as `"package.module:ClassName"`. A
     client with many resources then imports only those a program uses::
 
         if TYPE_CHECKING:
@@ -30,13 +30,13 @@ def lazy_resource(path: str) -> Any:
             users: "Users" = lazy_resource("shop._resources.users:Users")
 
     The annotation gives type checkers the resource's type. On first use the
-    resource is mounted as ``users = Users()`` would have been, and checked as
-    the client's mounts were when it was defined, so a wrong ``path``, a
+    resource is mounted as `users = Users()` would have been, and checked as
+    the client's mounts were when it was defined, so a wrong `path`, a
     resource of the other kind, or a resource it declares that the client
-    doesn't mount raises ``DefinitionError`` then.
+    doesn't mount raises `DefinitionError` then.
 
     Raises:
-        DefinitionError: If ``path`` isn't ``"module:ClassName"``.
+        DefinitionError: If `path` isn't `"module:ClassName"`.
     """
     module, _, name = path.partition(":")
     if not module or not name.isidentifier():
@@ -63,10 +63,10 @@ def load_lazy_resources(client: type[ClientX | AsyncClientX]) -> None:
 
 
 class _LazyResource:
-    """The descriptor ``lazy_resource`` mounts in place of a resource."""
+    """The descriptor `lazy_resource` mounts in place of a resource."""
 
     # Counts as a mounted resource, as resource classes do, so a mount's name
-    # is checked and ``list_tools`` walks it, which imports it. The checks that
+    # is checked and `list_tools` walks it, which imports it. The checks that
     # walk a client's mounts at class creation skip it: it isn't imported yet.
     __clientx_prefix__: ClassVar[str] = ""
     __clientx_lazy__: ClassVar[bool] = True
@@ -78,7 +78,7 @@ class _LazyResource:
         self.attribute = ""
 
     def __set_name__(self, owner: type[Any], name: str) -> None:
-        """Raise ``DefinitionError`` unless ``owner`` is a client.
+        """Raise `DefinitionError` unless `owner` is a client.
 
         A resource class can be mounted on several clients, so a lazy mount on
         one couldn't be checked against each when it loads.

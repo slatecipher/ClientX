@@ -3,21 +3,21 @@
 - Each operation goes on a resource named after its first tag, or on the client
   when it has none. A resource's prefix is the path segments all its operations
   share, up to the first placeholder. The method is named after the
-  ``operationId``, without the tag's word, unless that leaves a builtin, a
+  `operationId`, without the tag's word, unless that leaves a builtin, a
   keyword, a name already taken, or nothing.
 - Parameters keep their spec order, required ones first. A parameter that isn't
-  required defaults to ``None`` and is left out, so the server applies its own
+  required defaults to `None` and is left out, so the server applies its own
   default, which the docstring mentions. Path placeholders are renamed to the
   Python names. A parameter that repeats an API key security scheme is dropped:
-  credentials go through ``auth=``. A header list, and a query list with
-  ``explode: false``, are ``CommaSeparated[T]``, sent as one comma-joined
+  credentials go through `auth=`. A header list, and a query list with
+  `explode: false`, are `CommaSeparated[T]`, sent as one comma-joined
   value.
 - The request body is JSON when the operation accepts it, else multipart or
-  URL-encoded form fields, else raw ``bytes`` or ``str``. An endpoint with a
-  JSON body has ``dump_options={"exclude_unset": True}``, so a field that was
-  never set isn't sent, and one set to ``None`` is sent as ``null``. An object
+  URL-encoded form fields, else raw `bytes` or `str`. An endpoint with a
+  JSON body has `dump_options={"exclude_unset": True}`, so a field that was
+  never set isn't sent, and one set to `None` is sent as `null`. An object
   in a multipart form is a JSON part. The response is the lowest 2xx code's:
-  its JSON schema, ``str`` for text, ``bytes`` for other content, ``None``
+  its JSON schema, `str` for text, `bytes` for other content, `None`
   without content.
 
 An optional parameter ClientX can't express is left out, with a warning, and
@@ -67,7 +67,7 @@ from clientx_generate._schemas import (
 
 
 class ArgEntry(NamedTuple):
-    """An operation's ``Args:`` entry, such as ``name: The pet's name.``."""
+    """An operation's `Args:` entry, such as `name: The pet's name.`."""
 
     text: str
     # False for one written for a parameter the spec doesn't describe.
@@ -75,9 +75,9 @@ class ArgEntry(NamedTuple):
 
 
 def where_text(where: str, *, wire_name: str) -> str:
-    """Return where a parameter is sent, as an ``Args:`` entry says it."""
+    """Return where a parameter is sent, as an `Args:` entry says it."""
     place = {"path": "path", "query": "query", "header": "header"}[where]
-    return f"Sent as the ``{wire_name}`` {place} parameter."
+    return f"Sent as the `{wire_name}` {place} parameter."
 
 
 @dataclass
@@ -85,7 +85,7 @@ class FormBody:
     """A request body's form: its schema, its kind, and its operation."""
 
     schema: Schema
-    # Each field's ``encoding``, such as ``{"style": "deepObject"}``.
+    # Each field's `encoding`, such as `{"style": "deepObject"}`.
     encoding: dict[str, Schema]
     multipart: bool
     label: str
@@ -102,7 +102,7 @@ def endpoint_options(relative: str, *, operation: Schema, has_json: bool) -> lis
 
 
 def path_first(params: dict[tuple[str, str], Schema], *, path: str) -> dict[tuple[str, str], Schema]:
-    """Return ``params`` with the path's first, in the path's order.
+    """Return `params` with the path's first, in the path's order.
 
     The spec's array can list them in any order, and two in swapped order can
     still type-check, such as two UUIDs.
@@ -119,7 +119,7 @@ def path_first(params: dict[tuple[str, str], Schema], *, path: str) -> dict[tupl
 def is_shared_literal(segments: tuple[str, ...]) -> bool:
     """Return whether every path has the same fixed segment at one place.
 
-    A placeholder (``{id}``) varies, and a custom method (``things:batch``)
+    A placeholder (`{id}`) varies, and a custom method (`things:batch`)
     belongs to its endpoint, so either ends the common prefix.
     """
     return len(set(segments)) == 1 and "{" not in segments[0] and ":" not in segments[0]
@@ -131,15 +131,15 @@ def is_number(value: Any) -> bool:
 
 
 def declares_array(schema: Schema) -> bool:
-    """Return whether a schema's type is ``array``, alone or in a list."""
+    """Return whether a schema's type is `array`, alone or in a list."""
     types = schema.get("type")
     return types == "array" or (isinstance(types, list) and "array" in types)
 
 
 def needs_alias(python_name: str, *, wire_name: str, where: str) -> bool:
-    """Return whether a query or header parameter needs ``alias=``.
+    """Return whether a query or header parameter needs `alias=`.
 
-    ``Header()`` sends a name with dashes for underscores, and header names
+    `Header()` sends a name with dashes for underscores, and header names
     are case-insensitive, so only another spelling needs one; a query name
     must match exactly.
     """
@@ -148,7 +148,7 @@ def needs_alias(python_name: str, *, wire_name: str, where: str) -> bool:
 
 
 def common_prefix(paths: list[str]) -> str:
-    """Return the path segments all ``paths`` share, up to a placeholder."""
+    """Return the path segments all `paths` share, up to a placeholder."""
     split = [path.strip("/").split("/") for path in paths]
     shared: list[str] = []
     for segments in zip(*split, strict=False):
@@ -166,9 +166,9 @@ class Operations(Schemas):
     """A spec's operations, as endpoint methods."""
 
     def __init__(self, spec: Schema, *, method_names: dict[str, str] | None = None) -> None:
-        """Read ``spec``; ``method_names`` maps an ``operationId`` to its name.
+        """Read `spec`; `method_names` maps an `operationId` to its name.
 
-        Raise ``UnsupportedError`` if a method name isn't an identifier.
+        Raise `UnsupportedError` if a method name isn't an identifier.
         """
         super().__init__(spec)
         self.method_names = method_names or {}
@@ -179,7 +179,7 @@ class Operations(Schemas):
         # ClientX can't express, and the operations it's left out of.
         self.dropped: dict[str, list[str]] = {}
         # The (where, lowercase name) of each API key scheme's parameter, which
-        # an operation doesn't repeat: credentials go through ``auth=``.
+        # an operation doesn't repeat: credentials go through `auth=`.
         self.credential_params = {
             (scheme.get("in", ""), scheme["name"].lower())
             for scheme in map(self.resolve, self.components("securitySchemes").values())
@@ -198,7 +198,7 @@ class Operations(Schemas):
     def shared_prefix(self) -> str:
         """Return the path segments every operation shares, for the base URL.
 
-        As llms.txt's rule 6 says, an API-wide prefix such as ``/v1`` belongs in
+        As llms.txt's rule 6 says, an API-wide prefix such as `/v1` belongs in
         the base URL, so resource prefixes don't each repeat it. Only with an
         absolute server URL to put it on, and only if every path is longer.
         """
@@ -219,9 +219,9 @@ class Operations(Schemas):
         prefix: str,
         name: str,
     ) -> list[str]:
-        """Return an endpoint's lines, or raise ``UnsupportedError``."""
+        """Return an endpoint's lines, or raise `UnsupportedError`."""
         # Inline models are named after the operationId, which is unique in
-        # the spec, so two resources' ``create`` don't number their models.
+        # the spec, so two resources' `create` don't number their models.
         context = pascal(operation.get("operationId") or name)
         taken = {"self"}
         args_doc: list[ArgEntry] = []
@@ -291,7 +291,7 @@ class Operations(Schemas):
     ) -> tuple[str, str, bool]:
         """Return a parameter's Python name, line, and whether it's required.
 
-        Raise ``UnsupportedError`` for a parameter ClientX can't send.
+        Raise `UnsupportedError` for a parameter ClientX can't send.
         """
         if where == "cookie":
             raise UnsupportedError(f"cookie parameter {wire_name!r}")
@@ -326,7 +326,7 @@ class Operations(Schemas):
         return python_name, f"{python_name}: Annotated[{annotation}, {helper}({', '.join(options)})] = None", False
 
     def parameter_annotation(self, where: str, *, wire_name: str, param: Schema, schema: Schema, context: str) -> str:
-        """Return a parameter's annotation, ``CommaSeparated`` if joined."""
+        """Return a parameter's annotation, `CommaSeparated` if joined."""
         if where != "path" and self.is_joined_list(where, wire_name=wire_name, param=param, schema=schema):
             return f"CommaSeparated[{self.type_of(schema.get('items', {}), context=f'{context}Item', refs=set())}]"
         return self.type_of(param.get("schema", {}), context=context, refs=set())
@@ -334,9 +334,9 @@ class Operations(Schemas):
     def is_joined_list(self, where: str, *, wire_name: str, param: Schema, schema: Schema) -> bool:
         """Return whether a list parameter is sent as one comma-joined value.
 
-        A header list always is (``style: simple``), and so is a query list
-        with ``explode: false``. Raise ``UnsupportedError`` for a query list
-        joined another way, such as ``spaceDelimited``: sending it repeated
+        A header list always is (`style: simple`), and so is a query list
+        with `explode: false`. Raise `UnsupportedError` for a query list
+        joined another way, such as `spaceDelimited`: sending it repeated
         would ask the server for something else.
         """
         if not declares_array(schema):
@@ -397,13 +397,13 @@ class Operations(Schemas):
     def json_body(self, raw: Schema, *, context: str, taken: set[str]) -> tuple[str, str]:
         """Return a JSON body's Python name and annotation.
 
-        Raise ``UnsupportedError`` for a body that's a single plain value.
+        Raise `UnsupportedError` for a body that's a single plain value.
         """
         schema = self.resolve(raw)
         if schema.get("type") in ("string", "integer", "number", "boolean") or "enum" in schema:
             raise UnsupportedError("a JSON body that's a single plain value")
-        # Always ``body``: a schema's name can say little, or mislead, such as
-        # ``acl_rule_update`` on a create.
+        # Always `body`: a schema's name can say little, or mislead, such as
+        # `acl_rule_update` on a create.
         python_name = unique("body", taken=taken)
         return python_name, self.type_of(raw, context=f"{context}Request", refs=set())
 
@@ -459,7 +459,7 @@ class Operations(Schemas):
         """Return a form's fields, required as the schema says, not the body.
 
         A field that holds an object is a JSON part of a multipart form. A
-        URL-encoded form would flatten it into keys such as ``address[city]``,
+        URL-encoded form would flatten it into keys such as `address[city]`,
         which ClientX doesn't send: it's left out, or the operation skipped if
         it's required.
         """
@@ -507,9 +507,9 @@ class Operations(Schemas):
             labels.append(label)
 
     def holds_object(self, raw: Schema, *, seen: frozenset[str] = frozenset()) -> bool:
-        """Return whether a value of ``raw`` can be or contain an object.
+        """Return whether a value of `raw` can be or contain an object.
 
-        Unions and list items count, so ``dict[str, str] | Literal[""]`` or a
+        Unions and list items count, so `dict[str, str] | Literal[""]` or a
         list of models does; a reference to an enum doesn't.
         """
         if (ref := self.schema_ref(raw)) is not None:
@@ -540,9 +540,9 @@ class Operations(Schemas):
         return "bytes"
 
     def method_name(self, operation: Schema, *, verb: str, path: str, tag: str | None, taken: set[str]) -> str:
-        """Return an operation's method name, the one ``methods`` gives first.
+        """Return an operation's method name, the one `methods` gives first.
 
-        Raise ``UnsupportedError`` if the name ``methods`` gives is taken, or
+        Raise `UnsupportedError` if the name `methods` gives is taken, or
         is one the class has already.
         """
         reserved = BUILTIN_NAMES | (RESOURCE_NAMES if tag else CLIENT_NAMES)

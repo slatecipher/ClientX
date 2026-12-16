@@ -1,23 +1,23 @@
 """Tell what a parameter's type is: a plain value, a file, a model, and so on.
 
-The rules (``_request_rules``) and routes (``_request_routes``) ask these about
+The rules (`_request_rules`) and routes (`_request_routes`) ask these about
 a parameter's annotation, or a part of it, when the class is defined. Each
-takes one type, ``Annotated`` and ``type`` aliases unwrapped where it matters:
+takes one type, `Annotated` and `type` aliases unwrapped where it matters:
 
-- A union splits into its arms, ``None`` left out (``union_arms``), and
-  ``allows_none`` asks about ``None``.
-- A plain value is on an allow-list (``_PLAIN_TYPES``): ``str``, ``int``,
-  ``float``, ``bool``, ``Enum``, ``date``, ``datetime``, ``time``, ``UUID``,
-  ``Decimal``, ``bytes``, a ``Literal`` of those, or a ``NewType`` of one.
-  ``Any``, or no annotation, is the escape hatch.
-- A file is ``bytes``, a binary file, or a ``(filename, content[,
-  content_type[, headers]])`` tuple; a raw body is ``str``, ``bytes``, or a
-  stream of bytes. ``holds_only_text_and_bytes`` tells one pydantic can
+- A union splits into its arms, `None` left out (`union_arms`), and
+  `allows_none` asks about `None`.
+- A plain value is on an allow-list (`_PLAIN_TYPES`): `str`, `int`,
+  `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`,
+  `Decimal`, `bytes`, a `Literal` of those, or a `NewType` of one.
+  `Any`, or no annotation, is the escape hatch.
+- A file is `bytes`, a binary file, or a `(filename, content[,
+  content_type[, headers]])` tuple; a raw body is `str`, `bytes`, or a
+  stream of bytes. `holds_only_text_and_bytes` tells one pydantic can
   validate from a binary file or stream, which it can't.
-- A model, dataclass or mapping has fields (``has_fields``, ``fields_of``).
-- ``contains_metadata`` searches a type, and every type inside it, for
-  ``Annotated`` metadata, such as a helper (``is_helper``) or ``Send``.
-- ``type_var_in`` finds a type variable in a method's annotations, which
+- A model, dataclass or mapping has fields (`has_fields`, `fields_of`).
+- `contains_metadata` searches a type, and every type inside it, for
+  `Annotated` metadata, such as a helper (`is_helper`) or `Send`.
+- `type_var_in` finds a type variable in a method's annotations, which
   ClientX can't fill in.
 """
 
@@ -60,25 +60,25 @@ _SECRET_TYPES = (SecretStr, SecretBytes, Secret)
 
 # --- Metadata in a type -------------------------------------------------------
 def contains_metadata(annotation: Any, wanted: Callable[[object], bool]) -> bool:
-    """Return whether ``annotation``, or a type inside it, has ``wanted``."""
+    """Return whether `annotation`, or a type inside it, has `wanted`."""
     return any(wanted(meta) for _, metadata in _walk(annotation) for meta in metadata)
 
 
 def is_helper(meta: object) -> bool:
-    """Return whether ``meta`` is a ``clientx.arguments`` helper's field."""
+    """Return whether `meta` is a `clientx.arguments` helper's field."""
     return get_httpx_argument(meta) is not None
 
 
 def is_send(meta: object) -> bool:
-    """Return whether ``meta`` is a ``Send``."""
+    """Return whether `meta` is a `Send`."""
     return isinstance(meta, Send)
 
 
 def contains_secret(annotation: Any) -> bool:
-    """Return whether ``annotation``, or a type inside it, is a pydantic secret.
+    """Return whether `annotation`, or a type inside it, is a pydantic secret.
 
-    That's ``SecretStr``, ``SecretBytes`` or ``Secret[...]``, which pydantic
-    dumps as ``"**********"``.
+    That's `SecretStr`, `SecretBytes` or `Secret[...]`, which pydantic
+    dumps as `"**********"`.
     """
     return any((cls := class_of(base)) is not None and issubclass(cls, _SECRET_TYPES) for base, _ in _walk(annotation))
 
@@ -87,8 +87,8 @@ def type_var_in(signature: SignatureInfo) -> str | None:
     """Return what's wrong if a type variable is in the annotations.
 
     The annotations are evaluated when the method is decorated, so a type
-    variable, such as a generic class's ``T``, is still the variable then:
-    pydantic would read it as its bound, or ``Any``, whatever type a subclass
+    variable, such as a generic class's `T`, is still the variable then:
+    pydantic would read it as its bound, or `Any`, whatever type a subclass
     gives it. The first parameter, which receives the client or resource, isn't
     checked: its annotation is never used.
     """
@@ -108,10 +108,10 @@ def type_var_in(signature: SignatureInfo) -> str | None:
 def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iterator[tuple[Any, tuple[Any, ...]]]:
     """Yield the type and each type inside it, outermost first.
 
-    Each comes split by ``unwrap_annotated`` into its type and its metadata.
-    That expands a ``type`` alias too, so metadata inside one counts. ``seen``
+    Each comes split by `unwrap_annotated` into its type and its metadata.
+    That expands a `type` alias too, so metadata inside one counts. `seen`
     holds the aliases already expanded on the way here, so one that contains
-    itself, such as ``type Value = dict[str, Value] | str``, is expanded only
+    itself, such as `type Value = dict[str, Value] | str`, is expanded only
     once.
     """
     alias = annotation if isinstance(annotation, TypeAliasType) else get_origin(annotation)
@@ -134,9 +134,9 @@ _PLAIN_TYPES = (str, int, float, bool, Enum, date, datetime, time, UUID, Decimal
 def is_plain(annotation: Any) -> bool:
     """Return whether a value of this type is sent as one piece of text.
 
-    It is if it's on the allow-list (a ``NewType`` of one counts), a
-    ``Literal`` of values on it, or ``Any`` or no annotation, the escape hatch.
-    It takes one type: ``all_plain`` splits a union first.
+    It is if it's on the allow-list (a `NewType` of one counts), a
+    `Literal` of values on it, or `Any` or no annotation, the escape hatch.
+    It takes one type: `all_plain` splits a union first.
     """
     if annotation is Any or annotation is NO_VALUE:
         return True
@@ -148,16 +148,16 @@ def is_plain(annotation: Any) -> bool:
 
 
 # How deep union_arms follows unions inside unions, so a type alias that
-# contains itself, such as ``type U = int | U``, can't recurse forever.
+# contains itself, such as `type U = int | U`, can't recurse forever.
 _MAX_UNION_DEPTH = 100
 
 
 def union_arms(annotation: Any, depth: int = 0) -> list[Any]:
-    """Return the types a value of ``annotation`` can have, without ``None``.
+    """Return the types a value of `annotation` can have, without `None`.
 
-    For a union, they're its members, each without ``Annotated`` or a ``type``
-    alias, and a union inside a union is flattened: ``int | (str | None)`` gives
-    ``[int, str]``. A type that isn't a union is the only one.
+    For a union, they're its members, each without `Annotated` or a `type`
+    alias, and a union inside a union is flattened: `int | (str | None)` gives
+    `[int, str]`. A type that isn't a union is the only one.
     """
     base, _ = unwrap_annotated(annotation)
     if base is NoneType:
@@ -173,10 +173,10 @@ def all_plain(annotation: Any) -> bool:
 
 
 def allows_none(annotation: Any, depth: int = 0) -> bool:
-    """Return whether ``None`` is one of the types a value can have.
+    """Return whether `None` is one of the types a value can have.
 
-    ``union_arms`` drops ``None``, so this is how to ask about it:
-    ``int | None``, ``Optional[int]`` and ``Literal["a", None]`` allow it.
+    `union_arms` drops `None`, so this is how to ask about it:
+    `int | None`, `Optional[int]` and `Literal["a", None]` allow it.
     """
     base, _ = unwrap_annotated(annotation)
     if base is NoneType or base is None:
@@ -189,10 +189,10 @@ def allows_none(annotation: Any, depth: int = 0) -> bool:
 
 
 def class_of(annotation: Any) -> type[Any] | None:
-    """Return the class a type stands for, or ``None`` if it isn't one.
+    """Return the class a type stands for, or `None` if it isn't one.
 
-    ``list[str]`` stands for ``list``, and ``NewType("UserId", int)`` for
-    ``int``. ``Literal["a"]`` and a ``TypeVar``, for example, aren't classes.
+    `list[str]` stands for `list`, and `NewType("UserId", int)` for
+    `int`. `Literal["a"]` and a `TypeVar`, for example, aren't classes.
     """
     # A NewType isn't a class; the type it's made from is.
     while hasattr(annotation, "__supertype__"):
@@ -238,9 +238,9 @@ _TEXT_AND_BYTES_CLASSES = (str, bytes, NoneType, tuple, list, dict)
 def holds_only_text_and_bytes(annotation: Any) -> bool:
     """Return whether the type is made of text and bytes alone.
 
-    It is if it, and every type inside it, is ``str``, ``bytes``, ``None``, a
-    union, or a ``tuple``, ``list`` or ``dict``: a file tuple such as ``(str,
-    bytes, str)``, or a list of them. A binary file, a stream or ``Any`` isn't.
+    It is if it, and every type inside it, is `str`, `bytes`, `None`, a
+    union, or a `tuple`, `list` or `dict`: a file tuple such as `(str,
+    bytes, str)`, or a list of them. A binary file, a stream or `Any` isn't.
     """
     for base, _ in _walk(annotation):
         if get_origin(base) in {Union, UnionType}:
@@ -254,10 +254,10 @@ def holds_only_text_and_bytes(annotation: Any) -> bool:
 def is_file(annotation: Any) -> bool:
     """Return whether a value of this type is one file httpx2 can send.
 
-    That's file content (``bytes`` or a binary file), a ``(filename,
-    content[, content_type[, headers]])`` tuple, or ``Any``. Not ``str``:
-    httpx2 would send the string as the file's content, so ``"report.pdf"``
-    would upload that text, named ``upload``.
+    That's file content (`bytes` or a binary file), a `(filename,
+    content[, content_type[, headers]])` tuple, or `Any`. Not `str`:
+    httpx2 would send the string as the file's content, so `"report.pdf"`
+    would upload that text, named `upload`.
     """
     cls = class_of(annotation)
     if cls is not None and issubclass(cls, tuple):
@@ -266,7 +266,7 @@ def is_file(annotation: Any) -> bool:
 
 
 def _is_file_content(annotation: Any) -> bool:
-    """Return whether the type is ``bytes``, a binary file, or ``Any``."""
+    """Return whether the type is `bytes`, a binary file, or `Any`."""
     if annotation is Any or annotation is NO_VALUE:
         return True
     cls = class_of(annotation)
@@ -274,11 +274,11 @@ def _is_file_content(annotation: Any) -> bool:
 
 
 def _is_binary_file(cls: type[Any], annotation: Any) -> bool:
-    """Return whether the type, whose class is ``cls``, is a file of bytes.
+    """Return whether the type, whose class is `cls`, is a file of bytes.
 
-    ``IO[bytes]`` and ``BinaryIO`` are; so are ``io.BytesIO`` and what
-    ``open(path, "rb")`` returns. ``IO[str]``, ``TextIO`` and a text file
-    aren't. A bare ``IO`` has no item type, so it counts as ``Any``.
+    `IO[bytes]` and `BinaryIO` are; so are `io.BytesIO` and what
+    `open(path, "rb")` returns. `IO[str]`, `TextIO` and a text file
+    aren't. A bare `IO` has no item type, so it counts as `Any`.
     """
     if issubclass(cls, IO):
         type_args = get_args(annotation)
@@ -287,11 +287,11 @@ def _is_binary_file(cls: type[Any], annotation: Any) -> bool:
 
 
 def _is_file_tuple(annotation: Any) -> bool:
-    """Return whether the type is ``(filename, content[, type[, headers]])``.
+    """Return whether the type is `(filename, content[, type[, headers]])`.
 
-    The filename and content type are ``str`` or ``None``; the content is file
-    content; the headers, the file part's own, a mapping of ``str`` to
-    ``str``. A bare ``tuple`` has no item types, so it counts as ``Any``.
+    The filename and content type are `str` or `None`; the content is file
+    content; the headers, the file part's own, a mapping of `str` to
+    `str`. A bare `tuple` has no item types, so it counts as `Any`.
     """
     type_args = get_args(annotation)
     if not type_args:
@@ -310,9 +310,9 @@ def _is_file_tuple(annotation: Any) -> bool:
 
 
 def _is_text_mapping(annotation: Any) -> bool:
-    """Return whether the type is a mapping of ``str`` to ``str``, or ``Any``.
+    """Return whether the type is a mapping of `str` to `str`, or `Any`.
 
-    A bare ``Mapping`` or ``dict`` has no item types, so it counts as ``Any``.
+    A bare `Mapping` or `dict` has no item types, so it counts as `Any`.
     """
     arms = union_arms(annotation)
     for arm in arms:
@@ -327,16 +327,16 @@ def _is_text_mapping(annotation: Any) -> bool:
 
 
 def _is_text_or_none(annotation: Any) -> bool:
-    """Return whether the type is ``str``, ``None``, both, or ``Any``."""
+    """Return whether the type is `str`, `None`, both, or `Any`."""
     return all(arm is Any or (isinstance(arm, type) and issubclass(arm, str)) for arm in union_arms(annotation))
 
 
 def is_content(annotation: Any) -> bool:
     """Return whether a value of this type is a raw body httpx2 can send.
 
-    That's ``str`` (sent as UTF-8), ``bytes``, or an iterable or async
-    iterable of bytes, which is streamed; or ``Any``. A model, mapping,
-    ``bytearray`` or ``memoryview`` is iterable too, but not of bytes.
+    That's `str` (sent as UTF-8), `bytes`, or an iterable or async
+    iterable of bytes, which is streamed; or `Any`. A model, mapping,
+    `bytearray` or `memoryview` is iterable too, but not of bytes.
     """
     if annotation is Any or annotation is NO_VALUE:
         return True

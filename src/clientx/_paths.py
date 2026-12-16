@@ -1,9 +1,9 @@
 """Parse an endpoint's path template into text and placeholders.
 
-The template has ``{name}``, filled with one segment, and ``{name:path}``,
+The template has `{name}`, filled with one segment, and `{name:path}`,
 whose value keeps its slashes. There are no literal braces: any brace that
-isn't part of a placeholder raises ``DefinitionError``, as does a placeholder
-written any other way, such as ``{user-id}`` or ``{page:int}``.
+isn't part of a placeholder raises `DefinitionError`, as does a placeholder
+written any other way, such as `{user-id}` or `{page:int}`.
 """
 
 from __future__ import annotations
@@ -16,11 +16,11 @@ from clientx.exceptions import DefinitionError
 
 @dataclass(frozen=True)
 class PathPlaceholder:
-    """A ``{name}`` slot in the path template.
+    """A `{name}` slot in the path template.
 
     Attributes:
-        keep_slashes: ``{name:path}`` was written, so the builder sends any
-            ``/`` in the value as it is, rather than encoding it as ``%2F``.
+        keep_slashes: `{name:path}` was written, so the builder sends any
+            `/` in the value as it is, rather than encoding it as `%2F`.
     """
 
     name: str
@@ -37,10 +37,10 @@ _PATH_SYNTAX = (
 
 
 def _check_placeholder(path_template: str, name: str, spec: str | None, conversion: str | None) -> None:
-    """Raise ``DefinitionError`` unless it's ``{name}`` or ``{name:path}``.
+    """Raise `DefinitionError` unless it's `{name}` or `{name:path}`.
 
-    ``Formatter`` only checks the braces, so ``{user-id}``, ``{a.b}``,
-    ``{c[0]}``, ``{}``, ``{d!r}`` and ``{e:int}`` all reach here.
+    `Formatter` only checks the braces, so `{user-id}`, `{a.b}`,
+    `{c[0]}`, `{}`, `{d!r}` and `{e:int}` all reach here.
     """
     if name.isidentifier() and conversion is None and spec in {"", "path"}:
         return

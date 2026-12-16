@@ -81,7 +81,7 @@ class ExampleAPI(ClientX, base_url="https://api.example.com"):
         ...
 
     def object_as[T](self, object_id: int, model: type[T]) -> T:
-        """Fetch an object by ID, validated as ``model``."""
+        """Fetch an object by ID, validated as `model`."""
         return TypeAdapter(model).validate_python(self.object(object_id))
 
 
@@ -259,7 +259,7 @@ class ExampleAPI(ClientX, base_url="https://api.example.com"):
         ...
 
     def find_user(self, user_id: int) -> User | None:
-        """Fetch one user by ID, or ``None`` if there's no such user."""
+        """Fetch one user by ID, or `None` if there's no such user."""
         try:
             return self.user(user_id)
         except StatusError as error:

@@ -2,30 +2,30 @@
 # mypy: disable-error-code="empty-body"
 """Static typing contract: endpoints keep their signatures for type checkers.
 
-An endpoint with ``decoder=`` must return what its decoder returns.
+An endpoint with `decoder=` must return what its decoder returns.
 
-Pyright and mypy both check this file in the blocking ``make typecheck`` step,
+Pyright and mypy both check this file in the blocking `make typecheck` step,
 so CI fails if users of either checker would lose an endpoint's signature:
 
-- ``assert_type`` fails if the inferred type isn't exactly the expected one.
+- `assert_type` fails if the inferred type isn't exactly the expected one.
 - Each line that must be rejected has one comment per checker:
-  ``# type: ignore[code]`` for mypy, then ``# pyright: ignore[rule]``. Pyright
-  doesn't read mypy's comments (``enableTypeIgnoreComments = false`` in
-  ``pyproject.toml``), so each checker reports its own comment if it's unused,
+  `# type: ignore[code]` for mypy, then `# pyright: ignore[rule]`. Pyright
+  doesn't read mypy's comments (`enableTypeIgnoreComments = false` in
+  `pyproject.toml`), so each checker reports its own comment if it's unused,
   and code that should be rejected but isn't gets reported.
 - A method the decorator rejects is reported at the decorator. Pyright reports
-  it three times: no matching overload (``reportCallIssue``), the mismatch
-  (``reportArgumentType``), and the decorator's result being unknown
-  (``reportUntypedFunctionDecorator``).
-- ``reportUntypedFunctionDecorator`` is on because pyright otherwise hides an
+  it three times: no matching overload (`reportCallIssue`), the mismatch
+  (`reportArgumentType`), and the decorator's result being unknown
+  (`reportUntypedFunctionDecorator`).
+- `reportUntypedFunctionDecorator` is on because pyright otherwise hides an
   untyped decorator by falling back to the undecorated signature; mypy would see
-  ``Any``.
-- mypy's ``empty-body`` check is off, as users of mypy need, because endpoint
-  bodies are ``...``.
+  `Any`.
+- mypy's `empty-body` check is off, as users of mypy need, because endpoint
+  bodies are `...`.
 
 The tests also run under pytest, against a transport of their own:
-``make typecheck`` checks this file alone, so it doesn't use the fixtures in
-``conftest.py``.
+`make typecheck` checks this file alone, so it doesn't use the fixtures in
+`conftest.py`.
 """
 
 from collections.abc import AsyncIterator, Iterator
@@ -156,7 +156,7 @@ EVENT_STREAM = {"content-type": "text/event-stream"}
 
 
 def answering(**response: Any) -> httpx2.MockTransport:
-    """Return a transport that answers ``httpx2.Response(200, **response)``."""
+    """Return a transport that answers `httpx2.Response(200, **response)`."""
     return httpx2.MockTransport(lambda request: httpx2.Response(200, **response))
 
 
