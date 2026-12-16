@@ -1,0 +1,17 @@
+Prepares the {{ version }} release, opened by `make release-pr`: {{ reason }}.
+
+## Changes
+
+- `version` in `pyproject.toml` goes from `{{ current }}` to `{{ version }}`.
+- `uv.lock` changes only {{ name }}'s own version. It was locked with the latest uv, so its revision stays the same.
+- `## [Unreleased]` in `CHANGELOG.md` becomes `## [{{ version }}] - {{ day }}`, with a new, empty `## [Unreleased]` above it; {% if first %}`[{{ version }}]` links to its tag's release page, and `[Unreleased]` compares `v{{ version }}` with `HEAD`{% else %}the link references compare `v{{ version }}`{% endif %}. If you merge on a later day, change the date to match.
+
+## What's in {{ version }}
+
+{{ changes }}
+
+## After merging
+
+Publish the draft release `v{{ version }}`, on GitHub or with `gh release edit v{{ version }} --draft=false`, right after merging: it tags `v{{ version }}` on `mainline`. The Release workflow checks that the tag matches the project version, builds and smoke-tests the package, publishes it to TestPyPI, and waits for your approval on the `pypi` environment before it publishes to PyPI.
+
+If you change the changelog here, update the draft's notes before publishing: `uv run python scripts/release.py notes {{ version }} | gh release edit v{{ version }} --notes-file -`.

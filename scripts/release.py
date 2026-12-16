@@ -3,27 +3,34 @@
 `make release-pr` runs `python scripts/release.py pr`. From an up-to-date
 `mainline` with a clean working tree, it works out the next version from the
 `[Unreleased]` section of `CHANGELOG.md`, by the rules in CONTRIBUTING.md's
-"Versions" section, or takes the one `--version` names. It dates that
-section, sets the version with the latest uv, which relocks, commits on
-`chore/release-X.Y.Z`, pushes, and opens the pull request with the `gh`
-CLI. Then it creates a draft GitHub release, `vX.Y.Z`, with the version's
-changelog section as its notes. After the pull request is merged, publishing
-the draft tags `mainline` and starts the Release workflow.
+"Versions" section, or takes the one `--version` names. It dates that section,
+sets the version with the latest uv, which relocks, commits on
+`chore/release-X.Y.Z`, pushes to the remote `mainline` tracks, and opens the
+pull request with the `gh` CLI. Then it creates a draft GitHub release,
+`vX.Y.Z`, with the version's changelog section as its notes. After the pull
+request is merged, publishing the draft tags `mainline` and starts the Release
+workflow.
 
 `python scripts/release.py notes X.Y.Z` prints the GitHub release notes for a
 version, from its changelog section, such as to update a draft's notes after
 changing the changelog in its pull request.
 
-It uses only the standard library.
+The pull request's description is `release_pr.md.j2`, a Jinja template
+beside it. It reads the project's name from `pyproject.toml`, so every ClientX
+project shares the two files: they come from clientx-devkit, so change them
+there.
 """
 
 import argparse
 import re
 import subprocess  # noqa: S404 - runs git, uv and gh, see _run
 import sys
+import textwrap
 import tomllib
 from datetime import date
 from pathlib import Path
+
+import jinja2
 
 ROOT = Path(__file__).resolve().parent.parent
 CHANGELOG = ROOT / "CHANGELOG.md"
@@ -37,6 +44,12 @@ PATCH_SECTIONS = frozenset({"Fixed", "Security"})
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
+def project_name() -> str:
+    """Return the project's name, from `pyproject.toml`."""
+    name: str = tomllib.loads(PYPROJECT.read_text())["project"]["name"]
+    return name
+
+
 class ReleaseError(Exception):
     """Raised when a release can't be prepared, with what to do about it."""
 
@@ -45,12 +58,15 @@ class ReleaseError(Exception):
 def unreleased(changelog: str) -> str:
     """Return the body of the `[Unreleased]` section, without its heading.
 
+    It ends at the last release's heading, or before the first release, at
+    the link references.
+
     Raises:
-        ReleaseError: If there's no `[Unreleased]` section before a release.
+        ReleaseError: If there's no `[Unreleased]` section.
     """
-    match = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[)", changelog, re.MULTILINE | re.DOTALL)
+    match = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[|^\[)", changelog, re.MULTILINE | re.DOTALL)
     if match is None:
-        raise ReleaseError("CHANGELOG.md needs a `## [Unreleased]` section above the last release.")
+        raise ReleaseError("CHANGELOG.md needs a `## [Unreleased]` section, above the last release if there's one.")
     return match[1].strip()
 
 
@@ -86,17 +102,24 @@ def date_changelog(changelog: str, version: str, day: date) -> str:
     """Return the changelog with its `[Unreleased]` section released.
 
     The section becomes `## [version] - day`, under a new, empty
-    `[Unreleased]`. `[Unreleased]`'s link compares the new tag with
-    `HEAD`, and a new link compares the previous tag with it.
+    `[Unreleased]`. `[Unreleased]`'s link compares the new tag with `HEAD`, and
+    a new link compares the previous tag with it. Before the first release,
+    `[Unreleased]` links to the repository's `commits/mainline`, and the new
+    version's link is its tag's release page.
 
     Raises:
-        ReleaseError: If `[Unreleased]` has no compare link.
+        ReleaseError: If `[Unreleased]` has neither link.
     """
-    link = re.search(r"^\[Unreleased\]: (?P<base>\S+)/compare/(?P<previous>\S+)\.\.\.HEAD$", changelog, re.MULTILINE)
+    pattern = r"^\[Unreleased\]: (?P<base>\S+)/(?:compare/(?P<previous>\S+)\.\.\.HEAD|commits/mainline)$"
+    link = re.search(pattern, changelog, re.MULTILINE)
     if link is None:
-        raise ReleaseError("CHANGELOG.md needs an `[Unreleased]: <repository>/compare/vX.Y.Z...HEAD` link.")
+        raise ReleaseError(
+            "CHANGELOG.md needs an `[Unreleased]: <repository>/compare/vX.Y.Z...HEAD` link, "
+            "or `[Unreleased]: <repository>/commits/mainline` before the first release."
+        )
     base, previous = link["base"], link["previous"]
-    links = f"[Unreleased]: {base}/compare/v{version}...HEAD\n[{version}]: {base}/compare/{previous}...v{version}"
+    this = f"{base}/compare/{previous}...v{version}" if previous else f"{base}/releases/tag/v{version}"
+    links = f"[Unreleased]: {base}/compare/v{version}...HEAD\n[{version}]: {this}"
     changelog = changelog[: link.start()] + links + changelog[link.end() :]
     return changelog.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{version}] - {day.isoformat()}\n", 1)
 
@@ -111,12 +134,59 @@ def release_notes(changelog: str, version: str) -> str:
     section = re.search(pattern, changelog, re.MULTILINE | re.DOTALL)
     if section is None:
         raise ReleaseError(f"CHANGELOG.md has no `## [{version}] - YYYY-MM-DD` section.")
-    notes = f"```bash\npip install --upgrade clientx\n```\n\n{section[1].strip()}\n"
+    notes = f"```bash\npip install --upgrade {project_name()}\n```\n\n{section[1].strip()}\n"
     link = re.search(rf"^\[{re.escape(version)}\]: (\S+)$", changelog, re.MULTILINE)
     return f"{notes}\n**Full changelog:** {link[1]}\n" if link else notes
 
 
 # --- The pull request ---------------------------------------------------------
+def is_first_release(changelog: str) -> bool:
+    """Return whether nothing is released yet.
+
+    Until the first release, `[Unreleased]` links to `commits/mainline`.
+    """
+    return re.search(r"^\[Unreleased\]: \S+/commits/mainline$", changelog, re.MULTILINE) is not None
+
+
+def release_commit(version: str, reason: str, day: date, *, first: bool) -> tuple[str, str]:
+    """Return the release commit's subject and its whole message."""
+    title = f"chore: Prepare the {version} release"
+    links = "link the tag's release page" if first else "add its compare link"
+    message = textwrap.dedent(f"""\
+        {title}
+
+        - Set `version` to {version}: {reason}.
+        - Relock with the latest uv; only {project_name()}'s own version changes.
+        - Date the changelog's `[Unreleased]` section as `[{version}] - {day.isoformat()}`
+          and {links}.
+        """)
+    return title, message
+
+
+def release_body(version: str, current: str, reason: str, changes: str, day: date, *, first: bool) -> str:
+    """Return the release pull request's description, from `release_pr.md.j2`.
+
+    `changes` is the `[Unreleased]` section's body, shown as it is.
+    """
+    # Markdown, not HTML, so nothing is escaped; a misspelled variable fails.
+    environment = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(Path(__file__).parent),
+        autoescape=False,  # noqa: S701 - Markdown for GitHub, not HTML
+        keep_trailing_newline=True,
+        undefined=jinja2.StrictUndefined,
+    )
+    template = environment.get_template("release_pr.md.j2")
+    return template.render(
+        version=version,
+        current=current,
+        reason=reason,
+        changes=changes,
+        day=day.isoformat(),
+        first=first,
+        name=project_name(),
+    )
+
+
 def open_release_pr(version: str | None) -> tuple[str, str]:
     """Prepare the release on a branch, and open its PR and draft release.
 
@@ -124,11 +194,11 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
         The URLs of the pull request and of the draft release.
 
     Raises:
-        ReleaseError: If `mainline` isn't ready, `version` doesn't fit,
-            or a command fails. A failure after the branch is created leaves
-            it, for a look.
+        ReleaseError: If `mainline` isn't ready, `version` doesn't fit, or a
+            command fails. A failure after the branch is created leaves it,
+            for a look.
     """
-    _check_mainline()
+    remote = _check_mainline()
     changelog = CHANGELOG.read_text()
     current: str = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
     changes = unreleased(changelog)
@@ -152,38 +222,14 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
     _check_one_line_changed("pyproject.toml")
     _check_one_line_changed("uv.lock")
 
-    title = f"chore: Prepare the {version} release"
-    message = (
-        f"{title}\n\n"
-        f"- Set `version` to {version}: {reason}.\n"
-        "- Relock with the latest uv; only clientx's own version changes.\n"
-        f"- Date the changelog's `[Unreleased]` section as `[{version}] - {day.isoformat()}`\n"
-        "  and add its compare link.\n"
-    )
+    first = is_first_release(changelog)
+    title, message = release_commit(version, reason, day, first=first)
     _run("git", "add", "CHANGELOG.md", "pyproject.toml", "uv.lock")
     _run("git", "commit", "--quiet", "--file", "-", stdin=message)
-    print(f"Pushing {branch}...")
-    _run("git", "push", "--set-upstream", "origin", branch)
+    print(f"Pushing {branch} to {remote}...")
+    _run("git", "push", "--set-upstream", remote, branch)
 
-    body = (
-        f"Prepares the {version} release, opened by `make release-pr`: {reason}.\n\n"
-        "## Changes\n\n"
-        f"- `version` in `pyproject.toml` goes from `{current}` to `{version}`.\n"
-        "- `uv.lock` changes only clientx's own version. It was locked with the latest uv, so its revision "
-        "stays the same.\n"
-        f"- `## [Unreleased]` in `CHANGELOG.md` becomes `## [{version}] - {day.isoformat()}`, with a new, empty "
-        f"`## [Unreleased]` above it, and the link references compare `v{version}`. If you merge on a later day, "
-        "change the date to match.\n\n"
-        f"## What's in {version}\n\n"
-        f"{changes}\n\n"
-        "## After merging\n\n"
-        f"Publish the draft release `v{version}`, on GitHub or with `gh release edit v{version} --draft=false`, "
-        f"right after merging: it tags `v{version}` on `mainline`. The Release workflow checks that the tag matches "
-        "the project version, builds and smoke-tests the package, publishes it to TestPyPI, and waits for your "
-        "approval on the `pypi` environment before it publishes to PyPI.\n\n"
-        "If you change the changelog here, update the draft's notes before publishing: "
-        f"`uv run python scripts/release.py notes {version} | gh release edit v{version} --notes-file -`.\n"
-    )
+    body = release_body(version, current, reason, changes, day, first=first)
     url = _run("gh", "pr", "create", "--base", "mainline", "--head", branch, "--title", title, "--body", body)
     number = url.rsplit("/", 1)[-1]
     issue = f"repos/{{owner}}/{{repo}}/issues/{number}"
@@ -197,15 +243,25 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
     return url, draft
 
 
-def _check_mainline() -> None:
-    """Raise `ReleaseError` unless on a clean, up-to-date `mainline`."""
+def _check_mainline() -> str:
+    """Raise `ReleaseError` unless on a clean, up-to-date `mainline`.
+
+    Returns:
+        The remote `mainline` tracks, such as `origin` or `upstream`, which
+        the release branch is pushed to.
+    """
     if _run("git", "branch", "--show-current") != "mainline":
         raise ReleaseError("Switch to mainline first: git switch mainline.")
     if _run("git", "status", "--porcelain"):
         raise ReleaseError("Commit or stash your changes first: the working tree isn't clean.")
-    _run("git", "fetch", "--quiet", "--tags", "origin", "mainline")
-    if _run("git", "rev-parse", "HEAD") != _run("git", "rev-parse", "origin/mainline"):
+    try:
+        remote = _run("git", "config", "branch.mainline.remote")
+    except ReleaseError:
+        raise ReleaseError("mainline tracks no remote: git branch --set-upstream-to=<remote>/mainline.") from None
+    _run("git", "fetch", "--quiet", "--tags", remote, "mainline")
+    if _run("git", "rev-parse", "HEAD") != _run("git", "rev-parse", f"{remote}/mainline"):
         raise ReleaseError("Bring mainline up to date first: git pull --ff-only.")
+    return remote
 
 
 def _check_version(version: str, current: str) -> None:
@@ -220,8 +276,8 @@ def _check_one_line_changed(path: str) -> None:
     """Raise `ReleaseError` unless `path` changed in exactly one line.
 
     Setting the version changes one line of `pyproject.toml` and one of
-    `uv.lock`. More in `uv.lock` means uv re-resolved a dependency or
-    rewrote the file in another format, which a release shouldn't carry.
+    `uv.lock`. More in `uv.lock` means uv re-resolved a dependency or rewrote
+    the file in another format, which a release shouldn't carry.
     """
     if _run("git", "diff", "--numstat", "--", path) != f"1\t1\t{path}":
         raise ReleaseError(f"Setting the version changed more than one line of {path}: see git diff {path}.")
@@ -244,7 +300,8 @@ def _run(*command: str, stdin: str | None = None) -> str:
 # --- Entry point --------------------------------------------------------------
 def main() -> None:
     """Run the command the arguments name."""
-    parser = argparse.ArgumentParser(description="Open a ClientX release pull request, or print release notes.")
+    description = f"Open a {project_name()} release pull request, or print release notes."
+    parser = argparse.ArgumentParser(description=description)
     commands = parser.add_subparsers(dest="command", required=True)
     pr = commands.add_parser("pr", help="open the release pull request")
     pr.add_argument("--version", help="the version to release, instead of the one the changelog calls for")
