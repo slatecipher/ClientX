@@ -1,3 +1,6 @@
+# Shared file: the devkit's scripts/release.py, copied here by `devkit sync`.
+# Change it in clientx-devkit, then sync it; edits made here are overwritten.
+
 """Open a release pull request and its draft release, or print release notes.
 
 `make release-pr` runs `python scripts/release.py pr`. From an up-to-date
