@@ -1,7 +1,7 @@
 """Fixtures the generator's tests share.
 
 pytest's importlib import mode keeps test modules from importing each other,
-so shared helpers are fixtures. ``mock_transport`` is a copy of ClientX's own:
+so shared helpers are fixtures. `mock_transport` is a copy of ClientX's own:
 the two test suites don't share a conftest.
 """
 
@@ -19,11 +19,11 @@ def mock_transport() -> Callable[..., httpx2.MockTransport]:
     """Return a function that builds a transport that needs no network.
 
     It's called as
-    ``mock_transport(sent=None, handler=None, *, status=200, **response)``. Each
-    request is appended to ``sent``, if given. The answer comes from ``handler``
-    if given, or else is a new ``httpx2.Response(status, **response)`` for each
-    request, such as ``mock_transport(sent, json={"id": 1})`` or
-    ``mock_transport(status=404)``. ``httpx2.MockTransport`` serves async
+    `mock_transport(sent=None, handler=None, *, status=200, **response)`. Each
+    request is appended to `sent`, if given. The answer comes from `handler`
+    if given, or else is a new `httpx2.Response(status, **response)` for each
+    request, such as `mock_transport(sent, json={"id": 1})` or
+    `mock_transport(status=404)`. `httpx2.MockTransport` serves async
     clients too.
     """
 

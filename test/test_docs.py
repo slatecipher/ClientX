@@ -1,22 +1,22 @@
 """The docs' samples run, and each page shows them as they are.
 
-Each sample is a module in docs_src/, so ``make lint`` and ``make typecheck``
+Each sample is a module in docs_src/, so `make lint` and `make typecheck`
 check it like any other code, in pyright's strict mode. GitHub and PyPI can't
-include a file, so a page shows a copy of each of its samples, which ``make
-docs`` (scripts/sync_docs.py) keeps up to date. A block that's deliberately
+include a file, so a page shows a copy of each of its samples, which `make
+docs` (scripts/sync_docs.py) keeps up to date. A block that's deliberately
 incomplete is fenced as ```python no-check: GitHub still highlights it as
 Python, since it reads only the first word.
 
 Each sample also runs on its own, up to the first request it sends, which
 raises instead of reaching the network. That catches what only running finds,
-such as the ``DefinitionError`` for a parameter without a helper.
+such as the `DefinitionError` for a parameter without a helper.
 
 The generator's guide and samples are in packages/clientx-generate/docs and
 docs_src. Its sample package, docs_src/shop/, doesn't run on its own: its
 modules import each other, and the guide shows only some of them. The
 generator's own test checks it's what the generator writes.
 
-The ``Send`` table in docs/requests.md lists the helpers each option works
+The `Send` table in docs/requests.md lists the helpers each option works
 with, and must match what the code allows.
 """
 

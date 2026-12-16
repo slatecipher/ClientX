@@ -26,7 +26,7 @@ ITEM = {"$ref": "#/components/schemas/Item"}
 
 
 def api(paths: Spec | None = None, *, schemas: Spec | None = None, openapi: str = "3.1.0", **components: Any) -> Spec:
-    """Return a spec for the ``Shop`` API, whose client class is ``Shop``."""
+    """Return a spec for the `Shop` API, whose client class is `Shop`."""
     return {
         "openapi": openapi,
         "info": {"title": "Shop", "version": "1.0"},
@@ -50,9 +50,9 @@ def json_body(schema: Spec) -> Spec:
 
 @pytest.fixture
 def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Result]:
-    """Return a function that writes a spec and runs ``clientx generate``.
+    """Return a function that writes a spec and runs `clientx generate`.
 
-    It runs in ``tmp_path``, so only a ``pyproject.toml`` a test writes there
+    It runs in `tmp_path`, so only a `pyproject.toml` a test writes there
     configures it. Without a spec or an output, it leaves them to that file.
     """
     monkeypatch.chdir(tmp_path)
@@ -76,7 +76,7 @@ def generate(
 
     It writes the package under a name no other test uses, and forgets the
     modules it imported afterwards. The package's models are its attributes
-    too, as in ``shop.Order``, imported on first use as from its ``models``.
+    too, as in `shop.Order`, imported on first use as from its `models`.
     """
     monkeypatch.syspath_prepend(str(tmp_path))
     names: list[str] = []
@@ -774,7 +774,7 @@ def test_a_docstring_reads_well_from_markdown_and_title_case(generate: Callable[
         "- `mac`: Type `STRING`\n\n"
         "Args:\n"
         "    offset: Server default: 0.\n"
-        "    filter_: Sent as the ``filter`` query parameter."
+        "    filter_: Sent as the `filter` query parameter."
     )
 
 

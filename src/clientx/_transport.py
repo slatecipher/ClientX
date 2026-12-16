@@ -1,38 +1,38 @@
-"""Retries: a ``Retry`` policy, applied by an httpx2 transport.
+"""Retries: a `Retry` policy, applied by an httpx2 transport.
 
-``Retry`` is inspired by urllib3's ``Retry``, the policy ``requests`` and
+`Retry` is inspired by urllib3's `Retry`, the policy `requests` and
 much of the Python ecosystem use, so its names and rules are familiar.
-``RetryTransport`` and ``AsyncRetryTransport`` wrap another transport and
-apply it to each request. A client's ``retry=`` wraps the transports httpx2
+`RetryTransport` and `AsyncRetryTransport` wrap another transport and
+apply it to each request. A client's `retry=` wraps the transports httpx2
 builds for it, so its other options still apply:
 
 - A connect error is retried for any method: the request never reached the
-  server. A read or write error is retried only for ``allowed_methods``, the
+  server. A read or write error is retried only for `allowed_methods`, the
   idempotent ones by default, as the server may have started on it.
-- A response is retried for ``allowed_methods`` when its status is in
-  ``status_forcelist``, or is 413, 429 or 503 with ``Retry-After``.
-- The wait is the server's ``Retry-After`` (seconds or an HTTP date, at most
-  ``retry_after_max``), else exponential backoff, none before the first retry.
-  No retry is made whose wait would end past ``max_duration``, if set.
+- A response is retried for `allowed_methods` when its status is in
+  `status_forcelist`, or is 413, 429 or 503 with `Retry-After`.
+- The wait is the server's `Retry-After` (seconds or an HTTP date, at most
+  `retry_after_max`), else exponential backoff, none before the first retry.
+  No retry is made whose wait would end past `max_duration`, if set.
 - When retries run out, the last response is returned, and ClientX raises its
-  ``StatusError`` for it; the last error is raised as is.
+  `StatusError` for it; the last error is raised as is.
 - A streamed body, a generator or a file, is never retried: httpx2 can't send
-  one twice. A generator raises ``StreamConsumed``, and a file, already at its
-  end, would go out empty. Neither is a multipart body (``files=``), even of
+  one twice. A generator raises `StreamConsumed`, and a file, already at its
+  end, would go out empty. Neither is a multipart body (`files=`), even of
   bytes. Bytes, JSON and form bodies are sent again.
 - A failed response is closed before the next try, releasing its connection.
-- Each retry is logged at INFO on the ``clientx`` logger, and passed to the
-  request's ``trace`` extension, if any, as a ``RETRY_TRACE_EVENT`` event, as
+- Each retry is logged at INFO on the `clientx` logger, and passed to the
+  request's `trace` extension, if any, as a `RETRY_TRACE_EVENT` event, as
   httpcore2 passes its own connection events.
-- A request whose extensions hold a ``Retry`` under ``RETRY_EXTENSION`` is
+- A request whose extensions hold a `Retry` under `RETRY_EXTENSION` is
   retried by that policy instead of the transport's.
 
-Where it differs from urllib3: ``max_duration``, which urllib3 doesn't have; no
+Where it differs from urllib3: `max_duration`, which urllib3 doesn't have; no
 redirect options, since httpx2 follows
-redirects in the client, above the transport; no ``raise_on_status``, ``other``
-or ``history``; a malformed ``Retry-After`` falls back to the backoff rather
-than raising; and defaults that don't hammer a server: ``total=3`` (urllib3:
-10), ``backoff_factor=0.5`` (urllib3: 0) and ``retry_after_max=60`` (urllib3:
+redirects in the client, above the transport; no `raise_on_status`, `other`
+or `history`; a malformed `Retry-After` falls back to the backoff rather
+than raising; and defaults that don't hammer a server: `total=3` (urllib3:
+10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3:
 six hours).
 """
 
@@ -90,40 +90,40 @@ _READ_ERRORS = (
 class Retry:
     """When to retry a request, how many times, and how long to wait.
 
-    Immutable: ``increment`` returns a new ``Retry`` with its counters lowered,
+    Immutable: `increment` returns a new `Retry` with its counters lowered,
     so one instance can be shared by many transports.
 
     Attributes:
         total: Retries of any kind. When any counter goes below zero, the
             last response is returned or the last error raised.
-        connect: Retries after a connect error (``ConnectError``,
-            ``ConnectTimeout``), which never reached the server. ``None``
-            leaves them to ``total``, as for ``read`` and ``status``.
-        read: Retries after a read or write error (``ReadError``,
-            ``ReadTimeout``, ``WriteError``, ``WriteTimeout``,
-            ``RemoteProtocolError``), which the server may have started on.
-            ``read=0`` never retries one.
-        status: Retries for a status, by ``status_forcelist`` or
-            ``Retry-After``.
+        connect: Retries after a connect error (`ConnectError`,
+            `ConnectTimeout`), which never reached the server. `None`
+            leaves them to `total`, as for `read` and `status`.
+        read: Retries after a read or write error (`ReadError`,
+            `ReadTimeout`, `WriteError`, `WriteTimeout`,
+            `RemoteProtocolError`), which the server may have started on.
+            `read=0` never retries one.
+        status: Retries for a status, by `status_forcelist` or
+            `Retry-After`.
         allowed_methods: Methods retried after a read error or for a status.
             A connect error is retried for every method.
         status_forcelist: Statuses always retried. 413, 429 and 503 are also
-            retried when they carry ``Retry-After``, unless
-            ``respect_retry_after_header`` is off.
-        backoff_factor: Seconds. Retry n waits ``backoff_factor * 2 ** (n -
-            1)``; the first retry doesn't wait.
+            retried when they carry `Retry-After`, unless
+            `respect_retry_after_header` is off.
+        backoff_factor: Seconds. Retry n waits `backoff_factor * 2 ** (n -
+            1)`; the first retry doesn't wait.
         backoff_max: The longest backoff in seconds.
         backoff_jitter: Up to this many seconds added to each backoff.
-        respect_retry_after_header: Whether ``Retry-After`` makes 413, 429 and
-            503 retried and sets the wait. Off, only ``status_forcelist`` and
+        respect_retry_after_header: Whether `Retry-After` makes 413, 429 and
+            503 retried and sets the wait. Off, only `status_forcelist` and
             the backoff count.
-        retry_after_max: The longest wait in seconds ``Retry-After`` can ask
+        retry_after_max: The longest wait in seconds `Retry-After` can ask
             for.
         max_duration: The most seconds a request may take, its tries and
-            waits together, or ``None`` for no limit. A retry whose wait would
+            waits together, or `None` for no limit. A retry whose wait would
             go past it isn't made; a try in progress isn't cut short, so it
             can run over by one try's timeout.
-        retries_made: Counted by ``increment``.
+        retries_made: Counted by `increment`.
     """
 
     total: int = 3
@@ -154,13 +154,13 @@ class Retry:
         return self.respect_retry_after_header and has_retry_after and status_code in RETRY_AFTER_STATUS_CODES
 
     def is_retry_error(self, method: str, error: Exception) -> bool:
-        """Return whether a request that raised ``error`` should be retried."""
+        """Return whether a request that raised `error` should be retried."""
         if isinstance(error, _CONNECT_ERRORS):
             return True
         return isinstance(error, _READ_ERRORS) and method.upper() in self.allowed_methods
 
     def increment(self, *, error: Exception | None = None) -> "Retry":
-        """Return the policy after one more retry, for ``error`` or a status."""
+        """Return the policy after one more retry, for `error` or a status."""
         connect, read, status = self.connect, self.read, self.status
         if isinstance(error, _CONNECT_ERRORS):
             connect = None if connect is None else connect - 1
@@ -191,10 +191,10 @@ class Retry:
         return max(0.0, min(self.backoff_max, seconds))
 
     def parse_retry_after(self, value: str) -> float | None:
-        """Return the seconds a ``Retry-After`` value asks for, or ``None``.
+        """Return the seconds a `Retry-After` value asks for, or `None`.
 
         An HTTP date without a time zone is read as UTC. The result is at most
-        ``retry_after_max``; a malformed value gives ``None``.
+        `retry_after_max`; a malformed value gives `None`.
         """
         if re.fullmatch(r"\s*[0-9]+\s*", value):
             seconds = float(value)
@@ -206,7 +206,7 @@ class Retry:
         return min(max(seconds, 0.0), self.retry_after_max)
 
     def get_wait(self, response: Response | None) -> float:
-        """Return the seconds to wait: ``Retry-After``, else the backoff."""
+        """Return the seconds to wait: `Retry-After`, else the backoff."""
         if self.respect_retry_after_header and response is not None:
             retry_after = response.headers.get("Retry-After")
             if retry_after is not None and (seconds := self.parse_retry_after(retry_after)):
@@ -218,25 +218,25 @@ class Retry:
 
 
 def _after_error(retry: Retry, request: Request, error: TransportError, started: float) -> tuple[Retry, float] | None:
-    """Return the next try's policy and wait, or ``None`` to raise ``error``."""
+    """Return the next try's policy and wait, or `None` to raise `error`."""
     if not _should_retry_error(retry, request, error):
         return None
     return _next_try(retry.increment(error=error), None, started)
 
 
 def _after_response(retry: Retry, request: Request, response: Response, started: float) -> tuple[Retry, float] | None:
-    """Return the next try's policy and wait, or ``None`` to return it."""
+    """Return the next try's policy and wait, or `None` to return it."""
     if not _should_retry_response(retry, request, response):
         return None
     return _next_try(retry.increment(), response, started)
 
 
 def _next_try(retry: Retry, response: Response | None, started: float) -> tuple[Retry, float] | None:
-    """Return ``retry`` and its wait, or ``None`` if retries are used up.
+    """Return `retry` and its wait, or `None` if retries are used up.
 
     They are when a counter is below zero, or when the wait would end past
-    ``max_duration``, counted from ``started``, the first try's
-    ``time.monotonic()``.
+    `max_duration`, counted from `started`, the first try's
+    `time.monotonic()`.
     """
     if retry.is_exhausted():
         return None
@@ -253,10 +253,10 @@ def _ends_past_max_duration(retry: Retry, started: float, wait: float) -> bool:
 
 
 def _retry_event(request: Request, retry: Retry, wait: float, cause: Response | TransportError) -> dict[str, object]:
-    """Log the retry about to be made, and return its ``trace`` event's details.
+    """Log the retry about to be made, and return its `trace` event's details.
 
-    The details are the ``request``, the retry's number (1 for the first), the
-    seconds it will wait, and the failed ``response`` or the ``error``. The
+    The details are the `request`, the retry's number (1 for the first), the
+    seconds it will wait, and the failed `response` or the `error`. The
     log leaves out the URL's query and credentials, which can hold a secret.
     """
     url = request.url
@@ -303,10 +303,10 @@ def _body_can_be_resent(request: Request) -> bool:
 
 
 class RetryTransport(BaseTransport):
-    """Send requests through ``transport``, retrying by ``retry``.
+    """Send requests through `transport`, retrying by `retry`.
 
-    ``retry`` defaults to ``Retry()``, and a request's ``RETRY_EXTENSION``
-    replaces it. Closing this transport closes ``transport``.
+    `retry` defaults to `Retry()`, and a request's `RETRY_EXTENSION`
+    replaces it. Closing this transport closes `transport`.
     """
 
     def __init__(self, transport: BaseTransport, *, retry: Retry | None = None) -> None:
@@ -314,7 +314,7 @@ class RetryTransport(BaseTransport):
         self.retry = retry if retry is not None else Retry()
 
     def handle_request(self, request: Request) -> Response:
-        """Send ``request``, retrying it while the policy allows."""
+        """Send `request`, retrying it while the policy allows."""
         retry, started = _policy_for(request, self.retry), time.monotonic()
         while True:
             try:
@@ -342,11 +342,11 @@ class RetryTransport(BaseTransport):
 
 
 class AsyncRetryTransport(AsyncBaseTransport):
-    """Send requests through ``transport``, retrying by ``retry``.
+    """Send requests through `transport`, retrying by `retry`.
 
-    ``retry`` defaults to ``Retry()``. It waits with ``anyio.sleep``, so it
-    works under asyncio and trio. A request's ``RETRY_EXTENSION`` replaces
-    ``retry``. Closing this transport closes ``transport``.
+    `retry` defaults to `Retry()`. It waits with `anyio.sleep`, so it
+    works under asyncio and trio. A request's `RETRY_EXTENSION` replaces
+    `retry`. Closing this transport closes `transport`.
     """
 
     def __init__(self, transport: AsyncBaseTransport, *, retry: Retry | None = None) -> None:
@@ -354,7 +354,7 @@ class AsyncRetryTransport(AsyncBaseTransport):
         self.retry = retry if retry is not None else Retry()
 
     async def handle_async_request(self, request: Request) -> Response:
-        """Send ``request``, retrying it while the policy allows."""
+        """Send `request`, retrying it while the policy allows."""
         # Imported here: httpx2 installs anyio everywhere but in the browser,
         # where importing clientx must still work.
         import anyio

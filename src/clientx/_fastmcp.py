@@ -1,21 +1,21 @@
 """Turn ClientX tools into FastMCP tools, to serve them over MCP.
 
-``fastmcp_tool(tool)`` wraps a ClientX tool as a FastMCP tool:
+`fastmcp_tool(tool)` wraps a ClientX tool as a FastMCP tool:
 
-- Schemas: its ``input_schema`` is the FastMCP tool's ``parameters``, as it
+- Schemas: its `input_schema` is the FastMCP tool's `parameters`, as it
   is. FastMCP passes the model's arguments through unvalidated, so the ClientX
   tool validates them, leniently, and passes only those the model gave. MCP
   needs an output schema that describes an object, so a result that isn't
-  one, such as a list, is wrapped as ``{"result": ...}``, marked as FastMCP
+  one, such as a list, is wrapped as `{"result": ...}`, marked as FastMCP
   marks its own, so FastMCP's client unwraps it.
-- Hints and tags: ``read_only``, ``destructive`` and ``idempotent`` become
-  MCP's ``readOnlyHint``, ``destructiveHint`` and ``idempotentHint``, and
+- Hints and tags: `read_only`, `destructive` and `idempotent` become
+  MCP's `readOnlyHint`, `destructiveHint` and `idempotentHint`, and
   the tags become FastMCP's.
-- Calls: an ``async def`` tool is awaited with ``acall()``. A ``def`` tool's
-  ``call()`` runs in a worker thread, so it doesn't block the server. The
+- Calls: an `async def` tool is awaited with `acall()`. A `def` tool's
+  `call()` runs in a worker thread, so it doesn't block the server. The
   result goes back as structured content, and as text: a string as it is,
   anything else as JSON.
-- Errors: a ClientX ``ToolError`` becomes FastMCP's ``ToolError``, whose
+- Errors: a ClientX `ToolError` becomes FastMCP's `ToolError`, whose
   message the model sees. Any other exception becomes one that names only
   its type, as FastMCP would otherwise show its message, which can hold a
   URL or a credential. The original exception is the cause, for the server's
@@ -43,7 +43,7 @@ except ImportError as error:
 
 
 def fastmcp_tool(tool: Tool) -> FastMCPTool:
-    """Return a FastMCP tool that calls ``tool``, for a ``FastMCP`` server."""
+    """Return a FastMCP tool that calls `tool`, for a `FastMCP` server."""
     return _ClientXTool.calling(tool)
 
 
@@ -55,7 +55,7 @@ class _ClientXTool(FastMCPTool):
 
     @classmethod
     def calling(cls, tool: Tool) -> _ClientXTool:
-        """Return the FastMCP tool that calls ``tool``."""
+        """Return the FastMCP tool that calls `tool`."""
         output_schema, wrapped = _output_schema(tool.output_schema)
         converted = cls(
             name=tool.name,
@@ -99,8 +99,8 @@ def _output_schema(schema: dict[str, Any] | None) -> tuple[dict[str, Any] | None
     """Return an output schema MCP accepts, and whether it wraps the result.
 
     MCP needs one that describes an object. Any other is wrapped as
-    ``{"result": ...}``, with ``$defs`` kept at the top, where its references
-    point, and marked ``x-fastmcp-wrap-result``, as FastMCP marks its own.
+    `{"result": ...}`, with `$defs` kept at the top, where its references
+    point, and marked `x-fastmcp-wrap-result`, as FastMCP marks its own.
     """
     if schema is None or schema.get("type") == "object":
         return schema, False

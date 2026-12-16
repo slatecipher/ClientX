@@ -1,16 +1,16 @@
 """Open a release pull request and its draft release, or print release notes.
 
-``make release-pr`` runs ``python scripts/release.py pr``. From an up-to-date
-``mainline`` with a clean working tree, it works out the next version from the
-``[Unreleased]`` section of ``CHANGELOG.md``, by the rules in CONTRIBUTING.md's
-"Versions" section, or takes the one ``--version`` names. It dates that
+`make release-pr` runs `python scripts/release.py pr`. From an up-to-date
+`mainline` with a clean working tree, it works out the next version from the
+`[Unreleased]` section of `CHANGELOG.md`, by the rules in CONTRIBUTING.md's
+"Versions" section, or takes the one `--version` names. It dates that
 section, sets the version with the latest uv, which relocks, commits on
-``chore/release-X.Y.Z``, pushes, and opens the pull request with the ``gh``
-CLI. Then it creates a draft GitHub release, ``vX.Y.Z``, with the version's
+`chore/release-X.Y.Z`, pushes, and opens the pull request with the `gh`
+CLI. Then it creates a draft GitHub release, `vX.Y.Z`, with the version's
 changelog section as its notes. After the pull request is merged, publishing
-the draft tags ``mainline`` and starts the Release workflow.
+the draft tags `mainline` and starts the Release workflow.
 
-``python scripts/release.py notes X.Y.Z`` prints the GitHub release notes for a
+`python scripts/release.py notes X.Y.Z` prints the GitHub release notes for a
 version, from its changelog section, such as to update a draft's notes after
 changing the changelog in its pull request.
 
@@ -43,10 +43,10 @@ class ReleaseError(Exception):
 
 # --- The changelog ------------------------------------------------------------
 def unreleased(changelog: str) -> str:
-    """Return the body of the ``[Unreleased]`` section, without its heading.
+    """Return the body of the `[Unreleased]` section, without its heading.
 
     Raises:
-        ReleaseError: If there's no ``[Unreleased]`` section before a release.
+        ReleaseError: If there's no `[Unreleased]` section before a release.
     """
     match = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[)", changelog, re.MULTILINE | re.DOTALL)
     if match is None:
@@ -55,14 +55,14 @@ def unreleased(changelog: str) -> str:
 
 
 def next_version(current: str, changes: str) -> tuple[str, str]:
-    """Return the version ``changes`` call for after ``current``, and why.
+    """Return the version `changes` call for after `current`, and why.
 
-    ``changes`` is the ``[Unreleased]`` section's body. The rules are
+    `changes` is the `[Unreleased]` section's body. The rules are
     CONTRIBUTING.md's, which cover versions before 1.0 only.
 
     Raises:
         ReleaseError: If there's nothing to release, a section isn't one of
-            Keep a Changelog's, or ``current`` is 1.0 or later.
+            Keep a Changelog's, or `current` is 1.0 or later.
     """
     sections = list(dict.fromkeys(re.findall(r"^### (.+?)\s*$", changes, re.MULTILINE)))
     if not sections:
@@ -83,14 +83,14 @@ def next_version(current: str, changes: str) -> tuple[str, str]:
 
 
 def date_changelog(changelog: str, version: str, day: date) -> str:
-    """Return the changelog with its ``[Unreleased]`` section released.
+    """Return the changelog with its `[Unreleased]` section released.
 
-    The section becomes ``## [version] - day``, under a new, empty
-    ``[Unreleased]``. ``[Unreleased]``'s link compares the new tag with
-    ``HEAD``, and a new link compares the previous tag with it.
+    The section becomes `## [version] - day`, under a new, empty
+    `[Unreleased]`. `[Unreleased]`'s link compares the new tag with
+    `HEAD`, and a new link compares the previous tag with it.
 
     Raises:
-        ReleaseError: If ``[Unreleased]`` has no compare link.
+        ReleaseError: If `[Unreleased]` has no compare link.
     """
     link = re.search(r"^\[Unreleased\]: (?P<base>\S+)/compare/(?P<previous>\S+)\.\.\.HEAD$", changelog, re.MULTILINE)
     if link is None:
@@ -105,7 +105,7 @@ def release_notes(changelog: str, version: str) -> str:
     """Return a version's GitHub release notes, from its changelog section.
 
     Raises:
-        ReleaseError: If the changelog has no section for ``version``.
+        ReleaseError: If the changelog has no section for `version`.
     """
     pattern = rf"^## \[{re.escape(version)}\] - [^\n]*\n(.*?)(?=^## \[|^\[)"
     section = re.search(pattern, changelog, re.MULTILINE | re.DOTALL)
@@ -124,7 +124,7 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
         The URLs of the pull request and of the draft release.
 
     Raises:
-        ReleaseError: If ``mainline`` isn't ready, ``version`` doesn't fit,
+        ReleaseError: If `mainline` isn't ready, `version` doesn't fit,
             or a command fails. A failure after the branch is created leaves
             it, for a look.
     """
@@ -198,7 +198,7 @@ def open_release_pr(version: str | None) -> tuple[str, str]:
 
 
 def _check_mainline() -> None:
-    """Raise ``ReleaseError`` unless on a clean, up-to-date ``mainline``."""
+    """Raise `ReleaseError` unless on a clean, up-to-date `mainline`."""
     if _run("git", "branch", "--show-current") != "mainline":
         raise ReleaseError("Switch to mainline first: git switch mainline.")
     if _run("git", "status", "--porcelain"):
@@ -209,7 +209,7 @@ def _check_mainline() -> None:
 
 
 def _check_version(version: str, current: str) -> None:
-    """Raise ``ReleaseError`` unless ``version`` is X.Y.Z, after ``current``."""
+    """Raise `ReleaseError` unless `version` is X.Y.Z, after `current`."""
     if not VERSION.fullmatch(version):
         raise ReleaseError(f"{version!r} isn't a version: use X.Y.Z, such as 0.4.0.")
     if tuple(map(int, version.split("."))) <= tuple(map(int, current.split("."))):
@@ -217,10 +217,10 @@ def _check_version(version: str, current: str) -> None:
 
 
 def _check_one_line_changed(path: str) -> None:
-    """Raise ``ReleaseError`` unless ``path`` changed in exactly one line.
+    """Raise `ReleaseError` unless `path` changed in exactly one line.
 
-    Setting the version changes one line of ``pyproject.toml`` and one of
-    ``uv.lock``. More in ``uv.lock`` means uv re-resolved a dependency or
+    Setting the version changes one line of `pyproject.toml` and one of
+    `uv.lock`. More in `uv.lock` means uv re-resolved a dependency or
     rewrote the file in another format, which a release shouldn't carry.
     """
     if _run("git", "diff", "--numstat", "--", path) != f"1\t1\t{path}":

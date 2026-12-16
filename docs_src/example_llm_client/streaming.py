@@ -47,7 +47,7 @@ class OpenRouter(ClientX, base_url="https://openrouter.ai/api/v1"):
 
 
 def chunks(events: Iterator[ServerSentEvent]) -> Iterator[ChatChunk]:
-    """Yield a chunk for each event, up to OpenRouter's ``[DONE]``.
+    """Yield a chunk for each event, up to OpenRouter's `[DONE]`.
 
     Raises:
         RuntimeError: If OpenRouter reports an error partway through the stream.

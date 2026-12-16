@@ -16,7 +16,7 @@ class ExampleAPI(ClientX, base_url="https://api.example.com"):
         ...
 
     def object_as[T](self, object_id: int, model: type[T]) -> T:
-        """Fetch an object by ID, validated as ``model``."""
+        """Fetch an object by ID, validated as `model`."""
         return TypeAdapter(model).validate_python(self.object(object_id))
 
 

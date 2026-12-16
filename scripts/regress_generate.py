@@ -1,8 +1,8 @@
-"""Compare ``clientx generate``'s output on real specs with a base commit's.
+"""Compare `clientx generate`'s output on real specs with a base commit's.
 
 A change to the generator can't be judged by small test specs alone. This
 generates large public specs, each as a package, with the working tree and
-with a base commit (``mainline`` unless ``--base`` names
+with a base commit (`mainline` unless `--base` names
 another), and reports what changed. A refactor should leave every output
 identical, and a fix change only what it means to. It then checks the working
 tree's output: every client loads, with all its resources, sync and async, and
@@ -10,10 +10,10 @@ each package passes strict pyright.
 
 The specs are pinned to a tag and checked against a hash, except
 api.weather.gov's, which has no versions: its first download is kept until
-``--refresh``. ``--spec PATH`` adds a local spec, such as one from a device
-you own. Downloads and output go in ``.cache/regress-generate/``.
+`--refresh`. `--spec PATH` adds a local spec, such as one from a device
+you own. Downloads and output go in `.cache/regress-generate/`.
 
-Run it with ``make regress-generate`` before merging a change to the
+Run it with `make regress-generate` before merging a change to the
 generator. It takes a few minutes, and the network the first time, so CI
 doesn't run it.
 """
@@ -67,7 +67,7 @@ NUMBERED = re.compile(r"^class \w*\d\(", re.MULTILINE)
 def fetch(name: str, url: str, digest: str | None, *, refresh: bool) -> Path:
     """Return a spec's cached path, downloading it if needed.
 
-    Raise ``SystemExit`` if a pinned spec's hash doesn't match.
+    Raise `SystemExit` if a pinned spec's hash doesn't match.
     """
     path = CACHE / "specs" / f"{name}.json"
     if not path.exists() or (refresh and digest is None):
@@ -81,7 +81,7 @@ def fetch(name: str, url: str, digest: str | None, *, refresh: bool) -> Path:
 
 
 def generate(source: Path, spec: Path, output: Path) -> str:
-    """Generate ``spec`` with the generator in ``source``; return its stderr."""
+    """Generate `spec` with the generator in `source`; return its stderr."""
     env = {**os.environ, "PYTHONPATH": str(source)}
     code = "import sys; from clientx_generate._cli import generate; generate(sys.argv[1:])"
     command = [sys.executable, "-c", code, str(spec), "-o", str(output)]
@@ -105,12 +105,12 @@ class Job(NamedTuple):
 
 
 def files(output: Path) -> dict[str, str]:
-    """Return each generated file's text, by its path within ``output``."""
+    """Return each generated file's text, by its path within `output`."""
     return {str(path.relative_to(output)): path.read_text() for path in sorted(output.rglob("*.py"))}
 
 
 def compare(base: Path, head: Path, *, show: bool) -> str:
-    """Return how ``head`` differs from ``base``; print the diff if ``show``."""
+    """Return how `head` differs from `base`; print the diff if `show`."""
     old, new = files(base), files(head)
     changed, added, removed = 0, 0, 0
     for name in sorted(old.keys() | new.keys()):
@@ -126,7 +126,7 @@ def compare(base: Path, head: Path, *, show: bool) -> str:
 
 
 def check(output: Path) -> tuple[str, str, int]:
-    """Return whether ``output`` loads, its pyright errors, numbered names."""
+    """Return whether `output` loads, its pyright errors, numbered names."""
     load = [sys.executable, "-c", LOAD, str(output.parent), output.stem]
     result = subprocess.run(load, capture_output=True, text=True, check=False)  # noqa: S603 - our command
     loads = "ok" if result.returncode == 0 else result.stderr.strip().splitlines()[-1][:60]

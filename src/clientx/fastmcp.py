@@ -1,6 +1,6 @@
 """Serve a client's tools over MCP with FastMCP.
 
-``fastmcp_tool(tool)`` turns a ClientX tool into a FastMCP tool, for your own
+`fastmcp_tool(tool)` turns a ClientX tool into a FastMCP tool, for your own
 FastMCP server::
 
     from fastmcp import FastMCP
@@ -9,7 +9,7 @@ FastMCP server::
     server = FastMCP("shop", tools=tools)
     server.run()
 
-It needs FastMCP: ``pip install 'clientx[fastmcp]'``.
+It needs FastMCP: `pip install 'clientx[fastmcp]'`.
 """
 
 from clientx._fastmcp import fastmcp_tool

@@ -53,7 +53,7 @@ class ErrorDetail(BaseModel):
 
 
 class OpenRouterError(BaseModel):
-    """OpenRouter's error body, such as ``{"error": {"message": ..., "code": 402}}``."""
+    """OpenRouter's error body, such as `{"error": {"message": ..., "code": 402}}`."""
 
     error: ErrorDetail
 
@@ -148,7 +148,7 @@ class OpenRouter(ClientX, base_url="https://openrouter.ai/api/v1"):
 
 
 def chunks(events: Iterator[ServerSentEvent]) -> Iterator[ChatChunk]:
-    """Yield a chunk for each event, up to OpenRouter's ``[DONE]``.
+    """Yield a chunk for each event, up to OpenRouter's `[DONE]`.
 
     Raises:
         RuntimeError: If OpenRouter reports an error partway through the stream.
@@ -268,7 +268,7 @@ class OpenRouter(ClientX, base_url="https://openrouter.ai/api/v1"):
 
         Args:
             supports: A request parameter the models must support, such as
-                ``tools`` or ``reasoning``.
+                `tools` or `reasoning`.
             free_only: Whether to list only the models that cost nothing.
         """
         models = self.models(supports).data
@@ -276,7 +276,7 @@ class OpenRouter(ClientX, base_url="https://openrouter.ai/api/v1"):
 
 
 def as_chat_tool(tool: Tool) -> dict[str, Any]:
-    """Return ``tool`` in the Chat Completions format OpenRouter takes."""
+    """Return `tool` in the Chat Completions format OpenRouter takes."""
     return {
         "type": "function",
         "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema},

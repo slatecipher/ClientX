@@ -1,11 +1,11 @@
 """Exceptions raised by ClientX.
 
-Every exception ClientX raises for a mistake derives from ``ClientXError``,
-so ``except ClientXError`` catches them all. Each also keeps a built-in base,
-so ``except TypeError``, ``ValueError`` and ``RuntimeError`` handlers keep
+Every exception ClientX raises for a mistake derives from `ClientXError`,
+so `except ClientXError` catches them all. Each also keeps a built-in base,
+so `except TypeError`, `ValueError` and `RuntimeError` handlers keep
 working.
 
-``StatusError``, for a 4xx or 5xx response, is an ``httpx2.HTTPStatusError``
+`StatusError`, for a 4xx or 5xx response, is an `httpx2.HTTPStatusError`
 instead: the API answered with an error, and ClientX didn't reject anything.
 Connection errors and timeouts come from httpx2 unwrapped.
 """
@@ -33,8 +33,8 @@ class DefinitionError(ClientXError, TypeError):
 class ArgumentError(ClientXError, ValueError):
     """Raised before a request is sent, when an argument's value can't be sent.
 
-    For example, a path value that's ``None`` or empty: ``/users/{user_id}``
-    with ``""`` would call ``/users/``, a different path. The message names the
+    For example, a path value that's `None` or empty: `/users/{user_id}`
+    with `""` would call `/users/`, a different path. The message names the
     parameter and the problem.
 
     Attributes:
@@ -58,14 +58,14 @@ class PagingError(ClientXError, RuntimeError):
 class ToolError(ClientXError):
     """Raised when a tool call fails, with a message written for a model.
 
-    ``clientx.tools`` raises it for arguments that don't fit, a request that
+    `clientx.tools` raises it for arguments that don't fit, a request that
     couldn't be sent or failed, and a response that doesn't fit the endpoint's
     annotation. The message says what went wrong without the host or query
     string, which can hold credentials, and the original error is its
-    ``__cause__``, for logs.
+    `__cause__`, for logs.
 
     Attributes:
-        tool: The name of the tool that failed, such as ``"users_create"``.
+        tool: The name of the tool that failed, such as `"users_create"`.
     """
 
     def __init__(self, message: str, *, tool: str) -> None:
@@ -74,16 +74,16 @@ class ToolError(ClientXError):
 
 
 class StatusError(HTTPStatusError):
-    """Raised for a 4xx or 5xx response, unless ``raise_for_status`` is off.
+    """Raised for a 4xx or 5xx response, unless `raise_for_status` is off.
 
-    It's an ``httpx2.HTTPStatusError``, so ``except httpx2.HTTPStatusError``
+    It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError`
     catches it too, and its response's body is already read.
 
     Attributes:
-        body: The body decoded into the endpoint's ``error_model``, or ``None``
+        body: The body decoded into the endpoint's `error_model`, or `None`
             without one, or when the body doesn't fit it, such as a proxy's
-            HTML error page. The ``ValidationError`` is then the
-            ``__cause__``.
+            HTML error page. The `ValidationError` is then the
+            `__cause__`.
     """
 
     def __init__(self, message: str, *, request: Request, response: Response, body: Any = None) -> None:

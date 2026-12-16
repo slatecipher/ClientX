@@ -47,7 +47,7 @@ class TrackedStream(httpx2.SyncByteStream):
 
 
 class TrackedAsyncStream(httpx2.AsyncByteStream):
-    """The async counterpart of ``TrackedStream``."""
+    """The async counterpart of `TrackedStream`."""
 
     def __init__(self, *chunks: bytes) -> None:
         self.chunks = chunks
@@ -64,7 +64,7 @@ class TrackedAsyncStream(httpx2.AsyncByteStream):
 def streaming(
     stream: httpx2.SyncByteStream | httpx2.AsyncByteStream, status: int = 200, headers: dict[str, str] | None = None
 ) -> httpx2.MockTransport:
-    """Return a transport that answers with ``stream`` as the body.
+    """Return a transport that answers with `stream` as the body.
 
     The body is read only as it's iterated.
     """

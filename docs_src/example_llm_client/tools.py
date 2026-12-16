@@ -73,7 +73,7 @@ class OpenRouter(ClientX, base_url="https://openrouter.ai/api/v1"):
 
         Args:
             supports: A request parameter the models must support, such as
-                ``tools`` or ``reasoning``.
+                `tools` or `reasoning`.
             free_only: Whether to list only the models that cost nothing.
         """
         models = self.models(supports).data
@@ -81,7 +81,7 @@ class OpenRouter(ClientX, base_url="https://openrouter.ai/api/v1"):
 
 
 def as_chat_tool(tool: Tool) -> dict[str, Any]:
-    """Return ``tool`` in the Chat Completions format OpenRouter takes."""
+    """Return `tool` in the Chat Completions format OpenRouter takes."""
     return {
         "type": "function",
         "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema},

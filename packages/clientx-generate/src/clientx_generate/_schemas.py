@@ -1,26 +1,26 @@
 """Turn a spec's schemas into annotations and the definitions they need.
 
-- ``components.schemas`` become pydantic models (objects, with ``allOf``
-  references as base classes, and a one-arm ``allOf`` that requires more of
-  its model) or ``type`` aliases (anything else, string enums as a
-  ``Literal``, opened as ``Name | str`` where received). Inline objects become
+- `components.schemas` become pydantic models (objects, with `allOf`
+  references as base classes, and a one-arm `allOf` that requires more of
+  its model) or `type` aliases (anything else, string enums as a
+  `Literal`, opened as `Name | str` where received). Inline objects become
   models named after where they appear: an operation's after its
-  ``operationId``, and a ``oneOf`` or ``anyOf`` arm after its ``title`` when
+  `operationId`, and a `oneOf` or `anyOf` arm after its `title` when
   every arm has a different one. Models are ordered so bases come first; a
   module whose models refer to a later one postpones its annotations, and those
   models are rebuilt once all are defined. An alias's value is evaluated
   lazily, so it names later models too.
-- A schema with a ``discriminator`` makes each variant a model with a
-  ``Literal`` tag; a reference to it is ``Any<Name>``, a discriminated union,
-  where it's sent, and ``Received<Name>``, which also decodes an unknown variant
-  into ``Other<Name>``, where it's received.
-- An inline enum is a ``Literal``, open (``Literal[...] | str``) in a model a
+- A schema with a `discriminator` makes each variant a model with a
+  `Literal` tag; a reference to it is `Any<Name>`, a discriminated union,
+  where it's sent, and `Received<Name>`, which also decodes an unknown variant
+  into `Other<Name>`, where it's received.
+- An inline enum is a `Literal`, open (`Literal[...] | str`) in a model a
   response reaches, and closed in parameters and models only sent. Which is
   which is known only once every endpoint is rendered: until then the code
-  holds both, as ``_markers.py`` says.
-- A property that isn't required defaults to ``None``. Field options go in
-  ``Annotated`` metadata rather than ``= Field(...)``: pyright gives up on a
-  module with thousands of ``Field()`` calls.
+  holds both, as `_markers.py` says.
+- A property that isn't required defaults to `None`. Field options go in
+  `Annotated` metadata rather than `= Field(...)`: pyright gives up on a
+  module with thousands of `Field()` calls.
 """
 
 import builtins
@@ -58,12 +58,12 @@ class Group:
     """A discriminated schema and its variants.
 
     Attributes:
-        name: The schema's Python name: a base model, or a ``oneOf`` alias.
+        name: The schema's Python name: a base model, or a `oneOf` alias.
         prop: The tag property's name in the API.
         variants: Each variant's Python name, with the tags that select it.
-        closed: The union alias sent, ``Any<name>``.
-        received: The union alias received, ``Received<name>``.
-        other: The model an unknown variant decodes into, ``Other<name>``.
+        closed: The union alias sent, `Any<name>`.
+        received: The union alias received, `Received<name>`.
+        other: The model an unknown variant decodes into, `Other<name>`.
     """
 
     name: str
@@ -103,7 +103,7 @@ class Definition:
 
 
 def declared_type(schema: Schema) -> str | None:
-    """Return the one JSON type a schema declares, ``null`` aside, if any."""
+    """Return the one JSON type a schema declares, `null` aside, if any."""
     types = schema.get("type")
     if isinstance(types, list):
         others = [t for t in cast(list[str], types) if t != "null"]
@@ -123,7 +123,7 @@ def is_object(schema: Schema) -> bool:
 
 
 def is_nullable(schema: Schema) -> bool:
-    """Return whether a schema allows ``null``, by ``nullable`` or its type."""
+    """Return whether a schema allows `null`, by `nullable` or its type."""
     return schema.get("nullable") is True or "null" in (schema.get("type") or [])
 
 
@@ -133,9 +133,9 @@ def has_distinct_titles(titles: list[str]) -> bool:
 
 
 def union_arms(annotation: str) -> list[str]:
-    """Split an annotation at its ``|``.
+    """Split an annotation at its `|`.
 
-    A bracket or an enum's marker holds a ``|`` of its own, so an annotation
+    A bracket or an enum's marker holds a `|` of its own, so an annotation
     with either stays whole.
     """
     if "[" in annotation or has_choice(annotation):
@@ -144,26 +144,26 @@ def union_arms(annotation: str) -> list[str]:
 
 
 def json_media_type(content: dict[str, Any]) -> str | None:
-    """Return the first JSON media type of a body's ``content``, if any.
+    """Return the first JSON media type of a body's `content`, if any.
 
-    Besides ``application/json``, a type with a ``+json`` suffix is JSON, such
-    as ``application/problem+json``.
+    Besides `application/json`, a type with a `+json` suffix is JSON, such
+    as `application/problem+json`.
     """
     return next((media for media in content if media == "application/json" or media.endswith("+json")), None)
 
 
 def accepts_none(annotation: str) -> bool:
-    """Return whether an annotation already takes ``None``."""
+    """Return whether an annotation already takes `None`."""
     return annotation.endswith("None") or annotation == "Any"
 
 
 def enum_type(values: list[Any], *, declared: str | None) -> str:
-    """Return the annotation for an ``enum``'s values, of its declared type.
+    """Return the annotation for an `enum`'s values, of its declared type.
 
-    A spec can list ``"2"`` for an ``integer``: servers send what the type
+    A spec can list `"2"` for an `integer`: servers send what the type
     says, so each value is converted to it. A value that doesn't convert
     leaves the plain type, as does a number that isn't an integer, which a
-    ``Literal`` can't hold.
+    `Literal` can't hold.
     """
     plain = {"integer": "int", "number": "float", "string": "str", "boolean": "bool"}
     converted: list[Any] = []
@@ -182,7 +182,7 @@ def enum_type(values: list[Any], *, declared: str | None) -> str:
 
 
 def convert_enum_value(value: Any, *, declared: str | None) -> Any:
-    """Return ``value`` as its declared type, or raise ``ValueError``."""
+    """Return `value` as its declared type, or raise `ValueError`."""
     if declared in ("integer", "number"):
         if isinstance(value, bool):
             raise ValueError(value)
@@ -241,7 +241,7 @@ class Schemas:
         return cast(dict[str, Any], self.spec.get("components", {}).get(kind, {}))
 
     def resolve(self, obj: Any) -> Any:
-        """Follow ``$ref`` within the spec until a value that isn't one."""
+        """Follow `$ref` within the spec until a value that isn't one."""
         seen: set[str] = set()
         while isinstance(obj, dict) and "$ref" in obj:
             ref = cast(str, cast(Schema, obj)["$ref"])
@@ -268,10 +268,10 @@ class Schemas:
         context: str,
         refs: set[str],
     ) -> str:
-        """Return the annotation for ``schema``, defining inline models.
+        """Return the annotation for `schema`, defining inline models.
 
         Args:
-            schema: The schema, or ``True``/``False`` as JSON Schema allows.
+            schema: The schema, or `True`/`False` as JSON Schema allows.
             context: The name an inline object's model takes.
             refs: Collects the definitions the annotation refers to.
         """
@@ -317,15 +317,15 @@ class Schemas:
         )
 
     def references_add_none(self, name: str) -> bool:
-        """Return whether references to a nullable definition add ``None``.
+        """Return whether references to a nullable definition add `None`.
 
-        A model or an enum leaves its schema's ``None`` out of its definition;
+        A model or an enum leaves its schema's `None` out of its definition;
         another alias keeps it in its value.
         """
         return name in self.enum_names or self.definitions.get(name, Definition(name, "", [])).kind != "alias"
 
     def composite_type(self, schema: Schema, *, context: str, refs: set[str], nullable: bool) -> str | None:
-        """Return the annotation for a ``const``, ``enum`` or combinator."""
+        """Return the annotation for a `const`, `enum` or combinator."""
         if "x-clientx-tags" in schema:  # A variant's tag, from its group.
             return f"Literal[{', '.join(repr(tag) for tag in schema['x-clientx-tags'])}]"
         if "const" in schema:
@@ -420,8 +420,8 @@ class Schemas:
     def is_model(self, schema: Schema, *, name: str) -> bool:
         """Return whether a component schema that isn't an enum is a model.
 
-        An object is, unless it has only ``additionalProperties``, which make
-        it a ``dict``; so are an ``allOf`` of objects, one that narrows a
+        An object is, unless it has only `additionalProperties`, which make
+        it a `dict`; so are an `allOf` of objects, one that narrows a
         model, and a discriminated union's variant, whose tag selects it.
         """
         if is_object(schema) and (schema.get("properties") or not schema.get("additionalProperties")):
@@ -431,10 +431,10 @@ class Schemas:
         return name in self.variant_tags and (is_object(schema) or "allOf" in schema)
 
     def is_object_all_of(self, schema: Schema, *, seen: frozenset[int] = frozenset()) -> bool:
-        """Return whether every ``allOf`` arm is an object, so it's a model.
+        """Return whether every `allOf` arm is an object, so it's a model.
 
         An arm that leads back to a schema already being checked counts as an
-        object, so a cycle ends here and ``ordered_definitions`` reports it.
+        object, so a cycle ends here and `ordered_definitions` reports it.
         """
         arms = cast(list[Schema], schema.get("allOf", []))
         if len(arms) < 2:
@@ -449,9 +449,9 @@ class Schemas:
         return True
 
     def discriminated_groups(self) -> dict[str, Group]:
-        """Return each schema with a ``discriminator``, by Python name.
+        """Return each schema with a `discriminator`, by Python name.
 
-        A schema ``group_targets`` finds no variants for is left as it is.
+        A schema `group_targets` finds no variants for is left as it is.
         """
         groups: dict[str, Group] = {}
         for spec_name, raw in self.components("schemas").items():
@@ -469,11 +469,11 @@ class Schemas:
         return groups
 
     def group_targets(self, spec_name: str, *, schema: Schema, prop: str) -> list[tuple[str, str]]:
-        """Return a discriminated schema's variants, as ``(tag, schema name)``.
+        """Return a discriminated schema's variants, as `(tag, schema name)`.
 
-        They come from the ``mapping``, or else the ``oneOf`` arms, each
-        selected by its tag's ``const`` or else its name, or else the schemas
-        whose ``allOf`` refers to it, by name, as OpenAPI says.
+        They come from the `mapping`, or else the `oneOf` arms, each
+        selected by its tag's `const` or else its name, or else the schemas
+        whose `allOf` refers to it, by name, as OpenAPI says.
         """
         mapping = cast(dict[str, str], schema["discriminator"].get("mapping", {}))
         if mapping:
@@ -497,8 +497,8 @@ class Schemas:
     def define_group(self, group: Group) -> None:
         """Define a discriminated schema's unions and its unknown variant.
 
-        ``Any<name>``, sent, is a closed discriminated union. ``Received<name>``
-        also decodes a variant it doesn't know into ``Other<name>``, a
+        `Any<name>`, sent, is a closed discriminated union. `Received<name>`
+        also decodes a variant it doesn't know into `Other<name>`, a
         subclass that keeps every field, so a variant a newer server adds
         doesn't fail the response.
         """
@@ -549,7 +549,7 @@ class Schemas:
         )
 
     def narrows_one_model(self, schema: Schema) -> bool:
-        """Return whether a one-arm ``allOf`` of a model adds ``required``.
+        """Return whether a one-arm `allOf` of a model adds `required`.
 
         Such a schema is a subclass, so the fields it requires are required: a
         type alias would drop them.
@@ -560,11 +560,11 @@ class Schemas:
         return self.is_model_ref(arms[0])
 
     def define_enum(self, name: str, *, schema: Schema) -> None:
-        """Define a string enum as a ``Literal`` alias.
+        """Define a string enum as a `Literal` alias.
 
-        Not a ``StrEnum``: a reference where a response is decoded is opened
-        as ``Name | str``, which Pydantic would decode a known value of as a
-        plain ``str`` anyway.
+        Not a `StrEnum`: a reference where a response is decoded is opened
+        as `Name | str`, which Pydantic would decode a known value of as a
+        plain `str` anyway.
         """
         values = ", ".join(repr(value) for value in cast(list[str], schema["enum"]))
         lines = [f"type {name} = Literal[{values}]"]
@@ -618,7 +618,7 @@ class Schemas:
     def model_parts(self, schema: Schema) -> tuple[dict[str, Schema], set[str], list[str]]:
         """Return a model's properties, required names and bases.
 
-        An ``allOf`` arm that refers to an object model becomes a base; any
+        An `allOf` arm that refers to an object model becomes a base; any
         other arm's properties are merged in.
         """
         properties: dict[str, Schema] = {}
@@ -637,9 +637,9 @@ class Schemas:
         return properties, required, bases
 
     def narrowed_property(self, bases: list[str], *, wire_name: str, prop: Schema) -> Schema:
-        """Return a property an ``allOf`` arm redeclares, with its base's.
+        """Return a property an `allOf` arm redeclares, with its base's.
 
-        Both apply, as ``allOf`` says: an inline object that narrows a base's
+        Both apply, as `allOf` says: an inline object that narrows a base's
         model property, or an array whose inline items narrow its items,
         becomes a subclass of that model, keeping its fields.
         """
@@ -656,7 +656,7 @@ class Schemas:
         return prop
 
     def is_model_ref(self, schema: Schema) -> bool:
-        """Return whether ``schema`` refers to a component that's a model."""
+        """Return whether `schema` refers to a component that's a model."""
         if self.schema_ref(schema) is None:
             return False
         target = self.resolve(schema)
@@ -665,8 +665,8 @@ class Schemas:
     def extra_lines(self, schema: Schema, *, definition: Definition) -> list[str]:
         """Return the lines that keep a model's extra keys, if it has any.
 
-        ``additionalProperties`` beside ``properties`` are kept, and validated
-        as their schema says: ``__pydantic_extra__`` gives their type.
+        `additionalProperties` beside `properties` are kept, and validated
+        as their schema says: `__pydantic_extra__` gives their type.
         """
         extra = schema.get("additionalProperties")
         if not extra:
@@ -684,8 +684,8 @@ class Schemas:
     def field_names_of(self, name: str, *, seen: frozenset[str] = frozenset()) -> set[str]:
         """Return a model's field names, its bases' included, from the spec.
 
-        A base already in ``seen`` is skipped, so an ``allOf`` cycle ends here
-        and ``ordered_definitions`` reports it.
+        A base already in `seen` is skipped, so an `allOf` cycle ends here
+        and `ordered_definitions` reports it.
         """
         spec_names = {python: spec for spec, python in self.schema_names.items()}
         if name in seen:
@@ -699,7 +699,7 @@ class Schemas:
         return names.union(*(self.field_names_of(base, seen=seen | {name}) for base in bases))
 
     def inherited_property(self, bases: list[str], *, wire_name: str) -> Schema | None:
-        """Return the schema of a property one of ``bases`` declares."""
+        """Return the schema of a property one of `bases` declares."""
         spec_names = {python: spec for spec, python in self.schema_names.items()}
         for base in bases:
             properties, _, base_bases = self.model_parts(self.components("schemas")[spec_names[base]])

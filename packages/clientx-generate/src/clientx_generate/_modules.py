@@ -38,7 +38,7 @@ NAME_SOURCES = {
     **dict.fromkeys(("BaseModel", "ConfigDict", "Discriminator", "Field", "PlainSerializer", "Tag"), "pydantic"),
     "cast": "typing",
 }
-# Modules the generated code imports whole, for ``datetime.date`` and the like.
+# Modules the generated code imports whole, for `datetime.date` and the like.
 PLAIN_IMPORTS = ("datetime", "uuid")
 # Names the generated models' base module defines.
 BASE_NAMES = ("ApiModel", "FileContent", "CommaSeparated", "join_with_commas", "variant_of")
@@ -137,7 +137,7 @@ def import_order(name: str) -> tuple[int, str]:
 
 
 def rebuilds_models(tree: ast.Module) -> bool:
-    """Return whether a module calls ``model_rebuild()`` at its top level."""
+    """Return whether a module calls `model_rebuild()` at its top level."""
     return any(
         isinstance(node, ast.Expr)
         and isinstance(node.value, ast.Call)
@@ -148,7 +148,7 @@ def rebuilds_models(tree: ast.Module) -> bool:
 
 
 def with_imports(doc: list[str], *, body: str, local: dict[str, str]) -> str:
-    """Return a module: ``doc``, the imports ``body`` uses, then ``body``.
+    """Return a module: `doc`, the imports `body` uses, then `body`.
 
     Args:
         doc: The module docstring's lines.

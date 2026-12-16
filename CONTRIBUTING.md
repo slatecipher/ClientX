@@ -63,8 +63,8 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
   - Start with a one-line imperative summary that ends with a period, such as `"""Fetch active users."""`, and follow it with a blank line if more follows. The summary fits on one line.
   - Write section headers exactly as `Args:`, `Returns:`, `Yields:`, `Raises:` and `Attributes:`. Indent their content 4 spaces, with a hanging indent for wrapped lines.
   - Leave out `Returns:` for a function that returns `None`.
-  - Mark code with double backticks, as in `` ``name`` ``.
-  - A private helper that checks something names its exception in the summary, such as `"""Raise ``DefinitionError`` if there's no return annotation."""`, rather than in a `Raises:` section.
+  - Mark code with single backticks, as in `` `name` ``. It's Markdown, which a model reads as meant; reStructuredText's double backticks reach it raw.
+  - A private helper that checks something names its exception in the summary, such as `` """Raise `DefinitionError` if there's no return annotation.""" ``, rather than in a `Raises:` section.
 
 ## Pull requests
 

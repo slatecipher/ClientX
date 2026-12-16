@@ -1,49 +1,49 @@
 """Build one call's request from its validated request model and routes.
 
-``Endpoint.request_arguments`` validates the call's arguments with the
-endpoint's request model, then calls ``build_request`` with the model, the
-path and the routes ``_request_routes`` made when the class was defined. The
-builder only follows the routes: it never reads annotations or ``Send``, and
-the only error it raises is ``ArgumentError``, before anything is sent, for a
+`Endpoint.request_arguments` validates the call's arguments with the
+endpoint's request model, then calls `build_request` with the model, the
+path and the routes `_request_routes` made when the class was defined. The
+builder only follows the routes: it never reads annotations or `Send`, and
+the only error it raises is `ArgumentError`, before anything is sent, for a
 path value that would call a different path, a value that can't become text or
 JSON, a key known only at the call that clashes, or a header name or value
 that isn't ASCII.
 
 Values are the model's, so serializers and the model's conversions apply, and
 a model is sent as its annotated type. Each field is dumped on its own, so an
-error names its parameter. A value pydantic's ``exclude_if`` leaves out of the
+error names its parameter. A value pydantic's `exclude_if` leaves out of the
 dump isn't sent at all.
 
 - Path: each placeholder is filled with percent-encoded text, one segment, or
-  several for ``{name:path}``. ``.`` and ``..`` are encoded too. An empty
-  value, or a ``{name:path}`` value with an empty segment, raises.
+  several for `{name:path}`. `.` and `..` are encoded too. An empty
+  value, or a `{name:path}` value with an empty segment, raises.
 - Text: a value becomes text by one rule, for the path, query, headers and
-  form: its JSON form, so an ``Enum`` is its value, a ``datetime`` ISO 8601
-  text, a number or ``bool`` JSON text (``true``), and a list or dict compact
-  JSON text. An object pydantic doesn't know, passed through ``Any``, is its
-  ``str``.
-- Query, headers, form: ``None`` is left out, and so is an empty collection
-  and a ``None`` item in one. A list repeats the key, but in a header, which
+  form: its JSON form, so an `Enum` is its value, a `datetime` ISO 8601
+  text, a number or `bool` JSON text (`true`), and a list or dict compact
+  JSON text. An object pydantic doesn't know, passed through `Any`, is its
+  `str`.
+- Query, headers, form: `None` is left out, and so is an empty collection
+  and a `None` item in one. A list repeats the key, but in a header, which
   takes one value. A spread model or dataclass sends each field under its
   routed key; what a spread mapping, or a model with its own model serializer,
   dumps is sent under its own keys. A key known only at the call can't equal
   another key of the same part, a header's ignoring case, whatever the
   parameters' order, nor one of the endpoint's fixed headers, which only a
-  declared ``Header()`` overrides. A header's name and value must be ASCII, as
+  declared `Header()` overrides. A header's name and value must be ASCII, as
   httpx2 sends them, and a header name known only at the call can't be one
-  fixed headers can't be, ``Host``, ``Content-Length`` or
-  ``Transfer-Encoding``.
+  fixed headers can't be, `Host`, `Content-Length` or
+  `Transfer-Encoding`.
 - Files: each file is passed as it is, read from the model, never dumped; a
-  list of them repeats the field. A ``None`` in the list is left out. A form
-  field with ``Send(json_part=True)`` is sent among them, as its own part: its
-  JSON, with ``application/json``.
-- JSON fields: each is dumped by alias into one JSON object. A ``None`` the
-  caller passed is ``null``; any other ``None`` is left out. With no fields
+  list of them repeats the field. A `None` in the list is left out. A form
+  field with `Send(json_part=True)` is sent among them, as its own part: its
+  JSON, with `application/json`.
+- JSON fields: each is dumped by alias into one JSON object. A `None` the
+  caller passed is `null`; any other `None` is left out. With no fields
   left, there's no JSON body.
-- Body: ``Body()`` is passed as it is, read from the model; the lone JSON body
-  is dumped by alias. ``None`` means no body, never ``null``.
+- Body: `Body()` is passed as it is, read from the model; the lone JSON body
+  is dumped by alias. `None` means no body, never `null`.
 - NaN and infinity: JSON can't hold them, so one in a JSON field, body or part
-  raises. In text, they're sent as ``NaN`` and ``Infinity``.
+  raises. In text, they're sent as `NaN` and `Infinity`.
 """
 
 from __future__ import annotations
@@ -75,14 +75,14 @@ def build_request(
     dump_options: DumpOptions,
     fixed_headers: Collection[str] = (),
 ) -> tuple[str, BuildRequestKwargs]:
-    """Return the URL path and the ``build_request`` arguments for one call.
+    """Return the URL path and the `build_request` arguments for one call.
 
     Args:
         path: The endpoint's parsed path template.
         routes: Where each of the request model's fields goes.
         validated: The request model, validated from the arguments the caller
-            passed, so its ``model_fields_set`` is what was passed.
-        dump_options: The endpoint's options, passed to every ``model_dump``.
+            passed, so its `model_fields_set` is what was passed.
+        dump_options: The endpoint's options, passed to every `model_dump`.
         fixed_headers: The names of the endpoint's fixed headers, which a key
             known only at the call can't replace.
 
@@ -133,11 +133,11 @@ def _add_json(
     request_arguments: dict[str, object],
     dump_options: DumpOptions,
 ) -> None:
-    """Add a ``Json()`` route's value: the whole body, or a field of it.
+    """Add a `Json()` route's value: the whole body, or a field of it.
 
-    A ``None`` the caller passed is ``null`` in the JSON object; a default
-    ``None``, or a whole body of ``None``, sends nothing. It changes ``keyed``
-    or ``request_arguments`` in place.
+    A `None` the caller passed is `null` in the JSON object; a default
+    `None`, or a whole body of `None`, sends nothing. It changes `keyed`
+    or `request_arguments` in place.
     """
     value = _dump_json(validated, route, dump_options)
     if value is _LEFT_OUT or (value is None and (route.whole_body or route.name not in validated.model_fields_set)):
@@ -153,10 +153,10 @@ def _dump_text(validated: BaseModel, route: FieldRoute, dump_options: DumpOption
     """Return a text field's value in JSON form, by attribute name.
 
     Nested models are dumped by attribute name, which the routes map to keys.
-    An object pydantic doesn't know is its ``str``: the ``Any`` escape hatch.
+    An object pydantic doesn't know is its `str`: the `Any` escape hatch.
 
     Raises:
-        ArgumentError: If the value can't become text, such as ``bytes`` that
+        ArgumentError: If the value can't become text, such as `bytes` that
             aren't UTF-8.
     """
     with _guard_argument(route.name):
@@ -176,10 +176,10 @@ _SERIALIZABLE_HINT = (
 def _dump_json(validated: BaseModel, route: FieldRoute, dump_options: DumpOptions) -> object:
     """Return a JSON field's, body's or part's value as JSON-ready data.
 
-    It's ``_LEFT_OUT`` if ``exclude_if`` leaves it out. Its models are dumped by
+    It's `_LEFT_OUT` if `exclude_if` leaves it out. Its models are dumped by
     alias. httpx2 encodes it when it builds the request; it's encoded once here
     first, so a value JSON can't hold raises here, naming the parameter.
-    There's no ``str`` fallback: JSON has no one text form for an object
+    There's no `str` fallback: JSON has no one text form for an object
     pydantic doesn't know.
 
     Raises:
@@ -213,11 +213,11 @@ def _compact_json(data: object, *, allow_nan: bool) -> str:
 
 @contextmanager
 def _guard_argument(name: str, target: str = "", *, hint: str = "") -> Generator[None]:
-    """Raise ``ArgumentError`` if a parameter's value can't be sent.
+    """Raise `ArgumentError` if a parameter's value can't be sent.
 
-    Such as ``bytes`` that aren't UTF-8 as text, or NaN as JSON, so the error
-    names the parameter, and nothing is sent. ``target`` follows the name in
-    the message, as in ``"as JSON"``, and ``hint`` comes before "No request was
+    Such as `bytes` that aren't UTF-8 as text, or NaN as JSON, so the error
+    names the parameter, and nothing is sent. `target` follows the name in
+    the message, as in `"as JSON"`, and `hint` comes before "No request was
     sent.", ending in a space.
     """
     try:
@@ -237,7 +237,7 @@ _DOT_SEGMENTS = {".": "%2E", "..": "%2E%2E"}
 def _build_path(path: tuple[str | PathPlaceholder, ...], values: Mapping[str, object]) -> str:
     """Return the path with each placeholder filled with its encoded value.
 
-    The rules checked that every placeholder names a parameter, so ``values``
+    The rules checked that every placeholder names a parameter, so `values`
     has one for each.
     """
     parts: list[str] = []
@@ -247,17 +247,17 @@ def _build_path(path: tuple[str | PathPlaceholder, ...], values: Mapping[str, ob
 
 
 def _encode_path_value(placeholder: PathPlaceholder, value: object) -> str:
-    """Return ``value`` as percent-encoded text for ``placeholder``.
+    """Return `value` as percent-encoded text for `placeholder`.
 
     Every character that isn't unreserved is encoded, slashes too unless the
     placeholder keeps them, so a value can't add segments, a query string or a
     fragment.
 
     Raises:
-        ArgumentError: If the value is ``None`` or empty, or, for a
-            ``{name:path}`` placeholder, has an empty segment. Each would call a
-            different path: ``/users/{user_id}`` with ``""`` would call
-            ``/users/``.
+        ArgumentError: If the value is `None` or empty, or, for a
+            `{name:path}` placeholder, has an empty segment. Each would call a
+            different path: `/users/{user_id}` with `""` would call
+            `/users/`.
     """
     if value is None:
         raise _path_value_error(placeholder, value, "None would be sent as 'null'")
@@ -328,13 +328,13 @@ def _add_texts(
     senders: dict[tuple[HttpxArgument, str], str],
     fixed_headers: Collection[str],
 ) -> None:
-    """Add a route's texts to ``values``; raise ``ArgumentError`` on a clash.
+    """Add a route's texts to `values`; raise `ArgumentError` on a clash.
 
     The rules checked each key known when the class was defined, so a clash
     here involves a key known only at the call, from a spread mapping or a
     model with its own model serializer: one value would be lost, and which
     one would hang on the parameters' order. Such a key can't replace a fixed
-    header either, which only a declared ``Header()`` overrides.
+    header either, which only a declared `Header()` overrides.
     """
     is_header = route.argument is HttpxArgument.HEADERS
     from_call = route.spread_keys == ()
@@ -361,10 +361,10 @@ def _add_texts(
 
 
 def _text_value(value: object, *, many: bool) -> str | list[str] | None:
-    """Return a query, header or form value as text, or ``None`` to omit it.
+    """Return a query, header or form value as text, or `None` to omit it.
 
-    ``None`` is left out, and so is an empty collection: "no values" behaves
-    like "no value". A ``None`` item in a collection is left out too.
+    `None` is left out, and so is an empty collection: "no values" behaves
+    like "no value". A `None` item in a collection is left out too.
     """
     if value is None:
         return None
@@ -375,13 +375,13 @@ def _text_value(value: object, *, many: bool) -> str | list[str] | None:
 
 
 def _check_header(route: FieldRoute, key: str, text: str) -> None:
-    """Raise ``ArgumentError`` if a header can't be sent.
+    """Raise `ArgumentError` if a header can't be sent.
 
     httpx2 sends a name and value as ASCII, and would raise
-    ``UnicodeEncodeError`` without naming the parameter. The rules checked
+    `UnicodeEncodeError` without naming the parameter. The rules checked
     every name they could see; a spread mapping's keys exist only at the call,
-    and come from the caller, so they can't be a credential, ``Cookie``,
-    ``Host`` or a header that frames the body either.
+    and come from the caller, so they can't be a credential, `Cookie`,
+    `Host` or a header that frames the body either.
     """
     if route.spread_keys == () and (fix := call_header_fix(key)) is not None:
         raise ArgumentError(
@@ -405,8 +405,8 @@ def _check_header(route: FieldRoute, key: str, text: str) -> None:
 def _to_text(value: object) -> str:
     """Return a JSON-ready value as the text that's sent for it.
 
-    Text is sent as it is; a number or ``bool`` as JSON text (``2``, ``true``),
-    NaN and infinity as ``NaN`` and ``Infinity``, and a list or dict as compact
+    Text is sent as it is; a number or `bool` as JSON text (`2`, `true`),
+    NaN and infinity as `NaN` and `Infinity`, and a list or dict as compact
     JSON text, as in a JSON body.
     """
     jsonable = to_jsonable_python(value, fallback=str)
@@ -415,11 +415,11 @@ def _to_text(value: object) -> str:
 
 # --- Files --------------------------------------------------------------------
 def _files(value: object) -> list[object]:
-    """Return the files a ``File()`` value sends, as they are.
+    """Return the files a `File()` value sends, as they are.
 
-    One file, or each file of a collection, which repeats the field. ``None``,
-    an empty collection and a ``None`` in one send none. A tuple is one file,
-    ``(filename, content...)``, and ``bytes`` are one file's content.
+    One file, or each file of a collection, which repeats the field. `None`,
+    an empty collection and a `None` in one send none. A tuple is one file,
+    `(filename, content...)`, and `bytes` are one file's content.
     """
     if value is None:
         return []

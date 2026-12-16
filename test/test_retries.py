@@ -1,4 +1,4 @@
-"""Retries: the ``Retry`` policy and the transports that apply it."""
+"""Retries: the `Retry` policy and the transports that apply it."""
 
 import email.utils
 import logging
@@ -45,9 +45,9 @@ class Body(SyncByteStream):
 
 
 class Server(BaseTransport):
-    """Answer by ``steps``, repeating the last, recording what was sent.
+    """Answer by `steps`, repeating the last, recording what was sent.
 
-    It reads ``request.stream`` as a real transport does: ``MockTransport``
+    It reads `request.stream` as a real transport does: `MockTransport`
     reads the whole body first, which would hide a body that can't be sent
     twice.
     """

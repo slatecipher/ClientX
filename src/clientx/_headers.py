@@ -1,10 +1,10 @@
-"""Fixed headers: the ``headers=`` of a client, a resource or an endpoint.
+"""Fixed headers: the `headers=` of a client, a resource or an endpoint.
 
 A client class's headers go on each client it creates. A resource's and an
-endpoint's are added to each request the endpoint sends, under its ``Header()``
+endpoint's are added to each request the endpoint sends, under its `Header()`
 arguments, so they win over the client's. Each is checked once, when its class
 or decorator is defined, by the same rules. A spread mapping's header names,
-known only at the call, are checked against them too, in ``call_header_fix``.
+known only at the call, are checked against them too, in `call_header_fix`.
 """
 
 from collections.abc import Mapping
@@ -41,7 +41,7 @@ def call_header_fix(name: str) -> str | None:
 
 
 def check_headers(headers: Mapping[str, str]) -> Headers:
-    """Return ``headers`` as ``Headers``, or raise ``ValueError`` for one.
+    """Return `headers` as `Headers`, or raise `ValueError` for one.
 
     The message names the header but not its value, which may be a credential.
     """
@@ -55,7 +55,7 @@ def check_headers(headers: Mapping[str, str]) -> Headers:
 
 
 def merge_headers(under: Headers, over: Headers) -> Headers:
-    """Return ``over`` merged over ``under``, name by name, whatever the case.
+    """Return `over` merged over `under`, name by name, whatever the case.
 
     Each name keeps the spelling of the one that sets it last.
     """
