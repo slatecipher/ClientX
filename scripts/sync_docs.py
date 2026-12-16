@@ -1,3 +1,6 @@
+# Shared file: the devkit's scripts/sync_docs.py, copied here by `devkit sync`.
+# Change it in clientx-devkit, then sync it; edits made here are overwritten.
+
 """Copy each sample in docs_src/ into the code block that shows it in the docs.
 
 GitHub and PyPI show Markdown as it is, with no way to include a file, so each
