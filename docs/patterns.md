@@ -278,6 +278,46 @@ with ExampleAPI() as api:
 
 *Principles 1 and 4. Details: [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses).*
 
+### WebSockets
+
+**When:** the API pushes messages over a WebSocket, such as a subscription to changes.
+
+Open it with httpx2's `websocket()` in a plain method, and validate each message with Pydantic:
+
+<!-- docs_src/patterns/websockets.py -->
+```python
+from collections.abc import Iterator
+from typing import Literal
+
+from clientx import ClientX
+from pydantic import BaseModel
+
+
+class Update(BaseModel):
+    type: Literal["add", "update", "remove"] | str
+    id: str
+
+
+class HomeAPI(ClientX, base_url="https://api.home.example.com"):
+    def updates(self, kinds: list[Literal["camera", "light"]]) -> Iterator[Update]:
+        """Yield an update each time a device of one of the `kinds` changes."""
+        with self.websocket("/v1/subscribe", params={"kinds": ",".join(kinds)}) as ws:
+            while True:
+                yield Update.model_validate_json(ws.receive_text())
+
+
+with HomeAPI() as api:
+    for update in api.updates(["camera"]):
+        if update.type == "remove":
+            break
+```
+
+- `self.websocket()` is httpx2's, so the client's base URL, `auth=`, headers and timeouts apply to the handshake. Install `httpx2[ws]` for it.
+- Breaking out of the loop closes the connection. When the server closes it, `receive_text()` raises `WebSocketDisconnect`, from `httpx2.websockets`: catch it and `return` if that ends the subscription normally.
+- For a protocol that sends as well as receives, return the session from a context manager instead, and type its messages the same way.
+
+*Principles 4, 5 and 6. Details: [httpx2's WebSockets guide](https://pydantic.dev/docs/httpx2/guides/websockets/).*
+
 ## Structuring a client
 
 ### Many resources with the same endpoints
@@ -776,4 +816,5 @@ Each of these was considered and declined. The alternative is the recommended wa
 | One definition for sync and async | It would change how endpoints are written, and methods with real bodies would still be written twice | Write both, or generate one from the other, as httpx2 does |
 | Credentials in `headers=` or endpoint parameters | A fixed value can't refresh a token or retry after a 401, and a parameter makes every caller pass it. `headers=` rejects `Authorization` | `auth=` ([Sessions and tokens](#sessions-and-tokens)) |
 | A status mapped to a return value on the endpoint, such as `None` for a 404 | A 404 from a wrong URL or route would look like a missing resource, silently | A plain method that catches `StatusError` ([Resources that may not exist](#resources-that-may-not-exist)) |
+| WebSocket endpoints, such as `@method.websocket(...)` | Only the handshake is a request, so a verb would add little over a plain method, while each API decides what a disconnect or a message means | A plain method that calls `self.websocket()` ([WebSockets](#websockets)) |
 | Pre-encoded path values | ClientX encodes every path value, so `%` would be encoded again | Pass the raw value ([Path parameters](requests.md#path-parameters)) |

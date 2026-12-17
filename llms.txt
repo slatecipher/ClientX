@@ -160,7 +160,7 @@ Lay out a client package in one of three flavors, by the API's shape; each adds 
 - [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three flavors by the API's size, and an MCP server behind an extra
 - [Generating a client](https://github.com/slatecipher/ClientX/blob/mainline/packages/clientx-generate/docs/guide.md): the separate clientx-generate package's guide (experimental).
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): list_tools, which endpoints become tools, descriptions and writing docstrings for a model, calling a tool, ToolError, provider and MCP tool definitions, choosing tools by tag, serving many users
-- [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): the principles, recommended patterns (polymorphic endpoints, envelopes, API changes, workflows, sessions) and what isn't supported
+- [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): the principles, recommended patterns (polymorphic endpoints, envelopes, API changes, WebSockets, workflows, sessions) and what isn't supported
 - [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): every error ClientX raises, and when
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, its signature, arguments and defaults, and what's internal
 - [CHANGELOG](https://github.com/slatecipher/ClientX/blob/mainline/CHANGELOG.md): changes in each release; the API may change between minor versions before 1.0
