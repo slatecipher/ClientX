@@ -16,7 +16,6 @@ make typecheck        # pyright on src, docs_src and scripts (strict) and test/t
 make typecheck-tests  # pyright on test/; advisory in CI
 make docs             # copy the samples in docs_src/ into the pages that show them
 make test-ci          # pytest with the 95% coverage gate CI uses (make test: without the gate)
-make regress-generate # the generator's output on real specs vs mainline's (BASE=<ref>, ARGS=--show); not in CI
 make release-pr       # maintainer: open the release PR and its draft release (CONTRIBUTING.md's Releasing)
 uv run pytest test/test_paths.py                       # one file
 uv run pytest test/test_paths.py::test_name --no-cov   # one test, without coverage
@@ -47,7 +46,6 @@ Where the rules are written down:
 - `_lazy.py`'s module docstring: lazy mounts (`clientx.lazy`): how a `lazy_resource` counts as a mount, is skipped by the checks at class creation, and runs them when it loads.
 - `_paths.py` parses a path template; `_annotations.py` tells what a type is (plain value, file, model, helper metadata) for the rules and routes.
 - `_signature.py`: one `ParameterInfo` per parameter, with `Annotated` kept and PEP 695 `type` aliases expanded. A parameter's helper is the last `clientx.arguments` mark in its outermost `Annotated`. The helpers wrap `pydantic.Field` and append their `HttpxArgument` to its metadata (`_arguments.py`).
-- `packages/clientx-generate/`: the experimental `clientx generate` command, its own package (`clientx_generate`) in this uv workspace, released separately. The generator is three classes, each built on the one before, whose module docstrings say how a spec maps to code: `Schemas` (`_schemas.py`: models, aliases, enums), `Operations` (`_operations.py`: endpoint methods) and `Generator` (`_generator.py`: the bare client, the package's `_generated/` layer, and the files written once beside it). `_markers.py` says why code is marked until the end, `_modules.py` arranges the code into modules with their imports, `_config.py` reads the options from `clientx-generate.toml` or `[tool.clientx-generate]` in `pyproject.toml`, `_cli.py` is the Click command. Run `make regress-generate` for any change to it: a refactor must leave the output identical. It uses only ClientX's public API in what it writes; its tests are in its own `test/`, and its guide in its own `docs/guide.md`, with samples in its `docs_src/` (a spec and its generated package, which a test regenerates; `make docs` syncs them too). ClientX's README, `docs/` and `llms.txt` only link to that guide.
 - `_types.py`: shared types: `HttpxArgument`, `Send`, the type aliases, and TypedDicts that mirror httpx2's signatures (`HttpxClientOptions`, `AsyncHttpxClientOptions`, `BuildRequestKwargs`); a test in `test_clients.py` fails when httpx2's parameters change. It's the only module that imports httpx2's private modules or touches a client's private attributes (`client_transport` and `wrap_transports`, which `retry=` uses).
 
 Rules that span modules:

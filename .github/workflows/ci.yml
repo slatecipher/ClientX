@@ -135,24 +135,14 @@ jobs:
       - name: Set up Python
         run: uv python install
 
-      # Both packages in the workspace: clientx and clientx-generate.
       - name: Build
-        run: uv build --all-packages
+        run: uv build
 
       - name: Check package metadata
         run: uvx twine check --strict dist/*
 
       - name: Smoke-test the clientx wheel in a clean environment
         run: uv run --isolated --no-project --with dist/clientx-*.whl python -c "import clientx; print(clientx.__version__)"
-
-      # The generator's wheel, with the clientx wheel beside it: generate the
-      # docs' example and import what it wrote.
-      - name: Smoke-test the clientx-generate wheel in a clean environment
-        run: |
-          uv run --isolated --no-project --with dist/clientx-*.whl --with dist/clientx_generate-*.whl \
-            clientx-generate packages/clientx-generate/docs_src/shop.yaml -o "$RUNNER_TEMP/shop"
-          uv run --isolated --no-project --with "$PWD"/dist/clientx-*.whl --directory "$RUNNER_TEMP" \
-            python -c "import shop, shop.models; print(shop.Shop, shop.AsyncShop, shop.models.Order)"
 
   # Merge Dependabot patch/minor updates once all jobs pass; majors need manual review.
   dependabot-auto-merge:

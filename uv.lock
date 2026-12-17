@@ -7,12 +7,6 @@ resolution-markers = [
     "python_full_version < '3.14'",
 ]
 
-[manifest]
-members = [
-    "clientx",
-    "clientx-generate",
-]
-
 [[package]]
 name = "aiofile"
 version = "3.12.3"
@@ -300,7 +294,6 @@ ws = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "clientx-generate" },
     { name = "fastmcp" },
     { name = "jinja2" },
     { name = "mypy" },
@@ -322,7 +315,6 @@ provides-extras = ["fastmcp", "ws"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "clientx-generate", editable = "packages/clientx-generate" },
     { name = "fastmcp", specifier = ">=4.2.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "mypy", specifier = ">=2.4.1" },
@@ -331,25 +323,6 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.0.0" },
     { name = "ruff", specifier = ">=0.14.10" },
     { name = "wsproto", specifier = ">=1.2" },
-]
-
-[[package]]
-name = "clientx-generate"
-version = "0.1.0"
-source = { editable = "packages/clientx-generate" }
-dependencies = [
-    { name = "click" },
-    { name = "clientx" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "click", specifier = ">=8.2.0" },
-    { name = "clientx", editable = "." },
-    { name = "pydantic", specifier = ">=2.12.5" },
-    { name = "pyyaml", specifier = ">=6.0.1" },
 ]
 
 [[package]]
