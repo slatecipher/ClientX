@@ -108,6 +108,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 - Helpers named like FastAPI's (`Query`, `Header`, `Json`, `Body`, `Form`, `File`) that say where each parameter goes, including [multipart forms and file uploads](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#forms-and-files).
 - [Spreading](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#spreading-a-model-dataclass-or-mapping) a model, dataclass or mapping into query parameters, headers or form fields, and [dump options](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#dump-options) such as `exclude_unset` for a `PATCH`.
 - [Argument validation](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#validating-arguments) on every call, before anything is sent.
+- [WebSocket endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets): `@method.websocket(...)` opens httpx2's session, with its path, query and headers filled and validated like any request (`pip install 'clientx[ws]'`).
 
 **Responses**
 

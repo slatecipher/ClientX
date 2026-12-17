@@ -20,6 +20,7 @@ When an endpoint is decorated:
 - It has `stream=True` without `-> Response`, or with a `decoder=`.
 - Its `decoder=` can't work: the endpoint is annotated `-> None`, the decoder is `async def`, or it's a generator of the wrong kind, or on an endpoint that isn't annotated as a stream.
 - Its `error_model=` is a type Pydantic can't validate, or comes with `raise_for_status=False`, which never raises the error it decodes.
+- It's a [WebSocket endpoint](endpoints.md#websockets) not annotated with its session: `-> WebSocketSession` on a `def` endpoint, `-> AsyncWebSocketSession` on an `async def` one.
 
 When the client or resource class is defined:
 
@@ -47,6 +48,7 @@ When the client or resource class is defined:
   - A `File()` that isn't `bytes`, a binary file or a file tuple (`str` included).
   - A `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client.
   - A `File()` or `Body()` whose type holds a binary file, a stream or `Any`, without `SkipValidation`.
+  - A `Json()`, `Body()`, `Form()` or `File()` on a WebSocket endpoint, whose handshake has no body.
 - The parameters don't fit together:
   - They make more than one kind of body, or more than one is marked `Body()`.
   - Two values would be sent under one key.
@@ -99,6 +101,7 @@ Its message is written for the model, and never holds the host, the query string
 ## Other errors
 
 - Calling an endpoint with arguments that don't fit its signature raises `TypeError`, as for any method.
+- WebSocket endpoints need wsproto: without `clientx[ws]`, importing `httpx2.websockets`, or defining a WebSocket endpoint, raises `ImportError`. A rejected handshake raises httpx2's `WebSocketUpgradeError`, and receiving from a session the server closed raises `WebSocketDisconnect`, both from `httpx2.websockets` (see [WebSockets](endpoints.md#websockets)).
 - Creating a client without a base URL, where its class doesn't set one, raises `TypeError`, and with one that isn't an absolute URL, with a scheme and a host, `ValueError` (see [Class defaults](configuration.md#class-defaults)).
 - A response body that doesn't match the return annotation raises `pydantic.ValidationError`, which is a `ValueError` (see [Typed results](responses.md#typed-results)). A decoder's own exceptions reach the caller unchanged.
 - A 4xx or 5xx response raises `StatusError`, an `httpx2.HTTPStatusError`, with the body decoded into the endpoint's `error_model` as its `body` attribute (see [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses) and [Error bodies](responses.md#error-bodies)). A failed request, such as a connection error or a timeout, raises httpx2's `httpx2.RequestError`. Both are `httpx2.HTTPError`.

@@ -1,8 +1,9 @@
 import warnings
 from collections.abc import Callable, Coroutine, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from dataclasses import dataclass
 from functools import wraps
-from typing import Any, Concatenate, Literal, Protocol, cast, overload
+from typing import TYPE_CHECKING, Any, Concatenate, Literal, Protocol, cast, overload
 
 from httpx2 import USE_CLIENT_DEFAULT, Request, Response, Timeout
 from pydantic import TypeAdapter
@@ -14,8 +15,12 @@ from clientx._paging import Pagination, aiter_items, iter_items
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
 from clientx._transport import Retry
-from clientx._types import Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault
+from clientx._types import Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault, WebSocketOptions
 from clientx.exceptions import DefinitionError
+
+if TYPE_CHECKING:
+    # Only for the types: importing them needs wsproto, from `clientx[ws]`.
+    from httpx2.websockets import AsyncWebSocketSession, WebSocketSession
 
 
 # --- What type checkers see ---------------------------------------------------
@@ -71,6 +76,30 @@ class DecodedEndpointDecorator[D](Protocol):
     def __call__[Owner: ClientX | Resource, **P](
         self, func: Callable[Concatenate[Owner, P], D], /
     ) -> Callable[Concatenate[Owner, P], D]: ...
+
+
+class WebSocketEndpointDecorator(Protocol):
+    """The decorator `method.websocket` returns.
+
+    The endpoint is annotated with the session it opens, and a call returns a
+    context manager for that session: `-> WebSocketSession` on a `def`
+    endpoint, `-> AsyncWebSocketSession` on an `async def` one, which is called
+    without `await`. Each overload is limited to its kind of class, and the
+    `def` overload is repeated last, as in `DecodedEndpointDecorator`.
+    """
+
+    @overload
+    def __call__[Owner: ClientX | Resource, **P](
+        self, func: Callable[Concatenate[Owner, P], "WebSocketSession"], /
+    ) -> Callable[Concatenate[Owner, P], AbstractContextManager["WebSocketSession"]]: ...
+    @overload
+    def __call__[Owner: AsyncClientX | AsyncResource, **P](
+        self, func: Callable[Concatenate[Owner, P], Coroutine[Any, Any, "AsyncWebSocketSession"]], /
+    ) -> Callable[Concatenate[Owner, P], AbstractAsyncContextManager["AsyncWebSocketSession"]]: ...
+    @overload
+    def __call__[Owner: ClientX | Resource, **P](
+        self, func: Callable[Concatenate[Owner, P], "WebSocketSession"], /
+    ) -> Callable[Concatenate[Owner, P], AbstractContextManager["WebSocketSession"]]: ...
 
 
 # --- The verb decorators ------------------------------------------------------
@@ -236,6 +265,101 @@ class Method:
             return endpoint_function
 
         return decorator
+
+
+@dataclass(frozen=True, slots=True)
+class WebSocketMethod:
+    """The WebSocket endpoint decorator, `method.websocket`.
+
+    A call opens a session and returns httpx2's context manager for it, which
+    closes the session on exit. Only the opening handshake is a request, so
+    the decorator takes only what applies to it.
+    """
+
+    def __call__(
+        self,
+        path: str = "",
+        *,
+        deprecated: str | None = None,
+        tags: Sequence[str] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: Timeout | float | None | UseClientDefault = USE_CLIENT_DEFAULT,
+        websocket_options: WebSocketOptions | None = None,
+    ) -> WebSocketEndpointDecorator:
+        """Return the decorator that turns a method into a WebSocket endpoint.
+
+        Args:
+            path: The path of the handshake, which may have placeholders, as in
+                `"/rooms/{room_id}"`.
+            deprecated: The message of a `DeprecationWarning` each call emits.
+            tags: Labels that group endpoints, each kept once. A resource's tags
+                go in front.
+            headers: Headers sent with the handshake, merged over the
+                resource's and the client's, under a `Header()` argument
+                passed on the call.
+            timeout: The handshake's timeout, as httpx2 takes it: the default
+                uses the client's, and `None` turns it off.
+            websocket_options: The session's options; see `WebSocketOptions`.
+        """
+        path = _checked_path("WEBSOCKET", path)
+
+        def decorator(func: Callable[..., object]) -> Callable[..., object]:
+            signature = inspect_definition(func, "Endpoint")
+            endpoint = Endpoint(
+                method="WEBSOCKET",
+                raw_path=path,
+                signature=signature,
+                tags=checked_tags(tags, f"Endpoint '{signature.qualname}'"),
+                fixed_headers=headers,
+                timeout=timeout,
+                deprecated=deprecated,
+                include_in_tools=False,
+                websocket_options=websocket_options or WebSocketOptions(),
+            )
+
+            @wraps(func)
+            def wrapper(
+                _self: EndpointOwner, /, *args: Any, **kwargs: Any
+            ) -> AbstractContextManager["WebSocketSession"]:
+                if endpoint.deprecated is not None:
+                    warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
+                client = client_of(_self, ClientX)
+                bound = endpoint.bind(_self, *args, **kwargs)
+                url, request_arguments = endpoint.request_arguments(bound)
+                return client.websocket(
+                    url,
+                    params=request_arguments.get("params"),
+                    headers=request_arguments.get("headers"),
+                    timeout=endpoint.timeout,
+                    extensions=request_arguments.get("extensions"),
+                    **endpoint.websocket_options,
+                )
+
+            @wraps(func)
+            def async_wrapper(
+                _self: EndpointOwner, /, *args: Any, **kwargs: Any
+            ) -> AbstractAsyncContextManager["AsyncWebSocketSession"]:
+                # A plain `def`: the call returns the context manager, no
+                # coroutine, so it's used as `async with client.room(...)`.
+                if endpoint.deprecated is not None:
+                    warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
+                client = client_of(_self, AsyncClientX)
+                bound = endpoint.bind(_self, *args, **kwargs)
+                url, request_arguments = endpoint.request_arguments(bound)
+                return client.websocket(
+                    url,
+                    params=request_arguments.get("params"),
+                    headers=request_arguments.get("headers"),
+                    timeout=endpoint.timeout,
+                    extensions=request_arguments.get("extensions"),
+                    **endpoint.websocket_options,
+                )
+
+            endpoint_function: Callable[..., object] = async_wrapper if endpoint.signature.is_async else wrapper
+            register_endpoint_function(endpoint_function, endpoint)
+            return endpoint_function
+
+        return cast(WebSocketEndpointDecorator, decorator)
 
 
 def _checked_path(method: MethodType, path: str | Callable[..., object]) -> str:

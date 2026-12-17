@@ -22,6 +22,8 @@ builds its error next to it.
   the default would leave it out, and the path can't be filled without it.
 - Every other parameter needs a helper, which says where it goes, and that
   helper can't be `Url()`: there's no placeholder for it to fill.
+- A WebSocket endpoint's other parameters are `Query()` or `Header()`:
+  only its handshake is a request, and it has no body.
 - A value is judged by what it dumps to, from the model's serialization
   schema, so a serializer's `return_type` counts: a plain value dumps to a
   string, number or boolean. The query string and a form take a plain value
@@ -140,14 +142,15 @@ def check_request_model(
     *,
     is_async: bool,
     dump_options: DumpOptions,
+    is_websocket: bool = False,
 ) -> None:
     """Raise `DefinitionError` at the first rule the model breaks.
 
     `path_template` is the endpoint's final path, a resource's prefix joined
     on; `schema` is the model's, from `request_schema`; `is_async` says
     whether the endpoint is `async def`, which a streamed body must match;
-    and `dump_options` are the endpoint's. The rules are in the module
-    docstring.
+    `dump_options` are the endpoint's; and `is_websocket` says whether it's
+    a `method.websocket` endpoint. The rules are in the module docstring.
     """
     placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
     if missing := [placeholder for placeholder in placeholders if placeholder.name not in model.model_fields]:
@@ -171,8 +174,11 @@ def check_request_model(
             raise _missing_helper_error(name, field_info)
         if argument is HttpxArgument.URL:
             raise _url_without_placeholder_error(path_template, name)
-        value_error = _find_value_error(name, field_info, argument, field_schema, defs)
-        if error := value_error or _find_file_or_body_error(name, field_info, argument, is_async=is_async):
+        if error := (
+            _find_websocket_body_error(name, argument, is_websocket=is_websocket)
+            or _find_value_error(name, field_info, argument, field_schema, defs)
+            or _find_file_or_body_error(name, field_info, argument, is_async=is_async)
+        ):
             raise error
         together.add(name, field_info, argument)
 
@@ -340,6 +346,15 @@ def _url_without_placeholder_error(path_template: str, name: str) -> DefinitionE
     return DefinitionError(
         f"Parameter {name!r} is marked Url(), but the path {path_template!r} has no placeholder {{{name}}}. Add "
         "the placeholder, or remove Url()."
+    )
+
+
+def _find_websocket_body_error(name: str, argument: HttpxArgument, *, is_websocket: bool) -> DefinitionError | None:
+    if not is_websocket or argument in {HttpxArgument.PARAMS, HttpxArgument.HEADERS}:
+        return None
+    return DefinitionError(
+        f"Parameter {name!r} is marked {_HELPER_NAMES[argument]}, but a WebSocket endpoint sends only its "
+        "handshake, which has no body. Mark it Query() or Header()."
     )
 
 

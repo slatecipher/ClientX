@@ -33,7 +33,15 @@ from clientx._request_rules import check_request_model
 from clientx._request_schema import request_schema
 from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._transport import RETRY_EXTENSION, Retry
-from clientx._types import BuildRequestKwargs, Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault
+from clientx._types import (
+    BuildRequestKwargs,
+    Decoder,
+    DumpOptions,
+    MethodType,
+    ToolOptions,
+    UseClientDefault,
+    WebSocketOptions,
+)
 from clientx.exceptions import DefinitionError
 
 # What each HTTP method implies for the tool hints `tool_options=` leaves out.
@@ -98,6 +106,8 @@ class Endpoint:
             keeps the endpoint out of `list_tools`, whatever its types.
         dump_options: The decorator's `dump_options=`: how the endpoint's
             parameter values are dumped.
+        websocket_options: The decorator's `websocket_options=`: the session
+            options of a `websocket` endpoint.
         error_model: The decorator's `error_model=`: the type a 4xx or 5xx
             response's body is decoded into, `None` for the resource's or
             the client's, or `False` for none.
@@ -144,6 +154,7 @@ class Endpoint:
     paginate: Pagination | None = field(default=None)
     include_in_tools: bool = field(default=True)
     dump_options: DumpOptions = field(default_factory=DumpOptions)
+    websocket_options: WebSocketOptions = field(default_factory=WebSocketOptions)
     error_model: Any = field(default=None)
     owner: type | None = field(default=None)
     tool_options: InitVar[ToolOptions | None] = None
@@ -189,6 +200,10 @@ class Endpoint:
                 # It reads each page whole to yield its items: no streaming.
                 self.stream = False
                 self.items_adapter = _items_adapter(returns.iterator_item)
+            elif self.method == "WEBSOCKET":
+                # No response to decode: the wrapper returns the session.
+                self.stream = False
+                _check_session_annotation(returns.base_type, is_async=is_async)
             else:
                 self.stream = self.stream_response or is_stream(returns, is_async=is_async)
                 if self.decoder is None:
@@ -444,6 +459,7 @@ class Endpoint:
                 schema,
                 is_async=self.signature.is_async,
                 dump_options=self.dump_options,
+                is_websocket=self.method == "WEBSOCKET",
             )
             self.request_routes = plan_routes(self.request_model, self.raw_path, schema)
             self.request_path = parse_path(self.raw_path)
@@ -496,6 +512,21 @@ def _items_adapter(item: Any) -> TypeAdapter[list[Any]]:
         return TypeAdapter[list[Any]](list[item])  # pyright: ignore[reportInvalidTypeForm]
     except PydanticSchemaGenerationError as error:
         raise DefinitionError(f"Pydantic can't validate {item!r}: annotate the items as a type it supports.") from error
+
+
+def _check_session_annotation(annotation: Any, *, is_async: bool) -> None:
+    """Raise `DefinitionError` if `annotation` isn't the session type.
+
+    Importing the session types needs wsproto, so it waits for a WebSocket
+    endpoint: `import clientx` works without `clientx[ws]`.
+    """
+    try:
+        from httpx2.websockets import AsyncWebSocketSession, WebSocketSession
+    except ImportError as error:
+        raise ImportError("method.websocket needs wsproto: pip install 'clientx[ws]'.") from error
+    session = AsyncWebSocketSession if is_async else WebSocketSession
+    if annotation is not session:
+        raise DefinitionError(f"annotate a WebSocket endpoint `-> {session.__name__}`, the session a call opens.")
 
 
 def checked_tags(tags: Sequence[str] | None, where: str) -> list[str]:

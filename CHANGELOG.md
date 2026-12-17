@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `@method.websocket(...)` declares an endpoint that opens a WebSocket session, with httpx2's `websocket()`. The endpoint is annotated with the session, `-> WebSocketSession` (`-> AsyncWebSocketSession` on an `async def` endpoint), and a call returns a context manager for it: `with api.room("lobby") as ws:`, or `async with` without `await`. Its parameters fill the handshake's path, `Query()` and `Header()`, validated as on any endpoint, and `websocket_options=WebSocketOptions(...)` sets the session's subprotocols, message size, queue and keepalive pings. A body parameter raises `DefinitionError`, and WebSocket endpoints aren't AI tools. It needs the new `ws` extra: `pip install 'clientx[ws]'`. See [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets).
+
 ## [0.17.0] - 2026-12-14
 
 ### Added
