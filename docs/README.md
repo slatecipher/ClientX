@@ -15,5 +15,3 @@ One page per topic. Start with the [README](../README.md) for an overview, insta
 - [Design patterns](patterns.md): recommended ways to handle polymorphic endpoints, envelopes, API changes, workflows, sessions and more, and what ClientX deliberately doesn't support.
 - [Errors](errors.md): the errors ClientX raises, and when.
 - [API reference](reference.md): every public name, with its signature and arguments.
-
-Generating a client from an OpenAPI spec is available with `clientx generate`, from the separate `clientx-generate` package (experimental): see [its guide](../packages/clientx-generate/docs/guide.md).

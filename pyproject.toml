@@ -48,8 +48,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    # The generator, from this workspace, so its tests and checks run here too.
-    "clientx-generate",
     "fastmcp>=4.2.0",
     # scripts/release.py renders release_pr.md.j2 (make release-pr).
     "jinja2>=3.1.6",
@@ -62,16 +60,9 @@ dev = [
     "wsproto>=1.2",
 ]
 
-[tool.uv.workspace]
-members = ["packages/*"]
-
-[tool.uv.sources]
-clientx-generate = { workspace = true }
-
 [tool.pytest]
-addopts = ["--import-mode=importlib", "-vv", "--cov=clientx", "--cov=clientx_generate", "--cov-report=term-missing"]
-# ClientX's tests, and the generator's, which live with its package.
-testpaths = ["test", "packages/clientx-generate/test"]
+addopts = ["--import-mode=importlib", "-vv", "--cov=clientx", "--cov-report=term-missing"]
+testpaths = ["test"]
 # All of pytest's strictness checks. pytest may add more in a release; uv.lock pins it,
 # so a new one shows up in the Dependabot PR that upgrades pytest, not on mainline.
 strict = true
@@ -86,15 +77,12 @@ include = [
     "test",
     "docs_src",
     "scripts",
-    "packages/clientx-generate/src",
-    "packages/clientx-generate/test",
-    "packages/clientx-generate/docs_src",
 ]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 # The shipped package, the docs' samples and scripts are held to strict mode;
 # tests stay on standard.
-strict = ["src", "docs_src", "scripts", "packages/clientx-generate/src", "packages/clientx-generate/docs_src"]
+strict = ["src", "docs_src", "scripts"]
 # Pyright reads only `# pyright: ignore[...]` comments, and mypy only `# type: ignore[...]`.
 # test/test_typing.py marks each expected error for both checkers, and each checker reports
 # its own comment if it's unused, which it couldn't if pyright also honoured mypy's.
