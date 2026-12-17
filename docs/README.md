@@ -2,7 +2,7 @@
 
 One page per topic. Start with the [README](../README.md) for an overview, install, and a quickstart.
 
-- [Defining endpoints](endpoints.md): the verb decorators and their options, the rules for an endpoint method, mypy and empty bodies, deprecating endpoints, endpoint names, and requests without an endpoint.
+- [Defining endpoints](endpoints.md): the verb decorators and their options, the rules for an endpoint method, mypy and empty bodies, deprecating endpoints, endpoint names, WebSockets, and requests without an endpoint.
 - [Building requests](requests.md): how parameters become the path, query string, headers and body, the helpers, and spreading a model into a part.
 - [Responses](responses.md): how the return annotation decides what an endpoint returns, streaming, pages, the open response, your own decoder, and errors for 4xx and 5xx responses.
 - [Resources](resources.md): grouping endpoints under a path prefix, nesting them, and plain methods for logic such as normalizing arguments.

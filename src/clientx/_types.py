@@ -114,7 +114,7 @@ class ToolOptions:
 
 
 # --- Type aliases -------------------------------------------------------------
-type MethodType = Literal["GET", "PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+type MethodType = Literal["GET", "PUT", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS", "WEBSOCKET"]
 
 type Decoder = Callable[[Response], object]
 
@@ -387,6 +387,29 @@ class DumpOptions(TypedDict, total=False):
 
     context: Any | None
     """Extra context passed to serializers."""
+
+
+# --- WebSocket options --------------------------------------------------------
+class WebSocketOptions(TypedDict, total=False):
+    """Options for a WebSocket endpoint's session, from httpx2's `websocket`.
+
+    A key left out keeps httpx2's default.
+    """
+
+    subprotocols: list[str] | None
+    """The subprotocols to offer the server, such as `graphql-transport-ws`."""
+
+    max_message_size_bytes: int
+    """The largest message to accept."""
+
+    queue_size: int
+    """How many received messages to hold before the reader waits."""
+
+    keepalive_ping_interval_seconds: float | None
+    """How often to ping the server; `None` turns pings off."""
+
+    keepalive_ping_timeout_seconds: float | None
+    """How long to wait for a ping's answer before closing."""
 
 
 # --- httpx2's internals -------------------------------------------------------

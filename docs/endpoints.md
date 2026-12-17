@@ -139,6 +139,44 @@ An endpoint's name, like any name the class body binds, such as a mounted resour
 - If you import the decorators themselves (`from clientx.method import get`), an endpoint named like one, such as `get`, replaces it, so a later `@get(...)` fails when the class is defined. Decorating with `@method.get(...)`, as these docs do, avoids that.
 - If an endpoint or mounted resource is named after a builtin, such as `list`, `dict` or `type`, a later `list[Post]` in an annotation or a decorator argument fails when the class is defined: `TypeError: 'function' object is not subscriptable`, or `'TypeResource' object is not subscriptable` for a resource. Pyright reports it too. Define that name last in the class, or write `builtins.list[Post]` after it.
 
+## WebSockets
+
+`method.websocket` declares an endpoint that opens a WebSocket session. It needs httpx2's WebSocket support, from ClientX's `ws` extra: `pip install 'clientx[ws]'`.
+
+<!-- docs_src/endpoints/websockets.py -->
+```python
+from typing import Annotated
+
+from clientx import ClientX, Query, method
+from httpx2.websockets import WebSocketSession
+from pydantic import BaseModel
+
+
+class Trade(BaseModel):
+    symbol: str
+    price: float
+
+
+class MarketAPI(ClientX):
+    @method.websocket("/v1/trades/{symbol}")
+    def trades(self, symbol: str, depth: Annotated[int, Query()] = 1) -> WebSocketSession: ...
+
+
+with MarketAPI("https://api.example.com") as api, api.trades("BTC-USD") as ws:
+    ws.send_text("subscribe")
+    trade = Trade.model_validate_json(ws.receive_text())
+```
+
+A call opens the session and returns a context manager for it, which closes the session on exit. Annotate the endpoint with the session it opens, from `httpx2.websockets`: `-> WebSocketSession`, or `-> AsyncWebSocketSession` on an `async def` endpoint of an `AsyncClientX`. The async one is called without `await`, as in `async with api.trades("BTC-USD") as ws:`.
+
+- Only the opening handshake is a request. The endpoint's parameters fill its path, `Query()` and `Header()`, validated and sent as on any endpoint, and the client's base URL, `auth=`, headers and timeout apply to it, as do a resource's prefix and headers. It has no body, so a `Json()`, `Body()`, `Form()` or `File()` parameter raises `DefinitionError`.
+- ClientX doesn't validate the messages: validate each one with Pydantic, as `Trade.model_validate_json` does above.
+- `websocket_options=` takes a `WebSocketOptions`, the session options of httpx2's `websocket()`: `subprotocols`, `max_message_size_bytes`, `queue_size`, and the keepalive pings' interval and timeout. A key left out keeps httpx2's default.
+- A rejected handshake raises httpx2's `WebSocketUpgradeError`, which holds the `response`, rather than `StatusError`. When the server closes the session, receiving raises `WebSocketDisconnect`. Both are from `httpx2.websockets`.
+- The verb takes only `deprecated=`, `tags=`, `headers=`, `timeout=` and `websocket_options=`. A WebSocket endpoint isn't an [AI tool](tools.md).
+
+For the session's methods, see [httpx2's WebSockets guide](https://pydantic.dev/docs/httpx2/guides/websockets/).
+
 ## Requests without an endpoint
 
 A client is an `httpx2.Client`, so its own methods send a request with the client's base URL and settings, for a one-off call that doesn't need an endpoint:

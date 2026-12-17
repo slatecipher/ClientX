@@ -22,6 +22,7 @@ def test_package_exports() -> None:
             "Resource",
             "AsyncClientXOptions",
             "ClientXOptions",
+            "WebSocketOptions",
             "AsyncRetryTransport",
             "Retry",
             "RetryTransport",
@@ -48,7 +49,7 @@ def test_package_exports() -> None:
 
 
 def test_submodule_exports() -> None:
-    assert method.__all__ == ["delete", "get", "head", "options", "patch", "post", "put"]
+    assert method.__all__ == ["delete", "get", "head", "options", "patch", "post", "put", "websocket"]
     assert sorted(arguments.__all__) == [
         "Body",
         "DumpOptions",

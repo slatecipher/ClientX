@@ -19,6 +19,7 @@ from clientx import (
     ClientXOptions,
     DefinitionError,
     Resource,
+    WebSocketOptions,
     method,
 )
 from clientx._registry import endpoint_for
@@ -652,14 +653,30 @@ def test_a_mounted_resource_keeps_its_own_tags() -> None:
 # The TypedDicts that mirror httpx2's signatures
 
 
+# A WebSocket endpoint fills these from its request, or leaves them to the
+# client, so `WebSocketOptions` holds only the session's own options.
+WEBSOCKET_REQUEST_ARGUMENTS = {
+    "url",
+    "params",
+    "headers",
+    "cookies",
+    "auth",
+    "follow_redirects",
+    "timeout",
+    "extensions",
+}
+
+
 @pytest.mark.parametrize(
     ("typed_dict", "function", "passed_separately"),
     [
         (HttpxClientOptions, httpx2.Client.__init__, {"base_url"}),
         (AsyncHttpxClientOptions, httpx2.AsyncClient.__init__, {"base_url"}),
         (BuildRequestKwargs, httpx2.Client.build_request, {"method", "url"}),
+        (WebSocketOptions, httpx2.Client.websocket, WEBSOCKET_REQUEST_ARGUMENTS),
+        (WebSocketOptions, httpx2.AsyncClient.websocket, WEBSOCKET_REQUEST_ARGUMENTS),
     ],
-    ids=["Client options", "AsyncClient options", "build_request arguments"],
+    ids=["Client options", "AsyncClient options", "build_request arguments", "websocket", "async websocket"],
 )
 def test_a_typed_dict_lists_every_parameter_of_its_httpx2_function(
     typed_dict: Any, function: Callable[..., object], passed_separately: set[str]

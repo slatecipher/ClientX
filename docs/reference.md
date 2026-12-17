@@ -16,10 +16,11 @@ Anything else is internal and can change in any release: modules whose names sta
 |---|---|
 | [`ClientX`](#clientx), [`AsyncClientX`](#asyncclientx) | The base classes for a client. |
 | [`Resource`](#resource), [`AsyncResource`](#asyncresource) | The base classes for a group of endpoints under a path prefix. |
-| [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`. |
+| [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`, and [`websocket`](#methodwebsocket). |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
+| [`WebSocketOptions`](#methodwebsocket) | The session options of a WebSocket endpoint, through `method.websocket`'s `websocket_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
 | [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
@@ -180,6 +181,33 @@ The method's parameters build the request (see [Request helpers](#request-helper
 - Any other type: the JSON body, validated by Pydantic.
 
 See [Defining endpoints](endpoints.md) and [Responses](responses.md).
+
+## `method.websocket`
+
+```py
+method.websocket(
+    path: str = "",
+    *,
+    deprecated: str | None = None,
+    tags: Sequence[str] | None = None,
+    headers: Mapping[str, str] | None = None,
+    timeout: float | Timeout | None = ...,  # the client's
+    websocket_options: WebSocketOptions | None = None,
+)
+```
+
+Decorates a method annotated `-> WebSocketSession` on a `ClientX` or `Resource`, or an `async def` method annotated `-> AsyncWebSocketSession` on an `AsyncClientX` or `AsyncResource`, both from `httpx2.websockets`, and turns it into an endpoint whose call opens a WebSocket session. The call returns a context manager for the session, used as `with api.room(...) as ws:`, or `async with api.room(...) as ws:` without `await`. It needs `pip install 'clientx[ws]'`.
+
+| Argument | Default | Effect |
+|---|---|---|
+| `path` | `""` | The handshake's path template, as for the other verbs. |
+| `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
+| `tags` | none | Labels that group endpoints, each kept once. |
+| `headers` | none | Headers sent with the handshake, merged as for the other verbs. |
+| `timeout` | the client's | The handshake's timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
+| `websocket_options` | none | A `WebSocketOptions`, a `TypedDict` of the session options of httpx2's `websocket()`: `subprotocols`, `max_message_size_bytes`, `queue_size`, `keepalive_ping_interval_seconds` and `keepalive_ping_timeout_seconds`. A key left out keeps httpx2's default. |
+
+The method's parameters fill the path, `Query()` and `Header()`. The handshake has no body, so `Json()`, `Body()`, `Form()` and `File()` raise `DefinitionError`. A WebSocket endpoint isn't an AI tool. See [WebSockets](endpoints.md#websockets).
 
 ## Request helpers
 

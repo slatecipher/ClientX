@@ -29,10 +29,12 @@ The tests also run under pytest, against a transport of their own:
 """
 
 from collections.abc import AsyncIterator, Iterator
+from contextlib import AbstractAsyncContextManager, AbstractContextManager
 from typing import Annotated, Any, Literal, Self, Unpack, assert_type
 
 import httpx2
 import pytest
+from httpx2.websockets import AsyncWebSocketSession, WebSocketSession
 from pydantic import BaseModel
 
 from clientx import (
@@ -395,3 +397,34 @@ def test_a_def_endpoint_needs_a_sync_class() -> None:
         class WrongResource(AsyncResource):
             @method.get("/health")  # type: ignore[type-var]  # pyright: ignore[reportCallIssue, reportArgumentType, reportUntypedFunctionDecorator]
             def health(self) -> None: ...
+
+
+# A WebSocket endpoint is annotated with the session it opens, and a call
+# returns a context manager for it: an `async def` one is called without
+# `await`. Calling it opens nothing: the session opens on entering.
+
+
+class Chat(ClientX):
+    @method.websocket("/rooms/{room}")
+    def room(self, room: str, since: Annotated[int, Query()] = 0) -> WebSocketSession: ...
+
+
+class AsyncChat(AsyncClientX):
+    @method.websocket("/rooms/{room}")
+    async def room(self, room: str) -> AsyncWebSocketSession: ...
+
+
+def test_a_websocket_endpoint_returns_a_context_manager_for_its_session() -> None:
+    chat = Chat("https://api.example.com")
+    assert_type(chat.room("lobby", since=1), AbstractContextManager[WebSocketSession])
+    chat.room("lobby", since="1")  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
+    async_chat = AsyncChat("https://api.example.com")
+    assert_type(async_chat.room("lobby"), AbstractAsyncContextManager[AsyncWebSocketSession])
+
+
+def test_a_websocket_endpoint_is_annotated_with_its_session() -> None:
+    with pytest.raises(DefinitionError):
+
+        class Wrong(ClientX):
+            @method.websocket("/")  # type: ignore[arg-type]  # pyright: ignore[reportCallIssue, reportArgumentType, reportUntypedFunctionDecorator]
+            def room(self) -> int: ...

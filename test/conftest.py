@@ -8,12 +8,14 @@ often as it needs, with different arguments ("factories as fixtures").
 """
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Any
 
 import httpx2
 import pytest
 
 type Handler = Callable[[httpx2.Request], httpx2.Response]
+type WebSocketCall = tuple[str, dict[str, Any]]
 
 
 @pytest.fixture
@@ -46,3 +48,27 @@ def mock_transport() -> Callable[..., httpx2.MockTransport]:
         return httpx2.MockTransport(answer)
 
     return build
+
+
+@pytest.fixture
+def record_websockets(monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[WebSocketCall]]:
+    """Return a function that records the WebSocket sessions clients open.
+
+    `record_websockets()` replaces `websocket` on httpx2's `Client` and
+    `AsyncClient` for the test, and returns the list it appends each call's
+    `(url, kwargs)` to. No session opens: a call returns a context manager,
+    for `with` or `async with`, that yields `None`.
+    """
+
+    def record() -> list[WebSocketCall]:
+        calls: list[WebSocketCall] = []
+
+        def websocket(self: object, url: object, **kwargs: Any) -> nullcontext[None]:
+            calls.append((str(url), kwargs))
+            return nullcontext()
+
+        monkeypatch.setattr(httpx2.Client, "websocket", websocket)
+        monkeypatch.setattr(httpx2.AsyncClient, "websocket", websocket)
+        return calls
+
+    return record
