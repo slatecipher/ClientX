@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-17
+
 ### Added
 
 - `@method.websocket(...)` declares an endpoint that opens a WebSocket session, with httpx2's `websocket()`. The endpoint is annotated with the session, `-> WebSocketSession` (`-> AsyncWebSocketSession` on an `async def` endpoint), and a call returns a context manager for it: `with api.room("lobby") as ws:`, or `async with` without `await`. Its parameters fill the handshake's path, `Query()` and `Header()`, validated as on any endpoint, and `websocket_options=WebSocketOptions(...)` sets the session's subprotocols, message size, queue and keepalive pings. A body parameter raises `DefinitionError`, and WebSocket endpoints aren't AI tools. It needs the new `ws` extra: `pip install 'clientx[ws]'`. See [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets).
@@ -223,7 +225,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/slatecipher/ClientX/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/slatecipher/ClientX/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/slatecipher/ClientX/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/slatecipher/ClientX/compare/v0.14.0...v0.15.0
