@@ -107,36 +107,38 @@ if __name__ == "__main__":
 
 ## Features
 
-Beyond the example, each explained in one section of the guide:
+Beyond the example, in the order a client is built, each explained in one section of the guide:
 
-- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, with `async def` endpoints
+- [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets): `@method.websocket(...)`, with `pip install 'clientx[ws]'`
 - [Forms and files](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#forms-and-files): `Form()` fields and `File()` uploads
 - [Spreading](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#spreading-a-model-dataclass-or-mapping): a model, dataclass or mapping sent as separate query parameters, headers or form fields
 - [Streaming](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#streaming): `-> Iterator[str]` or `-> Iterator[bytes]`, read as the body arrives
 - [Server-sent events](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#server-sent-events): `-> Iterator[ServerSentEvent]`, for streaming APIs such as LLM APIs
+- [Lazy mounts](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use): resources imported on first use, for clients with hundreds of them
 - [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages): `paginate=` on a `GET`, iterating items across pages
 - [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies): `error_model=` decodes a 4xx or 5xx body into `StatusError.body`
 - [Retries](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries): `retry=Retry()` for busy servers and dropped connections
-- [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets): `@method.websocket(...)`, with `pip install 'clientx[ws]'`
-- [Lazy mounts](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use): resources imported on first use, for clients with hundreds of them
+- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, with `async def` endpoints
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): `list_tools(api)` turns endpoints into tools for a model
 - [Serving tools with FastMCP](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-tools-with-fastmcp): an MCP server, with `pip install "clientx[fastmcp]"`
 
 ## Docs
 
+The pages, in the order a client is built: layout, models, the client class, endpoints, resources, errors, async, tests, then tools.
+
 - [llms-full.txt](https://raw.githubusercontent.com/slatecipher/ClientX/mainline/llms-full.txt): every page below, and the LLM example, in one file
 - [README](https://github.com/slatecipher/ClientX/blob/mainline/README.md): overview, install, and a quickstart
+- [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three layouts by the API's size, and an MCP server or a command line behind an extra
+- [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): the principles, patterns for modelling and structuring a client, and what ClientX doesn't support
+- [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating a client, class defaults, constructors of your own, User-Agent, authentication, retries, closing a client, logging and event hooks, metrics and tracing
 - [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): the verb decorators and their options, method bodies, deprecation, endpoint names, WebSockets, requests without an endpoint
 - [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): the helpers, path and query parameters, headers, bodies, spreading, `Send`, dump options, argument validation, telling the helpers apart from FastAPI's
 - [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): return annotations, streaming and server-sent events, pages, the open response, your own decoder, errors for 4xx and 5xx, error bodies
 - [Resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md): prefixes, tags, headers, nesting, lazy mounts, using the client's other resources, plain methods
-- [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating a client, class defaults, constructors of your own, User-Agent, authentication, retries, closing a client, logging and event hooks, metrics and tracing
+- [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): every error ClientX raises, and when
 - [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, keeping sync and async parts apart, transports, hooks and auth, streaming, pages, testing
 - [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): `MockTransport`, checking what a call sends, choosing what comes back, answering by endpoint
-- [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three layouts by the API's size, and an MCP server or a command line behind an extra
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): which endpoints become tools, descriptions, calling tools, errors, frameworks and FastMCP, choosing tools, hints, `@tool` methods, serving many users
-- [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): the principles, patterns for modelling and structuring a client, and what ClientX doesn't support
-- [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): every error ClientX raises, and when
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, its signature, arguments and defaults
 - [CHANGELOG](https://github.com/slatecipher/ClientX/blob/mainline/CHANGELOG.md): changes in each release; before 1.0, the API may change between minor versions
 
@@ -149,6 +151,1302 @@ Beyond the example, each explained in one section of the guide:
 
 - [CONTRIBUTING](https://github.com/slatecipher/ClientX/blob/mainline/CONTRIBUTING.md): development setup and conventions for contributing to ClientX itself
 - [SECURITY](https://github.com/slatecipher/ClientX/blob/mainline/SECURITY.md): how to report a vulnerability
+
+---
+
+Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md
+
+# Recommended Package Layout
+
+ClientX doesn't care where your classes live. A client package is easier to read and grow, though, when it's laid out the same way each time. Choose a layout by the API's shape:
+
+- **[Small](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md#small-one-client-no-resources):** one client, no resources.
+- **[Medium](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md#medium-endpoints-grouped-into-resources):** endpoints grouped into resources.
+- **[Large](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md#large-many-resources-and-models):** many resources and models.
+
+Each layout adds files to the one before it, and the module names stay the same. So growing from one to the next renames nothing.
+
+## What every layout shares
+
+- **`__init__.py` holds only the package docstring, imports and `__all__`.**
+- **The code lives in private modules,** such as `_client.py`.
+- **Callers import the client from the package, and the models from `models`.** So you can move code between private modules without breaking them.
+
+## Small: one client, no resources
+
+For an API with a handful of endpoints on the client class itself, or one client per host for an API on several hosts:
+
+```text
+my_api/
+    __init__.py      # docstring, imports, __all__
+    _client.py       # the client classes
+    models.py        # the request and response models
+    py.typed
+```
+
+- **`models.py` is public,** since callers build request models and annotate with response models.
+- **`py.typed`** tells type checkers that the package is typed.
+
+## Medium: endpoints grouped into resources
+
+When the endpoints fall into groups under path prefixes, put one [resource](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md) per module:
+
+```text
+my_api/
+    __init__.py
+    _client.py       # the client classes, mounting the resources
+    _resources/
+        __init__.py
+        orders.py
+        users.py
+    models.py
+    py.typed
+```
+
+A resource that [uses the client's other resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources) imports their classes from their modules.
+
+### Dozens of small resources
+
+When an API has dozens of small resources, put each group of them in one module instead, so the folder stays readable. For example, `_resources/pokemon.py` could hold three resources:
+
+- `Pokemon`, `Ability`, `Type`.
+
+## Large: many resources and models
+
+When `models.py` grows too long to read, split it the same way. Make it a `models` package, with one private module per resource:
+
+```text
+my_api/
+    __init__.py
+    _client.py
+    _resources/
+        ...
+    models/
+        __init__.py  # re-exports every model
+        _orders.py
+        _users.py
+    py.typed
+```
+
+`models/__init__.py` re-exports the models, so callers still write `from my_api.models import User`.
+
+### Importing hundreds of resources
+
+If importing the client takes too long, because it has hundreds of resources, mount them with [`lazy_resource`](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use). Each is then imported only when it's first used.
+
+A resource's models stay unloaded too only if `models/__init__.py` imports each on first use, rather than re-exporting them all. See [Keeping models lazy](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#keeping-models-lazy).
+
+## An MCP server or a command line
+
+Either one can join any layout.
+
+### An MCP server
+
+Put an MCP server in its own module, `mcp.py`. Install FastMCP with an extra, so the client itself depends only on `clientx`:
+
+```toml
+[project]
+dependencies = ["clientx"]
+
+[project.optional-dependencies]
+mcp = ["clientx[fastmcp]"]
+```
+
+Users who want the server install `my-api[mcp]`, and everyone else gets the client alone. See [Serving tools with FastMCP](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-tools-with-fastmcp) for the server itself.
+
+### A command line
+
+Put a command line in a private `_cli/` package, with an entry under `[project.scripts]`:
+
+```toml
+[project.scripts]
+my-api = "my_api._cli:main"
+```
+
+## An example
+
+[gravitywell](https://github.com/slatecipher/gravitywell), a client for the Pi-hole v6 REST API, is a large client laid out this way. It has both an MCP server and a command line.
+
+---
+
+Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md
+
+# Design Patterns
+
+Recommended ways to solve problems that come up when writing a client, and what ClientX deliberately doesn't support. Each entry says when you need it, shows what to do, and says why. Its last line names the principle it follows and links to the page with the details.
+
+## Principles
+
+Every pattern below follows from one of these.
+
+1. **One fixed contract per endpoint.** An endpoint is one API operation with concrete types, which ClientX checks when the class is defined. Variation goes in the types, such as a union, or in a method of your own, never in the endpoint.
+2. **The class documents the API.** Write each endpoint out, with its own docstring, which is also its [tool](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) description. Generate repetition rather than abstracting it.
+3. **Strict in what you send, open in what you receive.** A typo in an argument should fail before sending. A value the API adds later shouldn't break an old client.
+4. **Logic lives in methods, not endpoints.** Endpoint bodies never run. Normalizing arguments, combining requests and guarding calls go in [plain methods](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#plain-methods) or [`@tool` methods](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-arent-endpoints).
+5. **httpx2 owns the transport.** Authentication, sessions, proxies and hooks are httpx2's, configured on the client. ClientX adds what's specific to an endpoint.
+6. **Pydantic owns the values.** Validating, serializing, aliasing, leaving out and joining values are Pydantic's, through its types, `Field` and serializers. ClientX adds a setting only for what's specific to HTTP, or what a real API needs and Pydantic can't do. For an example, see [Comma-separated lists](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#comma-separated-lists).
+
+## Modelling the API
+
+### Polymorphic endpoints
+
+**When:** one endpoint returns different kinds of objects, such as a user or a group.
+
+If the response says which kind it is, return a [discriminated union](https://docs.pydantic.dev/latest/concepts/unions/#discriminated-unions):
+
+```python
+from typing import Annotated, Literal
+
+from clientx import ClientX, method
+from pydantic import BaseModel, Field
+
+class User(BaseModel):
+    kind: Literal["user"]
+    id: int
+    name: str
+
+class Group(BaseModel):
+    kind: Literal["group"]
+    id: int
+    member_ids: list[int]
+
+type Principal = Annotated[User | Group, Field(discriminator="kind")]
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/principals/{principal_id}")
+    def principal(self, principal_id: int) -> Principal:
+        """Fetch a user or a group by ID."""
+        ...
+
+with ExampleAPI() as api:
+    match api.principal(7):
+        case User(name=name):
+            print(f"User {name}")
+        case Group(member_ids=member_ids):
+            print(f"Group of {len(member_ids)}")
+```
+
+If the caller knows which type to expect and the response doesn't say, return the raw data and validate it in a generic plain method:
+
+```python
+from typing import Any
+
+from clientx import ClientX, method
+from pydantic import BaseModel, TypeAdapter
+
+class Invoice(BaseModel):
+    id: int
+    total: float
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/objects/{object_id}")
+    def object(self, object_id: int) -> dict[str, Any]:
+        """Fetch any object by ID, as the API sends it."""
+        ...
+
+    def object_as[T](self, object_id: int, model: type[T]) -> T:
+        """Fetch an object by ID, validated as `model`."""
+        return TypeAdapter(model).validate_python(self.object(object_id))
+
+with ExampleAPI() as api:
+    invoice = api.object_as(42, Invoice)
+```
+
+- Prefer the union: its tool has an output schema a model can read, and type checkers narrow it with `match`.
+- An endpoint can't take a type variable, `-> T`. The type is only known at the call, after ClientX has built and checked the endpoint. See [Annotations](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md#annotations).
+- A plain method can take one, since ClientX doesn't read it.
+
+*Principles 1 and 4. Details: [Discriminated unions](https://docs.pydantic.dev/latest/concepts/unions/#discriminated-unions) in Pydantic's docs.*
+
+### Response envelopes
+
+**When:** the API wraps every response, as in `{"data": ..., "request_id": "..."}`.
+
+Write the envelope once as a generic model, and give it the concrete type in each endpoint's annotation:
+
+```python
+from clientx import ClientX, method
+from pydantic import BaseModel
+
+class Envelope[T](BaseModel):
+    data: T
+    request_id: str
+
+class User(BaseModel):
+    id: int
+    name: str
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users/{user_id}")
+    def user(self, user_id: int) -> Envelope[User]:
+        """Fetch one user by ID."""
+        ...
+
+    @method.get("/teams/{team_id}/users")
+    def team_users(self, team_id: int) -> Envelope[list[User]]:
+        """List a team's users."""
+        ...
+
+with ExampleAPI() as api:
+    user = api.user(42).data
+```
+
+- `Envelope[User]` is a concrete type when the method is decorated, so it's checked like any model.
+- To return the `User` itself, write [your own decoder](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#your-own-decoder) that unwraps `data`.
+- For an envelope that holds a page of items, use [`paginate=`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages), which reads the items from it.
+
+*Principle 1. Details: [Typed results](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#typed-results).*
+
+### Models that survive API changes
+
+**When:** always, for any model of a response. APIs add fields and values without a new version.
+
+```python
+from typing import Annotated, Literal
+
+from clientx import ClientX, Json, Query, method
+from pydantic import BaseModel, ConfigDict
+
+class User(BaseModel):
+    id: int
+    name: str
+    # Open: the API can add statuses, and an old client still reads them.
+    status: Literal["active", "suspended"] | str
+    # Optional in the API's docs, so it may be missing.
+    email: str | None = None
+
+class Settings(BaseModel):
+    # Sent back whole, so keep the fields this client doesn't know.
+    model_config = ConfigDict(extra="allow")
+
+    theme: str
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users")
+    def users(
+        self,
+        # Closed: a typo raises ArgumentError before anything is sent.
+        status: Annotated[Literal["active", "suspended"], Query()] = "active",
+    ) -> list[User]:
+        """List users by status."""
+        ...
+
+    @method.get("/settings")
+    def settings(self) -> Settings:
+        """Fetch the account's settings."""
+        ...
+
+    @method.put("/settings")
+    def save_settings(self, settings: Annotated[Settings, Json()]) -> Settings:
+        """Replace the account's settings."""
+        ...
+
+with ExampleAPI() as api:
+    users = api.users(status="suspended")
+```
+
+- **Values the API can add to,** such as statuses and kinds: `Literal[...] | str` in a response. A closed `Literal` fails the whole response on a new value. Every user of the client then breaks until it's released again. The open one keeps the value, and type checkers still narrow `status == "active"`.
+- **An `Enum` with an `UNKNOWN` fallback** also survives a new value, but loses it. `Literal[...] | str` keeps it, so it's the better choice.
+- **Parameters:** a closed `Literal`. A value the API adds arrives with the client update that documents it.
+- **New fields** are ignored, Pydantic's default. Use `extra="allow"` only on a model you send back whole, as `Settings` is here. On a model that reaches a tool, the default is safer: the declared fields are all a model sees.
+- **Optional fields:** give those the API documents as optional a `None` default, as `email: str | None = None` does here.
+
+*Principle 3.*
+
+### Partial updates
+
+**When:** a `PATCH` should send only the fields the caller set.
+
+Give the update model `None` defaults, and leave out the fields the caller didn't set with `exclude_unset`:
+
+```python
+from typing import Annotated
+
+from clientx import ClientX, DumpOptions, Json, method
+from pydantic import BaseModel
+
+class User(BaseModel):
+    id: int
+    name: str
+    bio: str | None = None
+
+class UserUpdate(BaseModel):
+    name: str | None = None
+    bio: str | None = None
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.patch("/users/{user_id}", dump_options=DumpOptions(exclude_unset=True))
+    def update_user(self, user_id: int, update: Annotated[UserUpdate, Json()]) -> User:
+        """Change only the fields given."""
+        ...
+
+with ExampleAPI() as api:
+    user = api.update_user(42, UserUpdate(bio="Hi"))  # Sends {"bio":"Hi"}
+```
+
+*Principles 3 and 6. Details: [Dump options](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#dump-options).*
+
+### Resources that may not exist
+
+**When:** a 404 is an answer, not an error, such as looking up a user who may not exist.
+
+Keep the endpoint raising, and add a plain method that returns `None` for a 404:
+
+```python
+from clientx import ClientX, StatusError, method
+from pydantic import BaseModel
+
+class User(BaseModel):
+    id: int
+    name: str
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users/{user_id}")
+    def user(self, user_id: int) -> User:
+        """Fetch one user by ID."""
+        ...
+
+    def find_user(self, user_id: int) -> User | None:
+        """Fetch one user by ID, or `None` if there's no such user."""
+        try:
+            return self.user(user_id)
+        except StatusError as error:
+            if error.response.status_code == 404:
+                return None
+            raise
+
+with ExampleAPI() as api:
+    user = api.find_user(42)
+```
+
+- A 404 also comes from a wrong base URL, a missing prefix or a moved route. If the endpoint returned `None` for every 404, those bugs would look like a missing user on every call.
+- Here only `find_user`'s callers choose that reading, and `user` still fails loudly.
+- As a [tool](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md), `user` keeps its `ToolError`, with the API's own message, rather than handing the model a `null`.
+- Other errors still raise, with their [`error_model`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies) body decoded.
+
+*Principles 1 and 4. Details: [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses).*
+
+## Structuring a client
+
+### Many resources with the same endpoints
+
+**When:** dozens of resources share `retrieve`, `list` and so on, differing only in prefix and model.
+
+Write each resource out, by hand or with a script that generates the modules. Each docstring then names what its resource holds, and becomes that resource's tool description:
+
+```python
+from clientx import ClientX, Resource, method
+from pydantic import BaseModel
+
+class Berry(BaseModel):
+    id: int
+    name: str
+
+class Item(BaseModel):
+    id: int
+    name: str
+    cost: int
+
+class Berries(Resource, prefix="/berry"):
+    @method.get("/{name}")
+    def retrieve(self, name: str) -> Berry:
+        """Fetch one berry by its name, such as cheri."""
+        ...
+
+class Items(Resource, prefix="/item"):
+    @method.get("/{name}")
+    def retrieve(self, name: str) -> Item:
+        """Fetch one item by its name, such as potion, with its cost."""
+        ...
+
+class PokeAPI(ClientX, base_url="https://pokeapi.co/api/v2"):
+    berries = Berries()
+    items = Items()
+
+with PokeAPI() as api:
+    berry = api.berries.retrieve("cheri")
+```
+
+- A factory function or a generic base class would be less code, but every resource would share one docstring, and inherited endpoints keep the parent's path.
+- If you generate the modules, start each with a line saying to edit the generator, not the file.
+
+*Principle 2. Details: [Many resources with the same endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#many-resources-with-the-same-endpoints).*
+
+### Endpoints plus workflows
+
+**When:** a task takes several requests, such as an order and each of its products.
+
+Keep endpoints one-to-one with the API, and put the task in a method of your own. With `@tool`, a model can call it as one tool instead of piecing the answers together over several turns:
+
+```python
+from clientx import ClientX, method
+from clientx.tools import tool
+from pydantic import BaseModel
+
+class Order(BaseModel):
+    id: int
+    product_ids: list[int]
+
+class Product(BaseModel):
+    id: int
+    name: str
+
+class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
+    @method.get("/orders/{order_id}")
+    def order(self, order_id: int) -> Order:
+        """Fetch an order, with the IDs of its products."""
+        ...
+
+    @method.get("/products/{product_id}")
+    def product(self, product_id: int) -> Product:
+        """Fetch one product by ID."""
+        ...
+
+    @tool(read_only=True)
+    def order_products(self, order_id: int) -> list[Product]:
+        """List the products in an order."""
+        return [self.product(product_id) for product_id in self.order(order_id).product_ids]
+
+with ShopAPI() as api:
+    products = api.order_products(7)
+```
+
+- Without `@tool`, it's a [plain method](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#plain-methods): callable from code, but not a tool.
+- For a task that spans resources, [declare the resources it uses](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources).
+- For a task that spans clients, see [Workflows across clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#workflows-across-clients).
+
+*Principle 4. Details: [Tools that aren't endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-arent-endpoints).*
+
+### Large clients
+
+**When:** the client has hundreds of resources and is slow to import.
+
+Mount each resource with `lazy_resource`, so it's imported on first use:
+
+```python no-check
+from typing import TYPE_CHECKING
+
+from clientx import ClientX
+from clientx.lazy import lazy_resource
+
+if TYPE_CHECKING:
+    from my_api._resources.repos import Repos
+
+class GitHub(ClientX, base_url="https://api.github.com"):
+    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
+```
+
+- A mistake in a lazy mount shows on first use, not on import, so test that each loads with `load_lazy_resources(GitHub)`.
+- Its models stay unloaded only if nothing else imports them first.
+
+*Principle 2: still write each resource out. Details: [Loading a resource on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use).*
+
+### Several hosts or regions
+
+**When:** an API is served from more than one host, such as one per region.
+
+A client has one base URL. Write a client class per host, or a constructor of your own that picks the host from a fixed set:
+
+```python
+from typing import Literal, Self, Unpack
+
+from clientx import ClientX, ClientXOptions, method
+from pydantic import BaseModel
+
+class User(BaseModel):
+    id: int
+    name: str
+
+type Region = Literal["us", "eu"]
+
+REGIONS: dict[Region, str] = {"us": "https://api.example.com", "eu": "https://api.eu.example.com"}
+
+class ExampleAPI(ClientX):
+    @classmethod
+    def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self:
+        """Create a client for one of the API's regions."""
+        return cls(REGIONS[region], **options)
+
+    @method.get("/users/{user_id}")
+    def user(self, user_id: int) -> User:
+        """Fetch one user by ID."""
+        ...
+
+with ExampleAPI.for_region("eu") as api:
+    user = api.user(42)
+```
+
+- Pick the host from a fixed set, never from a string the caller passes: the client sends its credentials there.
+
+*Principle 1. Details: [Constructors of your own](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#constructors-of-your-own).*
+
+### Workflows across clients
+
+**When:** a task uses two or more APIs, or two or more hosts of one, such as an order in a shop and its parcel with the carrier.
+
+A client's methods get that client as `self`. Put the task on a `ToolSet` instead, which holds clients created separately and isn't a client itself:
+
+```python
+from clientx import ClientX, method
+from clientx.tools import ToolSet, list_tools, tool
+from pydantic import BaseModel
+
+class Order(BaseModel):
+    id: int
+    tracking_number: str
+
+class Parcel(BaseModel):
+    status: str
+
+class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
+    @method.get("/orders/{order_id}")
+    def order(self, order_id: int) -> Order:
+        """Fetch an order, with its parcel's tracking number."""
+        ...
+
+class CarrierAPI(ClientX, base_url="https://api.carrier.example.com"):
+    @method.get("/parcels/{tracking_number}")
+    def parcel(self, tracking_number: str) -> Parcel:
+        """Fetch a parcel's status."""
+        ...
+
+class Delivery(ToolSet):
+    def __init__(self, shop: ShopAPI, carrier: CarrierAPI) -> None:
+        self.shop = shop
+        self.carrier = carrier
+
+    @tool(read_only=True)
+    def track_order(self, order_id: int) -> Parcel:
+        """Find where an order is: its parcel's status with the carrier."""
+        order = self.shop.order(order_id)
+        return self.carrier.parcel(order.tracking_number)
+
+shop = ShopAPI()
+carrier = CarrierAPI()
+delivery = Delivery(shop, carrier)
+tools = list_tools(shop) + list_tools(delivery)
+```
+
+- The clients are created wherever you like, then passed in. ClientX doesn't open or close them.
+- `list_tools` lists only the tool set's `@tool` methods: add each client's own tools that a model should have.
+- A tool set has no endpoints. For `async def` tools, subclass `AsyncToolSet`.
+
+*Principle 4. Details: [Tools that use several clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-use-several-clients).*
+
+## Authentication and reliability
+
+### Sessions and tokens
+
+**When:** the API needs a login, a session or a token refresh.
+
+Write an [`httpx2.Auth`](https://pydantic.dev/docs/httpx2/advanced/authentication/) and pass it as `auth=`. Its flow can log in, send the session, and log in again after a `401`:
+
+```python
+import os
+from collections.abc import Generator
+
+import httpx2
+from clientx import ClientX, method, raise_for_status
+from pydantic import BaseModel
+
+class SessionAuth(httpx2.Auth):
+    """Log in once, send the session ID, and log in again when it expires."""
+
+    requires_response_body = True
+    login_path = "/api/auth"
+
+    def __init__(self, password: str) -> None:
+        self._password = password
+        self._session_id: str | None = None
+
+    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
+        if self._session_id is None:
+            self._session_id = self._session_from((yield self._log_in(request)))
+        request.headers["X-Session-ID"] = self._session_id
+        response = yield request
+        if response.status_code == 401:
+            self._session_id = self._session_from((yield self._log_in(request)))
+            request.headers["X-Session-ID"] = self._session_id
+            yield request
+
+    def _log_in(self, request: httpx2.Request) -> httpx2.Request:
+        # The login goes to the host each request goes to, so the client's base
+        # URL is set in one place. A path starting with / replaces the path and
+        # the query.
+        return httpx2.Request("POST", request.url.join(self.login_path), json={"password": self._password})
+
+    @staticmethod
+    def _session_from(response: httpx2.Response) -> str:
+        raise_for_status(response)  # StatusError for a failed login, as an endpoint raises
+        return response.json()["session_id"]
+
+class Device(BaseModel):
+    id: int
+    name: str
+
+class ExampleAPI(ClientX, base_url="https://device.example.com/api"):
+    @method.get("/devices")
+    def devices(self) -> list[Device]:
+        """List the devices on the network."""
+        ...
+
+if __name__ == "__main__":
+    with ExampleAPI(auth=SessionAuth(os.environ["DEVICE_PASSWORD"])) as api:
+        devices = api.devices()
+```
+
+- Credentials go in `auth=`, not in `headers=` or an endpoint parameter, even when the API reads them from a header. A fixed value can't refresh, and a parameter makes every caller pass it. See [Keys in headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#keys-in-headers).
+- The login URL comes from each request, so the client's base URL is the only place the host is set.
+- A failed login raises the `StatusError` an endpoint raises, with [`raise_for_status`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-outside-an-endpoint), so `except StatusError` catches both. Pass it the API's `error_model=` to decode the body too.
+- [gravitywell](https://github.com/slatecipher/gravitywell)'s `PiHoleAuth` is a complete version: concurrent requests share one login, the login keeps the client's `User-Agent`, and the client logs out when it closes.
+
+*Principle 5. Details: [Authentication](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#authentication).*
+
+### Serving many users
+
+**When:** one server, such as an MCP server, calls the API for several users.
+
+Keep one client, and give it an `httpx2.Auth` that sends the credentials of the user whose call is running:
+
+```python
+from collections.abc import Generator
+from contextvars import ContextVar
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+
+import httpx2
+from clientx import ClientX, method
+from pydantic import BaseModel
+
+# The user whose call is running, set by your server for each request.
+current_user: ContextVar[str] = ContextVar("current_user")
+
+# Each user's own token for the API: use a real store.
+api_tokens: dict[str, str] = {}
+
+class CurrentUserAuth(httpx2.Auth):
+    """Send the API token of the user whose call is running."""
+
+    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
+        request.headers["Authorization"] = f"Bearer {api_tokens[current_user.get()]}"
+        yield request
+
+class Order(BaseModel):
+    id: int
+    status: str
+
+class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
+    @method.get("/orders/{order_id}")
+    def order(self, order_id: int) -> Order:
+        """Fetch one of the user's orders."""
+        ...
+
+# One client and one connection pool, for every user. A client keeps the
+# cookies responses set and sends them on later requests, whoever makes them,
+# so this jar refuses every cookie.
+no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+api = ShopAPI(auth=CurrentUserAuth(), cookies=no_cookies)
+```
+
+- Look up each user's own token for the API. Never pass on the token the user's app sent your server.
+- A shared client must keep no cookies, or one user's session would go out with another's requests.
+
+*Principle 5. Details: [Serving many users](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-many-users), with FastMCP.*
+
+### Requests that mustn't repeat
+
+**When:** an endpoint, such as a payment `POST`, isn't safe to send twice.
+
+Turn retries off for that endpoint with `retry=False`. The client's policy still applies to the others:
+
+```python
+from typing import Annotated
+
+from clientx import ClientX, Json, Retry, method
+from pydantic import BaseModel
+
+class Payment(BaseModel):
+    id: str
+    amount: int
+
+class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry(total=3, status_forcelist={502, 503, 504})):
+    @method.get("/payments")
+    def payments(self) -> list[Payment]:
+        """List payments. Retried by the client's policy."""
+        ...
+
+    @method.post("/payments", retry=False)
+    def create_payment(self, amount: Annotated[int, Json()]) -> Payment:
+        """Create a payment. Never sent twice."""
+        ...
+
+with PaymentsAPI() as api:
+    payment = api.create_payment(1000)
+```
+
+- A policy retries a failed connection for any method, so `retry=False` matters even without `status_forcelist`.
+
+*Principle 5. Details: [Retries by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries-by-endpoint).*
+
+### Read-only clients
+
+**When:** a client mustn't change anything, such as in live tests against a real account, or behind an MCP server with read access only.
+
+Refuse every other method in an httpx2 request hook, which runs before anything is sent:
+
+```python
+import httpx2
+from clientx import ClientX, method
+from clientx.tools import list_tools
+from pydantic import BaseModel
+
+class Device(BaseModel):
+    id: str
+    name: str
+
+class NetworkAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/devices")
+    def devices(self) -> list[Device]:
+        """List the network's devices."""
+        ...
+
+    @method.delete("/devices/{device_id}")
+    def remove_device(self, device_id: str) -> None:
+        """Remove a device from the network."""
+        ...
+
+def refuse_writes(request: httpx2.Request) -> None:
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        raise PermissionError(f"Read-only client: {request.method} {request.url.path} wasn't sent.")
+
+with NetworkAPI(event_hooks={"request": [refuse_writes]}) as api:
+    tools = [tool for tool in list_tools(api) if tool.read_only]
+    devices = api.devices()
+```
+
+- The hook sees every request the client sends:
+  - Each endpoint's.
+  - One-off requests, such as `api.request("DELETE", ...)`.
+  - Requests through `mounts=`.
+- The hook runs once per request, before `retry=` could send it again.
+- A [tool's](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) `read_only` hint comes from its HTTP method unless `tool_options=` says otherwise, so the filter above leaves the write endpoints out of what a model sees. The hint alone doesn't stop a call: the hook does.
+- On an `AsyncClientX`, the hook must be `async def`.
+
+*Principle 5: the guard is httpx2's request hook, not a ClientX setting. Details: [Logging and event hooks](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#logging-and-event-hooks), and httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/).*
+
+## Testing
+
+**When:** always.
+
+Pass an `httpx2.MockTransport`, and answer by the endpoint's label rather than by parsing URLs:
+
+```python
+import httpx2
+from clientx import ClientX, method
+from pydantic import BaseModel
+
+class User(BaseModel):
+    id: int
+    name: str
+
+class UsersAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users/{user_id}")
+    def user(self, user_id: int) -> User:
+        """Fetch one user by ID."""
+        ...
+
+def answer(request: httpx2.Request) -> httpx2.Response:
+    match request.extensions["clientx.endpoint"]:
+        case "GET /users/{user_id}":
+            return httpx2.Response(200, json={"id": 42, "name": "Ada"})
+        case endpoint:
+            raise AssertionError(f"Unexpected request: {endpoint}")
+
+def test_a_user_is_fetched() -> None:
+    api = UsersAPI(transport=httpx2.MockTransport(answer))
+    assert api.user(42) == User(id=42, name="Ada")
+```
+
+- A client with lazy mounts also needs [its own two tests](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#testing-a-client-with-lazy-mounts).
+
+*Principle 5: the transport is httpx2's, so a test swaps it. Details: [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md).*
+
+## What ClientX doesn't support
+
+Each of these was considered and declined. The alternative is the recommended way instead.
+
+| Not supported | Why | Instead |
+|---|---|---|
+| A type variable in an endpoint, `-> T` | ClientX builds and checks the endpoint before any caller picks `T` | A union, or a generic plain method ([Polymorphic endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#polymorphic-endpoints)) |
+| Endpoint templates, factories and generic base resources | Every resource would share one docstring, and so one tool description, and inherited endpoints keep the parent's path | Write each out, or generate them ([Many resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#many-resources-with-the-same-endpoints)) |
+| One definition for sync and async | It would change how endpoints are written, and methods with real bodies would still be written twice | Write both, or generate one from the other, as httpx2 does |
+| Credentials in `headers=` or endpoint parameters | A fixed value can't refresh a token or retry after a 401, and a parameter makes every caller pass it. `headers=` rejects `Authorization` | `auth=`, with an `httpx2.Auth` that sets the header the API reads ([Keys in headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#keys-in-headers), [Sessions and tokens](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#sessions-and-tokens)) |
+| A status mapped to a return value on the endpoint, such as `None` for a 404 | A 404 from a wrong URL or route would look like a missing resource, silently | A plain method that catches `StatusError` ([Resources that may not exist](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#resources-that-may-not-exist)) |
+| Pre-encoded path values | ClientX encodes every path value, so `%` would be encoded again | Pass the raw value ([Path parameters](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#path-parameters)) |
+
+---
+
+Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md
+
+# Client Configuration
+
+Configure a client when you create it:
+
+```python
+from clientx import ClientX
+
+class ExampleAPI(ClientX): ...
+
+api = ExampleAPI("https://api.example.com", user_agent="my-app/1.0", timeout=5.0)
+```
+
+- **`base_url`:** the URL every endpoint's path is relative to. It's required unless the class sets one (see [Class defaults](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#class-defaults)).
+- **`user_agent`:** your app's product, such as `my-app/1.0`, sent first in the `User-Agent` (see [User-Agent](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#user-agent)).
+- **`raise_for_status`:** whether a 4xx or 5xx response raises `clientx.StatusError`. It's on by default (see [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses)).
+- **Any other `httpx2.Client` option,** which works as httpx2 documents it, such as:
+  - `timeout`, `headers`, `params`, `auth` (see [Authentication](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#authentication)), `transport`, `proxy`, `follow_redirects`.
+
+A `ClientX` is an `httpx2.Client`, so everything httpx2 documents for a client works here too. That includes changing `headers`, `params`, `auth` or `timeout` after creating a client: the change applies to every endpoint.
+
+An `AsyncClientX` takes the same arguments (see [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md)).
+
+### Clients side by side
+
+Each client has its own connections, settings and credentials. Clients for production and staging, or one per account, work side by side.
+
+A client has one base URL, so an API served from two hosts needs a client class for each. See [Several hosts or regions](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#several-hosts-or-regions).
+
+### Printing a client
+
+A client's `repr` shows its class, base URL and `User-Agent`:
+
+```
+ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')
+```
+
+It leaves out secrets:
+- A username and password in the base URL show as `[redacted]`.
+- It names the class's `headers=` but leaves out their values.
+
+## Class defaults
+
+A client class can set its clients' base URL, and its own product in their `User-Agent`, as class arguments:
+
+```python
+from clientx import ClientX
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", user_agent="example-api/1.0"): ...
+
+api = ExampleAPI()  # https://api.example.com, User-Agent: example-api/1.0
+staging = ExampleAPI("https://staging.example.com")
+```
+
+- A subclass keeps its parent's class arguments unless it sets its own.
+- A `base_url` given when creating a client wins over the class's.
+- A `user_agent` given when creating a client goes in front of the class's (see [User-Agent](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#user-agent)).
+
+### A missing or relative base URL
+
+ClientX checks the base URL early, rather than at the first request:
+
+- **No base URL,** in the class or when creating the client, raises `TypeError` as the client is created, as a missing argument does. Type checkers can't see whether a class sets one, so they don't catch this.
+- **A base URL without a scheme and host,** such as `api.example.com`, raises an error. httpx2 would take it as a relative path and fail only on the first request.
+  - In the class: `DefinitionError`, when the class is defined.
+  - When creating a client: `ValueError`.
+
+### Headers on every request
+
+`headers=` on the class sets headers each client sends on every request, such as the API version an API asks for:
+
+```python
+from clientx import ClientX
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", headers={"X-API-Version": "2026-01-01"}): ...
+
+api = ExampleAPI()  # sends X-API-Version: 2026-01-01 on every request
+pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's wins
+```
+
+Each of these wins over the ones before it, name by name, whatever the case of each name:
+
+1. The class's `headers=`, then a subclass's.
+2. `headers=` when creating the client.
+3. A resource's or an endpoint's `headers=`, for that endpoint's requests (see [Headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#headers)).
+4. A [`Header()`](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#headers) argument passed on a call. One that isn't passed, or is `None`, is left out, so the one before it is sent.
+
+A class's `headers=` can't set these, which raise `DefinitionError` when the class is defined:
+
+- **`User-Agent`:** use the class's `user_agent=` (see [User-Agent](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#user-agent)).
+- **`Authorization` and `Proxy-Authorization`:** credentials go in each client's `auth=` (see [Authentication](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#authentication)).
+- **`Cookie`,** which would replace the cookies httpx2 sends from the client's cookie jar: pass `cookies=` when creating the client.
+- **A name or value that isn't ASCII.**
+
+### The class arguments
+
+A client class takes five class arguments:
+
+- `base_url`, `user_agent` and `headers`, above.
+- `error_model` (see [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies)).
+- `retry` (see [Retries](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries)).
+
+Pass every other option when creating the client. Python rejects any other keyword in the class statement, a misspelling included:
+
+```
+TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments
+```
+
+## Constructors of your own
+
+To create clients your own way, such as one for each region an API serves, add a classmethod. `**options: Unpack[ClientXOptions]` passes on every other option a client takes, type-checked:
+
+```python
+from typing import Literal, Self, Unpack
+
+from clientx import ClientX, ClientXOptions
+
+type Region = Literal["us", "eu", "ap"]
+
+REGIONS: dict[Region, str] = {
+    "us": "https://api.example.com",
+    "eu": "https://api.eu.example.com",
+    "ap": "https://api.ap.example.com",
+}
+
+class ExampleAPI(ClientX, base_url=REGIONS["us"]):
+    @classmethod
+    def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self:
+        return cls(REGIONS[region], **options)
+
+api = ExampleAPI.for_region("eu", user_agent="my-app/1.0", timeout=5.0)
+```
+
+`ExampleAPI(url)` keeps working.
+
+- For an `AsyncClientX`, use `AsyncClientXOptions`, whose transports and event hooks are async.
+- Pick the base URL from a fixed set, as `REGIONS` does here, rather than building it from a string the caller passes. The client sends its credentials to that host.
+
+## User-Agent
+
+A client's `User-Agent` lists up to three products, most significant first, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.5) describes:
+
+1. **The app's,** from `user_agent=` or a `User-Agent` in `headers=` when the client is created, such as `my-app/1.0 (me@example.com)`.
+2. **The client class's,** from its `user_agent=` class argument, such as `example-client/0.1`.
+3. **ClientX's own,** `ClientX/<version>`.
+
+A product that isn't set is left out.
+
+If you publish a client package, set its name and version as the class's `user_agent=`. The API can then tell which package sent a request, whatever your users pass. To send one exact `User-Agent` instead, set it on the client after creating it:
+
+```python
+from clientx import ClientX
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", user_agent="example-client/0.1"): ...
+
+api = ExampleAPI(user_agent="my-app/1.0 (me@example.com)")
+print(api.headers["User-Agent"])  # my-app/1.0 (me@example.com) example-client/0.1 ClientX/<version>
+
+api.headers["User-Agent"] = "my-app/1.0"  # sent as it is
+```
+
+## Authentication
+
+Give a client its credentials with `auth=` when you create it, and it applies them to every request. `auth=` is httpx2's option: see httpx2's [Authentication](https://pydantic.dev/docs/httpx2/advanced/authentication/) for the schemes it supports.
+
+### Keys in headers
+
+An API that reads its key from a header, such as `X-API-Key`, still takes it through `auth=`. Write an `httpx2.Auth` that sets the header:
+
+```python
+import os
+from collections.abc import Generator
+
+from clientx import Auth, ClientX, Request, Response
+
+class ApiKeyAuth(Auth):
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
+
+    def auth_flow(self, request: Request) -> Generator[Request, Response]:
+        request.headers["X-API-Key"] = self.api_key
+        yield request
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"): ...
+
+if __name__ == "__main__":
+    api = ExampleAPI(auth=ApiKeyAuth(os.environ["EXAMPLE_API_KEY"]))
+```
+
+Why `auth=`, rather than the header in `headers=` or an endpoint parameter:
+
+- **It keeps the key out of your endpoints.** A parameter would make every caller pass the key. It would also reach the AI tools' schemas, where a model would fill it in.
+- **It can change per request.** An `Auth` can refresh a token, sign each request, or send a request again after a 401. A fixed `headers=` value can't.
+
+An API that reads its key from the query string works the same way, with the `Auth` adding a query parameter. httpx2 logs each request's full URL, query included, so prefer a header when the API takes either.
+
+### Event hooks
+
+httpx2 documents [event hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) for [logging](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#logging-and-event-hooks), and for [monitoring and tracing](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint). They're the wrong place for credentials, since a hook can't do what `auth=` does:
+
+- **A request hook runs again for every redirect,** so it would put back an `Authorization` header that httpx2 dropped for another host.
+- **It can't send a token request** through the client's flow.
+- **It can't send a request again** after a 401.
+
+### Libraries
+
+For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/httpx2/community/third_party_packages/) page lists libraries that support them. Use a library's `Auth` class as `auth=`, not its client class.
+
+## Retries
+
+A busy server or a dropped connection can fail a request that would work a moment later. To retry those requests, give the client class `retry=Retry()`:
+
+```python
+from clientx import ClientX, Retry
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry()): ...
+
+api = ExampleAPI()
+```
+
+`Retry()` retries a request up to 3 times when:
+
+- **It couldn't connect.** The server never saw the request, so any method is retried.
+  - Errors: `ConnectError`, `ConnectTimeout`.
+- **The connection failed mid-request.** The server may already have acted on it, so only methods that are safe to repeat are retried. Repeating a `POST` could create an order twice.
+  - Errors: `ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`.
+  - Methods: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`.
+- **The server answered 413, 429 or 503 with a `Retry-After` header**, for those same methods.
+
+`Retry` is modeled on urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry) and keeps its option names. [`Retry`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry) in the reference lists them all. An `AsyncClientX` takes the same `retry=`.
+
+### How long it waits
+
+ClientX waits as long as `Retry-After` asks, up to 60 seconds (`retry_after_max`). Without the header, it backs off: no wait before the first retry, then 1, 2, 4... seconds, up to 120 (`backoff_factor` and `backoff_max`).
+
+When the retries run out, you get what the last try got: a 503 raises `StatusError` as usual, and a connection error is raised.
+
+For an API that sends its own wait header, such as `X-RateLimit-Reset`, subclass `Retry` and override [`get_wait`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry).
+
+### Retrying more statuses
+
+To retry statuses that come without `Retry-After`, such as 502 and 504, list them in `status_forcelist`:
+
+```python
+from clientx import ClientX, Retry
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry(status_forcelist={502, 503, 504})): ...
+
+api = ExampleAPI()
+```
+
+### Retrying a `POST`
+
+Retry a `POST` only when your API makes repeating it safe, such as with an idempotency key. Add it to `allowed_methods`:
+
+```python
+from clientx import ClientX, Retry
+
+class ExampleAPI(
+    ClientX, base_url="https://api.example.com", retry=Retry(allowed_methods={"GET", "PUT", "DELETE", "POST"})
+): ...
+
+api = ExampleAPI()
+```
+
+> [!NOTE]
+> `allowed_methods` replaces the default list, so name every method you want retried.
+
+### Limiting the total time
+
+`timeout` applies to each try, not to the whole request: with `Retry-After: 60`, three retries can take three minutes. To cap a request's tries and waits together, set `max_duration` in seconds:
+
+```python
+from clientx import ClientX, Retry
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry(max_duration=30)): ...
+
+api = ExampleAPI(timeout=10.0)
+```
+
+ClientX then makes no retry whose wait would end past 30 seconds. A try that's running isn't cut short, so a request can run over by one `timeout`.
+
+> [!NOTE]
+> A retry resends the request as `auth=` signed it. If a signature is valid for only a few seconds, set `max_duration` under that window, or turn retries off for those endpoints.
+
+### Changing the policy for one client
+
+Pass `retry=` when creating a client to replace its class's policy, or `retry=False` to turn retries off:
+
+```python
+from clientx import ClientX, Retry
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry()): ...
+
+patient = ExampleAPI(retry=Retry(total=10))
+no_retries = ExampleAPI(retry=False)
+```
+
+### Retries by endpoint
+
+An endpoint can set its own `retry=`, in place of the client's: a `Retry`, or `False` for a request that mustn't be sent twice, such as a payment:
+
+```python
+from typing import Annotated
+
+from clientx import ClientX, Json, Retry, method
+from pydantic import BaseModel
+
+class Payment(BaseModel):
+    id: str
+    amount: int
+
+class PaymentsAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/payments", retry=Retry(total=5, status_forcelist={502, 503, 504}))
+    def list_payments(self) -> list[Payment]: ...
+
+    @method.post("/payments", retry=False)
+    def create_payment(self, amount: Annotated[int, Json()]) -> Payment: ...
+
+api = PaymentsAPI()
+```
+
+`create_payment` is never retried, not even after a failed connection. `list_payments` is retried, though `PaymentsAPI` has no policy of its own.
+
+An endpoint's `retry=` wins over the client's: `PaymentsAPI(retry=False)` changes only the endpoints without one.
+
+> [!TIP]
+> In a client library, your users can't change an endpoint's `retry=`. Use it for what must hold whatever they choose, such as `False` on a payment, and put the rest on the class, where they can replace it.
+
+### What isn't retried
+
+- **A body that can't be sent twice**: one that streams, from a generator or a file, and a multipart body (`files=`). Bytes, JSON and form bodies are sent again.
+- **A 401**, so an `auth=` that refreshes its token on a 401 still works.
+- **A connection that drops while the body is read**, after the status and headers arrived: httpx2 reads the body after the retry transport returns.
+
+### Seeing retries
+
+Each retry is logged at `INFO` on the `clientx` logger (see [Logging and event hooks](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#logging-and-event-hooks)). Event hooks run once per call, not once per try. To follow each try in code, set httpx2's `trace` extension in a request hook: ClientX calls it with the event `"clientx.retry"` (see [`Retry`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry)).
+
+Retries work with httpx2's transport options, such as `verify`, `proxy` and `mounts`, and with a `transport=` of your own. To place retries elsewhere among your transports, such as under a cache, see [`RetryTransport`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry).
+
+## Closing a client
+
+Close a client when you're done with it, to release its connections:
+
+```python
+from clientx import ClientX
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"): ...
+
+# A script: the block closes the client, even after an exception.
+with ExampleAPI() as api:
+    print(api.base_url)
+
+# A long-lived client, such as a web app's: create it once, close it at shutdown.
+shared = ExampleAPI()
+shared.close()
+```
+
+- **A script or a batch of calls:** use a `with` block. It closes the client when the block ends, even after an exception.
+- **A long-lived client,** such as a web app's or a worker's: create it once and reuse it, so its connections are pooled. Close it at shutdown. A client per request would open new connections each time.
+- **An `AsyncClientX`:** use `async with`, or `await client.aclose()`.
+
+A closed client can't be reused. A call on it raises:
+
+```text
+RuntimeError: Cannot send a request, as the client has been closed.
+```
+
+`with` is optional. A client that's never closed still works, and its connections stay open until the process exits or the client is garbage-collected.
+
+## Logging and event hooks
+
+httpx2 logs every request at `INFO` on the `httpx2` logger. ClientX logs each [retry](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries) at `INFO` on the `clientx` logger:
+
+```
+INFO:clientx:Retry 1 of GET https://api.example.com/users/42 after 503, in 0.0s
+INFO:httpx2:HTTP Request: GET https://api.example.com/users/42 "HTTP/1.1 200 OK"
+```
+
+- ClientX logs nothing else, and leaves the query and credentials out of the URLs it logs.
+- Neither logger shows at `INFO` until you turn it on, such as with `logging.basicConfig(level=logging.INFO)`.
+
+> [!NOTE]
+> httpx2's message holds the full URL, query string included, so values in `params=` reach your logs whenever its logger is on. To hide its records, raise its level:
+>
+> ```python no-check
+> logging.getLogger("httpx2").setLevel(logging.WARNING)
+> ```
+
+### Logging requests your own way
+
+To log requests in your own format, or on your own logger, pass httpx2's event hooks as `event_hooks=`:
+
+```python
+import logging
+
+import httpx2
+from clientx import ClientX
+
+log = logging.getLogger("myapp.http")
+
+def log_request(request: httpx2.Request) -> None:
+    log.info("-> %s %s", request.method, request.url.path)
+
+def log_response(response: httpx2.Response) -> None:
+    log.info("<- %s %s %s", response.request.method, response.request.url.path, response.status_code)
+
+class ExampleAPI(ClientX): ...
+
+api = ExampleAPI(
+    "https://api.example.com",
+    event_hooks={"request": [log_request], "response": [log_response]},
+)
+```
+
+- **A request hook** receives the `httpx2.Request` just before it's sent. An endpoint's request carries its method and path template in `request.extensions["clientx.endpoint"]` (see [Metrics and tracing by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint)).
+- **A response hook** receives the `httpx2.Response` once its headers arrive, before the body is read. Don't read the body there: for a streaming endpoint, that would load the whole stream.
+- **Hooks run for every request,** streamed ones included.
+- **Hooks see everything,** header values and query strings included, so redact anything sensitive yourself.
+- **An `AsyncClientX`'s hooks** must be `async` functions.
+
+See httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) for more.
+
+## Metrics and tracing by endpoint
+
+Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Report requests by that label rather than by URL: a metrics backend needs a small, fixed set of labels, and each user ID in a URL would add one.
+
+This hook logs each request's endpoint, status, and time until the response's headers arrived:
+
+```python
+import logging
+import time
+
+import httpx2
+from clientx import ClientX
+
+log = logging.getLogger("myapp.metrics")
+
+def start_timer(request: httpx2.Request) -> None:
+    request.extensions["myapp.started"] = time.perf_counter()
+
+def record(response: httpx2.Response) -> None:
+    request = response.request
+    # "GET /users/{user_id}"; a one-off request, such as api.get(url), has none.
+    endpoint = request.extensions.get("clientx.endpoint", request.method)
+    seconds = time.perf_counter() - request.extensions["myapp.started"]
+    log.info("%s %s %.3fs", endpoint, response.status_code, seconds)
+
+class ExampleAPI(ClientX): ...
+
+api = ExampleAPI(
+    "https://api.example.com",
+    event_hooks={"request": [start_timer], "response": [record]},
+)
+```
+
+- **It's safe to send anywhere.** The label holds the path template, never the values in it, the query string or the headers.
+- **A request you send yourself,** such as `api.get(url)`, isn't an endpoint's and has no label.
+- **For OpenTelemetry,** the label suits a span name, and the template after the method suits the `url.template` attribute of its [HTTP client conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
+- **A [transport](https://pydantic.dev/docs/httpx2/advanced/transports/) can read it too,** for example to keep a rate limit per endpoint, or to answer by endpoint in a test's `MockTransport`.
 
 ---
 
@@ -2136,468 +3434,212 @@ with PokeAPI("https://pokeapi.co/api/v2") as api:
 
 ---
 
-Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md
+Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md
 
-# Client Configuration
+# Errors
 
-Configure a client when you create it:
+ClientX raises these errors. Each but `StatusError` derives from `ClientXError`, so `except ClientXError` catches what ClientX rejects:
 
-```python
-from clientx import ClientX
+| Error | Bases | Raised for |
+|---|---|---|
+| `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint ClientX can't use. |
+| `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit, or can't be sent. |
+| `PagingError` | `ClientXError`, `RuntimeError` | Pages that would never end, or a next page on another server. |
+| `ToolError` | `ClientXError` | A tool call that failed. |
+| `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response. |
 
-class ExampleAPI(ClientX): ...
+- **`StatusError` subclasses httpx2's `HTTPStatusError`,** so `except HTTPStatusError` catches it, as without ClientX. See [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses).
+- **Built-in `except` clauses keep working,** such as `except TypeError`, since the first three errors have a built-in base too.
+- **Import them from `clientx`,** and `ToolError` from `clientx.tools`.
 
-api = ExampleAPI("https://api.example.com", user_agent="my-app/1.0", timeout=5.0)
-```
+## `DefinitionError`
 
-- **`base_url`:** the URL every endpoint's path is relative to. It's required unless the class sets one (see [Class defaults](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#class-defaults)).
-- **`user_agent`:** your app's product, such as `my-app/1.0`, sent first in the `User-Agent` (see [User-Agent](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#user-agent)).
-- **`raise_for_status`:** whether a 4xx or 5xx response raises `clientx.StatusError`. It's on by default (see [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses)).
-- **Any other `httpx2.Client` option,** which works as httpx2 documents it, such as:
-  - `timeout`, `headers`, `params`, `auth` (see [Authentication](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#authentication)), `transport`, `proxy`, `follow_redirects`.
-
-A `ClientX` is an `httpx2.Client`, so everything httpx2 documents for a client works here too. That includes changing `headers`, `params`, `auth` or `timeout` after creating a client: the change applies to every endpoint.
-
-An `AsyncClientX` takes the same arguments (see [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md)).
-
-### Clients side by side
-
-Each client has its own connections, settings and credentials. Clients for production and staging, or one per account, work side by side.
-
-A client has one base URL, so an API served from two hosts needs a client class for each. See [Several hosts or regions](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#several-hosts-or-regions).
-
-### Printing a client
-
-A client's `repr` shows its class, base URL and `User-Agent`:
-
-```
-ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')
-```
-
-It leaves out secrets:
-- A username and password in the base URL show as `[redacted]`.
-- It names the class's `headers=` but leaves out their values.
-
-## Class defaults
-
-A client class can set its clients' base URL, and its own product in their `User-Agent`, as class arguments:
-
-```python
-from clientx import ClientX
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", user_agent="example-api/1.0"): ...
-
-api = ExampleAPI()  # https://api.example.com, User-Agent: example-api/1.0
-staging = ExampleAPI("https://staging.example.com")
-```
-
-- A subclass keeps its parent's class arguments unless it sets its own.
-- A `base_url` given when creating a client wins over the class's.
-- A `user_agent` given when creating a client goes in front of the class's (see [User-Agent](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#user-agent)).
-
-### A missing or relative base URL
-
-ClientX checks the base URL early, rather than at the first request:
-
-- **No base URL,** in the class or when creating the client, raises `TypeError` as the client is created, as a missing argument does. Type checkers can't see whether a class sets one, so they don't catch this.
-- **A base URL without a scheme and host,** such as `api.example.com`, raises an error. httpx2 would take it as a relative path and fail only on the first request.
-  - In the class: `DefinitionError`, when the class is defined.
-  - When creating a client: `ValueError`.
-
-### Headers on every request
-
-`headers=` on the class sets headers each client sends on every request, such as the API version an API asks for:
-
-```python
-from clientx import ClientX
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", headers={"X-API-Version": "2026-01-01"}): ...
-
-api = ExampleAPI()  # sends X-API-Version: 2026-01-01 on every request
-pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's wins
-```
-
-Each of these wins over the ones before it, name by name, whatever the case of each name:
-
-1. The class's `headers=`, then a subclass's.
-2. `headers=` when creating the client.
-3. A resource's or an endpoint's `headers=`, for that endpoint's requests (see [Headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#headers)).
-4. A [`Header()`](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#headers) argument passed on a call. One that isn't passed, or is `None`, is left out, so the one before it is sent.
-
-A class's `headers=` can't set these, which raise `DefinitionError` when the class is defined:
-
-- **`User-Agent`:** use the class's `user_agent=` (see [User-Agent](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#user-agent)).
-- **`Authorization` and `Proxy-Authorization`:** credentials go in each client's `auth=` (see [Authentication](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#authentication)).
-- **`Cookie`,** which would replace the cookies httpx2 sends from the client's cookie jar: pass `cookies=` when creating the client.
-- **A name or value that isn't ASCII.**
-
-### The class arguments
-
-A client class takes five class arguments:
-
-- `base_url`, `user_agent` and `headers`, above.
-- `error_model` (see [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies)).
-- `retry` (see [Retries](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries)).
-
-Pass every other option when creating the client. Python rejects any other keyword in the class statement, a misspelling included:
-
-```
-TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments
-```
-
-## Constructors of your own
-
-To create clients your own way, such as one for each region an API serves, add a classmethod. `**options: Unpack[ClientXOptions]` passes on every other option a client takes, type-checked:
-
-```python
-from typing import Literal, Self, Unpack
-
-from clientx import ClientX, ClientXOptions
-
-type Region = Literal["us", "eu", "ap"]
-
-REGIONS: dict[Region, str] = {
-    "us": "https://api.example.com",
-    "eu": "https://api.eu.example.com",
-    "ap": "https://api.ap.example.com",
-}
-
-class ExampleAPI(ClientX, base_url=REGIONS["us"]):
-    @classmethod
-    def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self:
-        return cls(REGIONS[region], **options)
-
-api = ExampleAPI.for_region("eu", user_agent="my-app/1.0", timeout=5.0)
-```
-
-`ExampleAPI(url)` keeps working.
-
-- For an `AsyncClientX`, use `AsyncClientXOptions`, whose transports and event hooks are async.
-- Pick the base URL from a fixed set, as `REGIONS` does here, rather than building it from a string the caller passes. The client sends its credentials to that host.
-
-## User-Agent
-
-A client's `User-Agent` lists up to three products, most significant first, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.5) describes:
-
-1. **The app's,** from `user_agent=` or a `User-Agent` in `headers=` when the client is created, such as `my-app/1.0 (me@example.com)`.
-2. **The client class's,** from its `user_agent=` class argument, such as `example-client/0.1`.
-3. **ClientX's own,** `ClientX/<version>`.
-
-A product that isn't set is left out.
-
-If you publish a client package, set its name and version as the class's `user_agent=`. The API can then tell which package sent a request, whatever your users pass. To send one exact `User-Agent` instead, set it on the client after creating it:
-
-```python
-from clientx import ClientX
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", user_agent="example-client/0.1"): ...
-
-api = ExampleAPI(user_agent="my-app/1.0 (me@example.com)")
-print(api.headers["User-Agent"])  # my-app/1.0 (me@example.com) example-client/0.1 ClientX/<version>
-
-api.headers["User-Agent"] = "my-app/1.0"  # sent as it is
-```
-
-## Authentication
-
-Give a client its credentials with `auth=` when you create it, and it applies them to every request. `auth=` is httpx2's option: see httpx2's [Authentication](https://pydantic.dev/docs/httpx2/advanced/authentication/) for the schemes it supports.
-
-### Keys in headers
-
-An API that reads its key from a header, such as `X-API-Key`, still takes it through `auth=`. Write an `httpx2.Auth` that sets the header:
-
-```python
-import os
-from collections.abc import Generator
-
-from clientx import Auth, ClientX, Request, Response
-
-class ApiKeyAuth(Auth):
-    def __init__(self, api_key: str) -> None:
-        self.api_key = api_key
-
-    def auth_flow(self, request: Request) -> Generator[Request, Response]:
-        request.headers["X-API-Key"] = self.api_key
-        yield request
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"): ...
-
-if __name__ == "__main__":
-    api = ExampleAPI(auth=ApiKeyAuth(os.environ["EXAMPLE_API_KEY"]))
-```
-
-Why `auth=`, rather than the header in `headers=` or an endpoint parameter:
-
-- **It keeps the key out of your endpoints.** A parameter would make every caller pass the key. It would also reach the AI tools' schemas, where a model would fill it in.
-- **It can change per request.** An `Auth` can refresh a token, sign each request, or send a request again after a 401. A fixed `headers=` value can't.
-
-An API that reads its key from the query string works the same way, with the `Auth` adding a query parameter. httpx2 logs each request's full URL, query included, so prefer a header when the API takes either.
-
-### Event hooks
-
-httpx2 documents [event hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) for [logging](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#logging-and-event-hooks), and for [monitoring and tracing](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint). They're the wrong place for credentials, since a hook can't do what `auth=` does:
-
-- **A request hook runs again for every redirect,** so it would put back an `Authorization` header that httpx2 dropped for another host.
-- **It can't send a token request** through the client's flow.
-- **It can't send a request again** after a 401.
-
-### Libraries
-
-For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/httpx2/community/third_party_packages/) page lists libraries that support them. Use a library's `Auth` class as `auth=`, not its client class.
-
-## Retries
-
-A busy server or a dropped connection can fail a request that would work a moment later. To retry those requests, give the client class `retry=Retry()`:
-
-```python
-from clientx import ClientX, Retry
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry()): ...
-
-api = ExampleAPI()
-```
-
-`Retry()` retries a request up to 3 times when:
-
-- **It couldn't connect.** The server never saw the request, so any method is retried.
-  - Errors: `ConnectError`, `ConnectTimeout`.
-- **The connection failed mid-request.** The server may already have acted on it, so only methods that are safe to repeat are retried. Repeating a `POST` could create an order twice.
-  - Errors: `ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`.
-  - Methods: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`.
-- **The server answered 413, 429 or 503 with a `Retry-After` header**, for those same methods.
-
-`Retry` is modeled on urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry) and keeps its option names. [`Retry`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry) in the reference lists them all. An `AsyncClientX` takes the same `retry=`.
-
-### How long it waits
-
-ClientX waits as long as `Retry-After` asks, up to 60 seconds (`retry_after_max`). Without the header, it backs off: no wait before the first retry, then 1, 2, 4... seconds, up to 120 (`backoff_factor` and `backoff_max`).
-
-When the retries run out, you get what the last try got: a 503 raises `StatusError` as usual, and a connection error is raised.
-
-For an API that sends its own wait header, such as `X-RateLimit-Reset`, subclass `Retry` and override [`get_wait`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry).
-
-### Retrying more statuses
-
-To retry statuses that come without `Retry-After`, such as 502 and 504, list them in `status_forcelist`:
-
-```python
-from clientx import ClientX, Retry
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry(status_forcelist={502, 503, 504})): ...
-
-api = ExampleAPI()
-```
-
-### Retrying a `POST`
-
-Retry a `POST` only when your API makes repeating it safe, such as with an idempotency key. Add it to `allowed_methods`:
-
-```python
-from clientx import ClientX, Retry
-
-class ExampleAPI(
-    ClientX, base_url="https://api.example.com", retry=Retry(allowed_methods={"GET", "PUT", "DELETE", "POST"})
-): ...
-
-api = ExampleAPI()
-```
-
-> [!NOTE]
-> `allowed_methods` replaces the default list, so name every method you want retried.
-
-### Limiting the total time
-
-`timeout` applies to each try, not to the whole request: with `Retry-After: 60`, three retries can take three minutes. To cap a request's tries and waits together, set `max_duration` in seconds:
-
-```python
-from clientx import ClientX, Retry
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry(max_duration=30)): ...
-
-api = ExampleAPI(timeout=10.0)
-```
-
-ClientX then makes no retry whose wait would end past 30 seconds. A try that's running isn't cut short, so a request can run over by one `timeout`.
-
-> [!NOTE]
-> A retry resends the request as `auth=` signed it. If a signature is valid for only a few seconds, set `max_duration` under that window, or turn retries off for those endpoints.
-
-### Changing the policy for one client
-
-Pass `retry=` when creating a client to replace its class's policy, or `retry=False` to turn retries off:
-
-```python
-from clientx import ClientX, Retry
-
-class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry()): ...
-
-patient = ExampleAPI(retry=Retry(total=10))
-no_retries = ExampleAPI(retry=False)
-```
-
-### Retries by endpoint
-
-An endpoint can set its own `retry=`, in place of the client's: a `Retry`, or `False` for a request that mustn't be sent twice, such as a payment:
-
-```python
-from typing import Annotated
-
-from clientx import ClientX, Json, Retry, method
-from pydantic import BaseModel
-
-class Payment(BaseModel):
-    id: str
-    amount: int
-
-class PaymentsAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/payments", retry=Retry(total=5, status_forcelist={502, 503, 504}))
-    def list_payments(self) -> list[Payment]: ...
-
-    @method.post("/payments", retry=False)
-    def create_payment(self, amount: Annotated[int, Json()]) -> Payment: ...
-
-api = PaymentsAPI()
-```
-
-`create_payment` is never retried, not even after a failed connection. `list_payments` is retried, though `PaymentsAPI` has no policy of its own.
-
-An endpoint's `retry=` wins over the client's: `PaymentsAPI(retry=False)` changes only the endpoints without one.
-
-> [!TIP]
-> In a client library, your users can't change an endpoint's `retry=`. Use it for what must hold whatever they choose, such as `False` on a payment, and put the rest on the class, where they can replace it.
-
-### What isn't retried
-
-- **A body that can't be sent twice**: one that streams, from a generator or a file, and a multipart body (`files=`). Bytes, JSON and form bodies are sent again.
-- **A 401**, so an `auth=` that refreshes its token on a 401 still works.
-- **A connection that drops while the body is read**, after the status and headers arrived: httpx2 reads the body after the retry transport returns.
-
-### Seeing retries
-
-Each retry is logged at `INFO` on the `clientx` logger (see [Logging and event hooks](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#logging-and-event-hooks)). Event hooks run once per call, not once per try. To follow each try in code, set httpx2's `trace` extension in a request hook: ClientX calls it with the event `"clientx.retry"` (see [`Retry`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry)).
-
-Retries work with httpx2's transport options, such as `verify`, `proxy` and `mounts`, and with a `transport=` of your own. To place retries elsewhere among your transports, such as under a cache, see [`RetryTransport`](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md#retry).
-
-## Closing a client
-
-Close a client when you're done with it, to release its connections:
-
-```python
-from clientx import ClientX
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"): ...
-
-# A script: the block closes the client, even after an exception.
-with ExampleAPI() as api:
-    print(api.base_url)
-
-# A long-lived client, such as a web app's: create it once, close it at shutdown.
-shared = ExampleAPI()
-shared.close()
-```
-
-- **A script or a batch of calls:** use a `with` block. It closes the client when the block ends, even after an exception.
-- **A long-lived client,** such as a web app's or a worker's: create it once and reuse it, so its connections are pooled. Close it at shutdown. A client per request would open new connections each time.
-- **An `AsyncClientX`:** use `async with`, or `await client.aclose()`.
-
-A closed client can't be reused. A call on it raises:
+A `DefinitionError` means a class or endpoint is written in a way ClientX can't use. Almost all are raised when the class is defined, so a mistake fails when its module is imported, not on the first call. The message names the endpoint and the fix:
 
 ```text
-RuntimeError: Cannot send a request, as the client has been closed.
+Endpoint 'UsersAPI.get_user' needs a return annotation, such as `-> None` or `-> User`: it decides what the endpoint returns.
 ```
 
-`with` is optional. A client that's never closed still works, and its connections stay open until the process exits or the client is garbage-collected.
+The sections below list the checks by when they run. Pages that add a feature give its own checks too:
 
-## Logging and event hooks
+- [Headers on every request](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#headers-on-every-request), for `headers=`.
+- [When paging fails](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#when-paging-fails), for `paginate=`.
+- [Mounting and nesting](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#mounting-and-nesting), and [Mistakes that show on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#mistakes-that-show-on-first-use) for lazy mounts.
+- [What a tool method needs](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#what-a-tool-method-needs), and [Setting hints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#setting-hints) for `tool_options=`.
 
-httpx2 logs every request at `INFO` on the `httpx2` logger. ClientX logs each [retry](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries) at `INFO` on the `clientx` logger:
+### When an endpoint is decorated
 
-```
-INFO:clientx:Retry 1 of GET https://api.example.com/users/42 after 503, in 0.0s
-INFO:httpx2:HTTP Request: GET https://api.example.com/users/42 "HTTP/1.1 200 OK"
-```
+- **An annotation names a type that isn't defined yet.** See [Annotations](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md#annotations).
+- **Its parameters can't be an endpoint's.** It has no positional first parameter, usually `self`, or it has `*args` or `**kwargs`.
+- **ClientX can't decode its return annotation,** or it has none:
+  - A type Pydantic can't validate.
+  - `Iterator` on an `async def` endpoint, or `AsyncIterator` on a `def` one.
+  - A stream of items other than `str` or `bytes`, without a `decoder=`.
+- **`stream=True` doesn't fit.** It needs `-> Response`, and no `decoder=`.
+- **Its `decoder=` can't work:**
+  - The endpoint is annotated `-> None`.
+  - The decoder is `async def`.
+  - It's a generator of the wrong kind, or on an endpoint that isn't annotated as a stream.
+- **Its `error_model=` can't work.** Pydantic can't validate the type, or it comes with `raise_for_status=False`, which never raises the error it decodes.
+- **A [WebSocket endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets) isn't annotated with its session:**
+  - `-> WebSocketSession` on a `def` endpoint.
+  - `-> AsyncWebSocketSession` on an `async def` one.
 
-- ClientX logs nothing else, and leaves the query and credentials out of the URLs it logs.
-- Neither logger shows at `INFO` until you turn it on, such as with `logging.basicConfig(level=logging.INFO)`.
+### When the class is defined
 
-> [!NOTE]
-> httpx2's message holds the full URL, query string included, so values in `params=` reach your logs whenever its logger is on. To hide its records, raise its level:
->
-> ```python no-check
-> logging.getLogger("httpx2").setLevel(logging.WARNING)
-> ```
+- **The class can't be a client or resource:**
+  - It subclasses both `ClientX` and `AsyncClientX`, or both `Resource` and `AsyncResource`.
+  - A client's `base_url=` isn't absolute, with a scheme and a host.
+  - A client's or resource's `error_model=` is a type Pydantic can't validate.
+- **An endpoint or resource doesn't fit the class:**
+  - An endpoint is the wrong kind: `async def` on a `ClientX` or `Resource`, or `def` on an `AsyncClientX` or `AsyncResource`.
+  - An endpoint or mounted resource has a name the client already uses. See [Endpoint names](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#endpoint-names).
+  - An endpoint is already in another class's body.
+  - A resource is mounted on the other kind of class, or on a class that isn't a client or resource.
+  - A resource class is assigned where an instance should be: `users = Users`, not `users = Users()`.
+- **The path is written wrong:**
+  - It has a brace that isn't part of a placeholder, `{{` and `}}` included.
+  - It has a placeholder other than `{name}` or `{name:path}`.
+  - A placeholder names no parameter, a resource prefix's included.
+- **A path parameter can't fill its placeholder:**
+  - It isn't a plain value, or it can be `None`.
+  - It has a helper other than `Url()`, or an alias.
+  - A `Url()` parameter has no placeholder.
+- **A helper, `Send` or default is in the wrong place:**
+  - A helper or `Send` is nested inside a parameter's type, or is on a model's field.
+  - A helper has a `default` inside it, or a `default_factory` without `= None` after it.
+  - A path parameter has a `Send`.
+- **A parameter's type is, or holds, a Pydantic secret.** Pydantic would send it as `**********`, so pass credentials with the client's `auth=`.
+  - Secrets: `SecretStr`, `SecretBytes`, `Secret[...]`.
+- **A parameter has a name a Pydantic model can't hold.** Rename it, and give its helper `alias=` to send the old name.
+  - Names: `model_config`, names that start with `_`, and `BaseModel` attributes such as `json`.
+- **A parameter's value can't go to its part:**
+  - A path, query, header or form value that doesn't dump to a plain value. This includes a type whose dumped form Pydantic can't tell, such as a class of your own without a serializer.
+  - A list for a header.
+  - A field of a spread model that isn't a plain value.
+  - A `File()` that isn't `bytes`, a binary file or a file tuple. `str` isn't one either.
+  - A `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client.
+  - A `File()` or `Body()` whose type holds a binary file, a stream or `Any`, without `SkipValidation`.
+  - A `Json()`, `Body()`, `Form()` or `File()` on a WebSocket endpoint, whose handshake has no body.
+- **The parameters don't fit together:**
+  - They make more than one kind of body, or more than one is marked `Body()`.
+  - Two values would be sent under one key.
+  - A header name isn't ASCII.
 
-### Logging requests your own way
+[Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md) explains the rules behind the parameter checks.
 
-To log requests in your own format, or on your own logger, pass httpx2's event hooks as `event_hooks=`:
+### At call time
+
+- **An endpoint is called on a resource that isn't mounted** on a client, or on an object that isn't a client or a resource.
+- **An endpoint is declared outside a client or resource class,** so it has no request to build.
+
+## `ArgumentError`
+
+An `ArgumentError` means an argument can't be sent, so ClientX sends no request. Catch it to report the bad input:
 
 ```python
-import logging
+from clientx import ArgumentError, ClientX, method
 
-import httpx2
-from clientx import ClientX
+class UsersAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users/{user_id}")
+    def get_user(self, user_id: str) -> None: ...
 
-log = logging.getLogger("myapp.http")
-
-def log_request(request: httpx2.Request) -> None:
-    log.info("-> %s %s", request.method, request.url.path)
-
-def log_response(response: httpx2.Response) -> None:
-    log.info("<- %s %s %s", response.request.method, response.request.url.path, response.status_code)
-
-class ExampleAPI(ClientX): ...
-
-api = ExampleAPI(
-    "https://api.example.com",
-    event_hooks={"request": [log_request], "response": [log_response]},
-)
+with UsersAPI() as api:
+    try:
+        api.get_user("")
+    except ArgumentError as error:
+        print(error.parameter)  # user_id
+        print(error)  # Can't fill {user_id} with '': ... No request was sent.
 ```
 
-- **A request hook** receives the `httpx2.Request` just before it's sent. An endpoint's request carries its method and path template in `request.extensions["clientx.endpoint"]` (see [Metrics and tracing by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint)).
-- **A response hook** receives the `httpx2.Response` once its headers arrive, before the body is read. Don't read the body there: for a streaming endpoint, that would load the whole stream.
-- **Hooks run for every request,** streamed ones included.
-- **Hooks see everything,** header values and query strings included, so redact anything sensitive yourself.
-- **An `AsyncClientX`'s hooks** must be `async` functions.
+`error.parameter` names the parameter, and the message says what's wrong:
 
-See httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) for more.
-
-## Metrics and tracing by endpoint
-
-Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Report requests by that label rather than by URL: a metrics backend needs a small, fixed set of labels, and each user ID in a URL would add one.
-
-This hook logs each request's endpoint, status, and time until the response's headers arrived:
-
-```python
-import logging
-import time
-
-import httpx2
-from clientx import ClientX
-
-log = logging.getLogger("myapp.metrics")
-
-def start_timer(request: httpx2.Request) -> None:
-    request.extensions["myapp.started"] = time.perf_counter()
-
-def record(response: httpx2.Response) -> None:
-    request = response.request
-    # "GET /users/{user_id}"; a one-off request, such as api.get(url), has none.
-    endpoint = request.extensions.get("clientx.endpoint", request.method)
-    seconds = time.perf_counter() - request.extensions["myapp.started"]
-    log.info("%s %s %.3fs", endpoint, response.status_code, seconds)
-
-class ExampleAPI(ClientX): ...
-
-api = ExampleAPI(
-    "https://api.example.com",
-    event_hooks={"request": [start_timer], "response": [record]},
-)
+```text
+Can't fill {user_id} with '': an empty value would remove the segment, so a different path would be called. No request was sent.
 ```
 
-- **It's safe to send anywhere.** The label holds the path template, never the values in it, the query string or the headers.
-- **A request you send yourself,** such as `api.get(url)`, isn't an endpoint's and has no label.
-- **For OpenTelemetry,** the label suits a span name, and the template after the method suits the `url.template` attribute of its [HTTP client conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
-- **A [transport](https://pydantic.dev/docs/httpx2/advanced/transports/) can read it too,** for example to keep a rate limit per endpoint, or to answer by endpoint in a test's `MockTransport`.
+It's raised when:
+
+- **An argument doesn't fit its annotation.** Pydantic's `ValidationError` is its `__cause__`. The message gives the argument's type, never its value, which may be a credential. See [Validating arguments](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#validating-arguments).
+- **A path value would call a different path.** See [Path parameters](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#path-parameters).
+  - Values: an empty one, or a `{name:path}` value with a leading, trailing or doubled slash.
+- **A JSON value can't be serialized,** such as an object of an unknown class passed through `Any`. NaN and infinity can't be either, since JSON has no form for them.
+- **A text value can't become text,** such as `bytes` that aren't UTF-8.
+- **A header's name or value isn't ASCII.**
+
+## `PagingError`
+
+A paginated endpoint raises `PagingError` when following its pages would go wrong:
+
+- **A page asks for one already fetched,** so a server that repeats its cursor can't loop forever.
+- **A next page is on another scheme, host or port,** so the client's credentials never go to another server.
+
+See [When paging fails](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#when-paging-fails).
+
+## `ToolError`
+
+A tool's `call()` or `acall()` raises `ToolError` when the call fails:
+
+- The arguments a model gave don't fit.
+- The request can't be sent, or fails.
+- The response doesn't fit the endpoint's return annotation.
+
+Its message is written for the model, and `error.tool` names the tool. The original error is its `__cause__`. See [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#errors) on the AI tools page.
+
+## Other errors
+
+A call can also raise errors that aren't ClientX's own:
+
+- **Arguments that don't fit the method's signature** raise `TypeError`, as for any method.
+- **A 4xx or 5xx response** raises `StatusError`, an `httpx2.HTTPStatusError`. Its `body` holds the error body, decoded into the endpoint's `error_model`. See [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses) and [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies).
+- **A failed request,** such as a connection error or a timeout, raises httpx2's `RequestError`.
+- **A response body that doesn't fit the return annotation** raises `pydantic.ValidationError`, which is a `ValueError`. A decoder's own exceptions reach the caller unchanged. See [Typed results](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#typed-results).
+
+`StatusError` and `RequestError` are both httpx2's `HTTPError`, so `except HTTPError` catches either.
+
+Creating a client can raise errors too:
+
+- **No base URL,** where its class doesn't set one, raises `TypeError`.
+- **A base URL that isn't absolute,** with a scheme and a host, raises `ValueError`.
+
+See [A missing or relative base URL](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#a-missing-or-relative-base-url).
+
+### WebSocket errors
+
+A WebSocket endpoint raises httpx2's errors, from `httpx2.websockets`. See [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets).
+
+- **Without the `clientx[ws]` extra,** defining a WebSocket endpoint raises `ImportError`. So does importing `httpx2.websockets`.
+- **A rejected handshake** raises `WebSocketUpgradeError`.
+- **Receiving from a session the server closed** raises `WebSocketDisconnect`.
+
+## Annotations
+
+ClientX evaluates an endpoint's annotations when the method is decorated. So endpoints work in modules with `from __future__ import annotations`.
+
+### Types defined later in the module
+
+Like Pydantic, ClientX evaluates annotations against the module's globals. So define the models an endpoint uses before its class. Otherwise it raises `DefinitionError`, with Python's `NameError` as its `__cause__`:
+
+```text
+Endpoint 'UsersAPI.get_user': name 'User' is not defined. ClientX evaluates annotations when the method is decorated: define the types it names before its class.
+```
+
+- **A type defined further down the module** isn't defined yet when the method is decorated.
+- **A type defined inside a function** can't be named in a string annotation.
+
+### Type variables
+
+An endpoint's annotations can't hold a type variable, such as `T` in a generic resource. The same goes for a `@tool` method's:
+
+```python no-check
+class Items[T: BaseModel](Resource):
+    @method.get("/{item_id}")
+    def retrieve(self, item_id: int) -> T: ...  # DefinitionError
+```
+
+When the method is decorated, `T` is still the variable. ClientX would decode against its bound, and drop the fields of the model a subclass means. So it raises `DefinitionError` instead. Annotate each endpoint with its concrete type.
+
+A generic `type` alias given a type, such as `HeaderValue[int]`, is fine.
 
 ---
 
@@ -2946,121 +3988,6 @@ def test_a_user_can_be_fetched_then_deleted() -> None:
 - **A request you send yourself,** such as with `client.get(url)`, has no label, since it isn't an endpoint's.
 
 The label has other uses too: see [Metrics and tracing by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#metrics-and-tracing-by-endpoint).
-
----
-
-Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md
-
-# Recommended Package Layout
-
-ClientX doesn't care where your classes live. A client package is easier to read and grow, though, when it's laid out the same way each time. Choose a layout by the API's shape:
-
-- **[Small](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md#small-one-client-no-resources):** one client, no resources.
-- **[Medium](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md#medium-endpoints-grouped-into-resources):** endpoints grouped into resources.
-- **[Large](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md#large-many-resources-and-models):** many resources and models.
-
-Each layout adds files to the one before it, and the module names stay the same. So growing from one to the next renames nothing.
-
-## What every layout shares
-
-- **`__init__.py` holds only the package docstring, imports and `__all__`.**
-- **The code lives in private modules,** such as `_client.py`.
-- **Callers import the client from the package, and the models from `models`.** So you can move code between private modules without breaking them.
-
-## Small: one client, no resources
-
-For an API with a handful of endpoints on the client class itself, or one client per host for an API on several hosts:
-
-```text
-my_api/
-    __init__.py      # docstring, imports, __all__
-    _client.py       # the client classes
-    models.py        # the request and response models
-    py.typed
-```
-
-- **`models.py` is public,** since callers build request models and annotate with response models.
-- **`py.typed`** tells type checkers that the package is typed.
-
-## Medium: endpoints grouped into resources
-
-When the endpoints fall into groups under path prefixes, put one [resource](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md) per module:
-
-```text
-my_api/
-    __init__.py
-    _client.py       # the client classes, mounting the resources
-    _resources/
-        __init__.py
-        orders.py
-        users.py
-    models.py
-    py.typed
-```
-
-A resource that [uses the client's other resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources) imports their classes from their modules.
-
-### Dozens of small resources
-
-When an API has dozens of small resources, put each group of them in one module instead, so the folder stays readable. For example, `_resources/pokemon.py` could hold three resources:
-
-- `Pokemon`, `Ability`, `Type`.
-
-## Large: many resources and models
-
-When `models.py` grows too long to read, split it the same way. Make it a `models` package, with one private module per resource:
-
-```text
-my_api/
-    __init__.py
-    _client.py
-    _resources/
-        ...
-    models/
-        __init__.py  # re-exports every model
-        _orders.py
-        _users.py
-    py.typed
-```
-
-`models/__init__.py` re-exports the models, so callers still write `from my_api.models import User`.
-
-### Importing hundreds of resources
-
-If importing the client takes too long, because it has hundreds of resources, mount them with [`lazy_resource`](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use). Each is then imported only when it's first used.
-
-A resource's models stay unloaded too only if `models/__init__.py` imports each on first use, rather than re-exporting them all. See [Keeping models lazy](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#keeping-models-lazy).
-
-## An MCP server or a command line
-
-Either one can join any layout.
-
-### An MCP server
-
-Put an MCP server in its own module, `mcp.py`. Install FastMCP with an extra, so the client itself depends only on `clientx`:
-
-```toml
-[project]
-dependencies = ["clientx"]
-
-[project.optional-dependencies]
-mcp = ["clientx[fastmcp]"]
-```
-
-Users who want the server install `my-api[mcp]`, and everyone else gets the client alone. See [Serving tools with FastMCP](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-tools-with-fastmcp) for the server itself.
-
-### A command line
-
-Put a command line in a private `_cli/` package, with an entry under `[project.scripts]`:
-
-```toml
-[project.scripts]
-my-api = "my_api._cli:main"
-```
-
-## An example
-
-[gravitywell](https://github.com/slatecipher/gravitywell), a client for the Pi-hole v6 REST API, is a large client laid out this way. It has both an MCP server and a command line.
 
 ---
 
@@ -3889,931 +4816,6 @@ An `Auth` can read a response and send the request again. So on a 401, refresh t
 ```text
 retrieve_order: the API answered 401 Unauthorized to GET /orders/{order_id}: ...
 ```
-
----
-
-Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md
-
-# Design Patterns
-
-Recommended ways to solve problems that come up when writing a client, and what ClientX deliberately doesn't support. Each entry says when you need it, shows what to do, and says why. Its last line names the principle it follows and links to the page with the details.
-
-## Principles
-
-Every pattern below follows from one of these.
-
-1. **One fixed contract per endpoint.** An endpoint is one API operation with concrete types, which ClientX checks when the class is defined. Variation goes in the types, such as a union, or in a method of your own, never in the endpoint.
-2. **The class documents the API.** Write each endpoint out, with its own docstring, which is also its [tool](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) description. Generate repetition rather than abstracting it.
-3. **Strict in what you send, open in what you receive.** A typo in an argument should fail before sending. A value the API adds later shouldn't break an old client.
-4. **Logic lives in methods, not endpoints.** Endpoint bodies never run. Normalizing arguments, combining requests and guarding calls go in [plain methods](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#plain-methods) or [`@tool` methods](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-arent-endpoints).
-5. **httpx2 owns the transport.** Authentication, sessions, proxies and hooks are httpx2's, configured on the client. ClientX adds what's specific to an endpoint.
-6. **Pydantic owns the values.** Validating, serializing, aliasing, leaving out and joining values are Pydantic's, through its types, `Field` and serializers. ClientX adds a setting only for what's specific to HTTP, or what a real API needs and Pydantic can't do. For an example, see [Comma-separated lists](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#comma-separated-lists).
-
-## Modelling the API
-
-### Polymorphic endpoints
-
-**When:** one endpoint returns different kinds of objects, such as a user or a group.
-
-If the response says which kind it is, return a [discriminated union](https://docs.pydantic.dev/latest/concepts/unions/#discriminated-unions):
-
-```python
-from typing import Annotated, Literal
-
-from clientx import ClientX, method
-from pydantic import BaseModel, Field
-
-class User(BaseModel):
-    kind: Literal["user"]
-    id: int
-    name: str
-
-class Group(BaseModel):
-    kind: Literal["group"]
-    id: int
-    member_ids: list[int]
-
-type Principal = Annotated[User | Group, Field(discriminator="kind")]
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/principals/{principal_id}")
-    def principal(self, principal_id: int) -> Principal:
-        """Fetch a user or a group by ID."""
-        ...
-
-with ExampleAPI() as api:
-    match api.principal(7):
-        case User(name=name):
-            print(f"User {name}")
-        case Group(member_ids=member_ids):
-            print(f"Group of {len(member_ids)}")
-```
-
-If the caller knows which type to expect and the response doesn't say, return the raw data and validate it in a generic plain method:
-
-```python
-from typing import Any
-
-from clientx import ClientX, method
-from pydantic import BaseModel, TypeAdapter
-
-class Invoice(BaseModel):
-    id: int
-    total: float
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/objects/{object_id}")
-    def object(self, object_id: int) -> dict[str, Any]:
-        """Fetch any object by ID, as the API sends it."""
-        ...
-
-    def object_as[T](self, object_id: int, model: type[T]) -> T:
-        """Fetch an object by ID, validated as `model`."""
-        return TypeAdapter(model).validate_python(self.object(object_id))
-
-with ExampleAPI() as api:
-    invoice = api.object_as(42, Invoice)
-```
-
-- Prefer the union: its tool has an output schema a model can read, and type checkers narrow it with `match`.
-- An endpoint can't take a type variable, `-> T`. The type is only known at the call, after ClientX has built and checked the endpoint. See [Annotations](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md#annotations).
-- A plain method can take one, since ClientX doesn't read it.
-
-*Principles 1 and 4. Details: [Discriminated unions](https://docs.pydantic.dev/latest/concepts/unions/#discriminated-unions) in Pydantic's docs.*
-
-### Response envelopes
-
-**When:** the API wraps every response, as in `{"data": ..., "request_id": "..."}`.
-
-Write the envelope once as a generic model, and give it the concrete type in each endpoint's annotation:
-
-```python
-from clientx import ClientX, method
-from pydantic import BaseModel
-
-class Envelope[T](BaseModel):
-    data: T
-    request_id: str
-
-class User(BaseModel):
-    id: int
-    name: str
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/users/{user_id}")
-    def user(self, user_id: int) -> Envelope[User]:
-        """Fetch one user by ID."""
-        ...
-
-    @method.get("/teams/{team_id}/users")
-    def team_users(self, team_id: int) -> Envelope[list[User]]:
-        """List a team's users."""
-        ...
-
-with ExampleAPI() as api:
-    user = api.user(42).data
-```
-
-- `Envelope[User]` is a concrete type when the method is decorated, so it's checked like any model.
-- To return the `User` itself, write [your own decoder](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#your-own-decoder) that unwraps `data`.
-- For an envelope that holds a page of items, use [`paginate=`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages), which reads the items from it.
-
-*Principle 1. Details: [Typed results](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#typed-results).*
-
-### Models that survive API changes
-
-**When:** always, for any model of a response. APIs add fields and values without a new version.
-
-```python
-from typing import Annotated, Literal
-
-from clientx import ClientX, Json, Query, method
-from pydantic import BaseModel, ConfigDict
-
-class User(BaseModel):
-    id: int
-    name: str
-    # Open: the API can add statuses, and an old client still reads them.
-    status: Literal["active", "suspended"] | str
-    # Optional in the API's docs, so it may be missing.
-    email: str | None = None
-
-class Settings(BaseModel):
-    # Sent back whole, so keep the fields this client doesn't know.
-    model_config = ConfigDict(extra="allow")
-
-    theme: str
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/users")
-    def users(
-        self,
-        # Closed: a typo raises ArgumentError before anything is sent.
-        status: Annotated[Literal["active", "suspended"], Query()] = "active",
-    ) -> list[User]:
-        """List users by status."""
-        ...
-
-    @method.get("/settings")
-    def settings(self) -> Settings:
-        """Fetch the account's settings."""
-        ...
-
-    @method.put("/settings")
-    def save_settings(self, settings: Annotated[Settings, Json()]) -> Settings:
-        """Replace the account's settings."""
-        ...
-
-with ExampleAPI() as api:
-    users = api.users(status="suspended")
-```
-
-- **Values the API can add to,** such as statuses and kinds: `Literal[...] | str` in a response. A closed `Literal` fails the whole response on a new value. Every user of the client then breaks until it's released again. The open one keeps the value, and type checkers still narrow `status == "active"`.
-- **An `Enum` with an `UNKNOWN` fallback** also survives a new value, but loses it. `Literal[...] | str` keeps it, so it's the better choice.
-- **Parameters:** a closed `Literal`. A value the API adds arrives with the client update that documents it.
-- **New fields** are ignored, Pydantic's default. Use `extra="allow"` only on a model you send back whole, as `Settings` is here. On a model that reaches a tool, the default is safer: the declared fields are all a model sees.
-- **Optional fields:** give those the API documents as optional a `None` default, as `email: str | None = None` does here.
-
-*Principle 3.*
-
-### Partial updates
-
-**When:** a `PATCH` should send only the fields the caller set.
-
-Give the update model `None` defaults, and leave out the fields the caller didn't set with `exclude_unset`:
-
-```python
-from typing import Annotated
-
-from clientx import ClientX, DumpOptions, Json, method
-from pydantic import BaseModel
-
-class User(BaseModel):
-    id: int
-    name: str
-    bio: str | None = None
-
-class UserUpdate(BaseModel):
-    name: str | None = None
-    bio: str | None = None
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"):
-    @method.patch("/users/{user_id}", dump_options=DumpOptions(exclude_unset=True))
-    def update_user(self, user_id: int, update: Annotated[UserUpdate, Json()]) -> User:
-        """Change only the fields given."""
-        ...
-
-with ExampleAPI() as api:
-    user = api.update_user(42, UserUpdate(bio="Hi"))  # Sends {"bio":"Hi"}
-```
-
-*Principles 3 and 6. Details: [Dump options](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#dump-options).*
-
-### Resources that may not exist
-
-**When:** a 404 is an answer, not an error, such as looking up a user who may not exist.
-
-Keep the endpoint raising, and add a plain method that returns `None` for a 404:
-
-```python
-from clientx import ClientX, StatusError, method
-from pydantic import BaseModel
-
-class User(BaseModel):
-    id: int
-    name: str
-
-class ExampleAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/users/{user_id}")
-    def user(self, user_id: int) -> User:
-        """Fetch one user by ID."""
-        ...
-
-    def find_user(self, user_id: int) -> User | None:
-        """Fetch one user by ID, or `None` if there's no such user."""
-        try:
-            return self.user(user_id)
-        except StatusError as error:
-            if error.response.status_code == 404:
-                return None
-            raise
-
-with ExampleAPI() as api:
-    user = api.find_user(42)
-```
-
-- A 404 also comes from a wrong base URL, a missing prefix or a moved route. If the endpoint returned `None` for every 404, those bugs would look like a missing user on every call.
-- Here only `find_user`'s callers choose that reading, and `user` still fails loudly.
-- As a [tool](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md), `user` keeps its `ToolError`, with the API's own message, rather than handing the model a `null`.
-- Other errors still raise, with their [`error_model`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies) body decoded.
-
-*Principles 1 and 4. Details: [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses).*
-
-## Structuring a client
-
-### Many resources with the same endpoints
-
-**When:** dozens of resources share `retrieve`, `list` and so on, differing only in prefix and model.
-
-Write each resource out, by hand or with a script that generates the modules. Each docstring then names what its resource holds, and becomes that resource's tool description:
-
-```python
-from clientx import ClientX, Resource, method
-from pydantic import BaseModel
-
-class Berry(BaseModel):
-    id: int
-    name: str
-
-class Item(BaseModel):
-    id: int
-    name: str
-    cost: int
-
-class Berries(Resource, prefix="/berry"):
-    @method.get("/{name}")
-    def retrieve(self, name: str) -> Berry:
-        """Fetch one berry by its name, such as cheri."""
-        ...
-
-class Items(Resource, prefix="/item"):
-    @method.get("/{name}")
-    def retrieve(self, name: str) -> Item:
-        """Fetch one item by its name, such as potion, with its cost."""
-        ...
-
-class PokeAPI(ClientX, base_url="https://pokeapi.co/api/v2"):
-    berries = Berries()
-    items = Items()
-
-with PokeAPI() as api:
-    berry = api.berries.retrieve("cheri")
-```
-
-- A factory function or a generic base class would be less code, but every resource would share one docstring, and inherited endpoints keep the parent's path.
-- If you generate the modules, start each with a line saying to edit the generator, not the file.
-
-*Principle 2. Details: [Many resources with the same endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#many-resources-with-the-same-endpoints).*
-
-### Endpoints plus workflows
-
-**When:** a task takes several requests, such as an order and each of its products.
-
-Keep endpoints one-to-one with the API, and put the task in a method of your own. With `@tool`, a model can call it as one tool instead of piecing the answers together over several turns:
-
-```python
-from clientx import ClientX, method
-from clientx.tools import tool
-from pydantic import BaseModel
-
-class Order(BaseModel):
-    id: int
-    product_ids: list[int]
-
-class Product(BaseModel):
-    id: int
-    name: str
-
-class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
-    @method.get("/orders/{order_id}")
-    def order(self, order_id: int) -> Order:
-        """Fetch an order, with the IDs of its products."""
-        ...
-
-    @method.get("/products/{product_id}")
-    def product(self, product_id: int) -> Product:
-        """Fetch one product by ID."""
-        ...
-
-    @tool(read_only=True)
-    def order_products(self, order_id: int) -> list[Product]:
-        """List the products in an order."""
-        return [self.product(product_id) for product_id in self.order(order_id).product_ids]
-
-with ShopAPI() as api:
-    products = api.order_products(7)
-```
-
-- Without `@tool`, it's a [plain method](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#plain-methods): callable from code, but not a tool.
-- For a task that spans resources, [declare the resources it uses](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#using-the-clients-other-resources).
-- For a task that spans clients, see [Workflows across clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#workflows-across-clients).
-
-*Principle 4. Details: [Tools that aren't endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-arent-endpoints).*
-
-### Large clients
-
-**When:** the client has hundreds of resources and is slow to import.
-
-Mount each resource with `lazy_resource`, so it's imported on first use:
-
-```python no-check
-from typing import TYPE_CHECKING
-
-from clientx import ClientX
-from clientx.lazy import lazy_resource
-
-if TYPE_CHECKING:
-    from my_api._resources.repos import Repos
-
-class GitHub(ClientX, base_url="https://api.github.com"):
-    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
-```
-
-- A mistake in a lazy mount shows on first use, not on import, so test that each loads with `load_lazy_resources(GitHub)`.
-- Its models stay unloaded only if nothing else imports them first.
-
-*Principle 2: still write each resource out. Details: [Loading a resource on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use).*
-
-### Several hosts or regions
-
-**When:** an API is served from more than one host, such as one per region.
-
-A client has one base URL. Write a client class per host, or a constructor of your own that picks the host from a fixed set:
-
-```python
-from typing import Literal, Self, Unpack
-
-from clientx import ClientX, ClientXOptions, method
-from pydantic import BaseModel
-
-class User(BaseModel):
-    id: int
-    name: str
-
-type Region = Literal["us", "eu"]
-
-REGIONS: dict[Region, str] = {"us": "https://api.example.com", "eu": "https://api.eu.example.com"}
-
-class ExampleAPI(ClientX):
-    @classmethod
-    def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self:
-        """Create a client for one of the API's regions."""
-        return cls(REGIONS[region], **options)
-
-    @method.get("/users/{user_id}")
-    def user(self, user_id: int) -> User:
-        """Fetch one user by ID."""
-        ...
-
-with ExampleAPI.for_region("eu") as api:
-    user = api.user(42)
-```
-
-- Pick the host from a fixed set, never from a string the caller passes: the client sends its credentials there.
-
-*Principle 1. Details: [Constructors of your own](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#constructors-of-your-own).*
-
-### Workflows across clients
-
-**When:** a task uses two or more APIs, or two or more hosts of one, such as an order in a shop and its parcel with the carrier.
-
-A client's methods get that client as `self`. Put the task on a `ToolSet` instead, which holds clients created separately and isn't a client itself:
-
-```python
-from clientx import ClientX, method
-from clientx.tools import ToolSet, list_tools, tool
-from pydantic import BaseModel
-
-class Order(BaseModel):
-    id: int
-    tracking_number: str
-
-class Parcel(BaseModel):
-    status: str
-
-class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
-    @method.get("/orders/{order_id}")
-    def order(self, order_id: int) -> Order:
-        """Fetch an order, with its parcel's tracking number."""
-        ...
-
-class CarrierAPI(ClientX, base_url="https://api.carrier.example.com"):
-    @method.get("/parcels/{tracking_number}")
-    def parcel(self, tracking_number: str) -> Parcel:
-        """Fetch a parcel's status."""
-        ...
-
-class Delivery(ToolSet):
-    def __init__(self, shop: ShopAPI, carrier: CarrierAPI) -> None:
-        self.shop = shop
-        self.carrier = carrier
-
-    @tool(read_only=True)
-    def track_order(self, order_id: int) -> Parcel:
-        """Find where an order is: its parcel's status with the carrier."""
-        order = self.shop.order(order_id)
-        return self.carrier.parcel(order.tracking_number)
-
-shop = ShopAPI()
-carrier = CarrierAPI()
-delivery = Delivery(shop, carrier)
-tools = list_tools(shop) + list_tools(delivery)
-```
-
-- The clients are created wherever you like, then passed in. ClientX doesn't open or close them.
-- `list_tools` lists only the tool set's `@tool` methods: add each client's own tools that a model should have.
-- A tool set has no endpoints. For `async def` tools, subclass `AsyncToolSet`.
-
-*Principle 4. Details: [Tools that use several clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#tools-that-use-several-clients).*
-
-## Authentication and reliability
-
-### Sessions and tokens
-
-**When:** the API needs a login, a session or a token refresh.
-
-Write an [`httpx2.Auth`](https://pydantic.dev/docs/httpx2/advanced/authentication/) and pass it as `auth=`. Its flow can log in, send the session, and log in again after a `401`:
-
-```python
-import os
-from collections.abc import Generator
-
-import httpx2
-from clientx import ClientX, method, raise_for_status
-from pydantic import BaseModel
-
-class SessionAuth(httpx2.Auth):
-    """Log in once, send the session ID, and log in again when it expires."""
-
-    requires_response_body = True
-    login_path = "/api/auth"
-
-    def __init__(self, password: str) -> None:
-        self._password = password
-        self._session_id: str | None = None
-
-    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
-        if self._session_id is None:
-            self._session_id = self._session_from((yield self._log_in(request)))
-        request.headers["X-Session-ID"] = self._session_id
-        response = yield request
-        if response.status_code == 401:
-            self._session_id = self._session_from((yield self._log_in(request)))
-            request.headers["X-Session-ID"] = self._session_id
-            yield request
-
-    def _log_in(self, request: httpx2.Request) -> httpx2.Request:
-        # The login goes to the host each request goes to, so the client's base
-        # URL is set in one place. A path starting with / replaces the path and
-        # the query.
-        return httpx2.Request("POST", request.url.join(self.login_path), json={"password": self._password})
-
-    @staticmethod
-    def _session_from(response: httpx2.Response) -> str:
-        raise_for_status(response)  # StatusError for a failed login, as an endpoint raises
-        return response.json()["session_id"]
-
-class Device(BaseModel):
-    id: int
-    name: str
-
-class ExampleAPI(ClientX, base_url="https://device.example.com/api"):
-    @method.get("/devices")
-    def devices(self) -> list[Device]:
-        """List the devices on the network."""
-        ...
-
-if __name__ == "__main__":
-    with ExampleAPI(auth=SessionAuth(os.environ["DEVICE_PASSWORD"])) as api:
-        devices = api.devices()
-```
-
-- Credentials go in `auth=`, not in `headers=` or an endpoint parameter, even when the API reads them from a header. A fixed value can't refresh, and a parameter makes every caller pass it. See [Keys in headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#keys-in-headers).
-- The login URL comes from each request, so the client's base URL is the only place the host is set.
-- A failed login raises the `StatusError` an endpoint raises, with [`raise_for_status`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-outside-an-endpoint), so `except StatusError` catches both. Pass it the API's `error_model=` to decode the body too.
-- [gravitywell](https://github.com/slatecipher/gravitywell)'s `PiHoleAuth` is a complete version: concurrent requests share one login, the login keeps the client's `User-Agent`, and the client logs out when it closes.
-
-*Principle 5. Details: [Authentication](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#authentication).*
-
-### Serving many users
-
-**When:** one server, such as an MCP server, calls the API for several users.
-
-Keep one client, and give it an `httpx2.Auth` that sends the credentials of the user whose call is running:
-
-```python
-from collections.abc import Generator
-from contextvars import ContextVar
-from http.cookiejar import CookieJar, DefaultCookiePolicy
-
-import httpx2
-from clientx import ClientX, method
-from pydantic import BaseModel
-
-# The user whose call is running, set by your server for each request.
-current_user: ContextVar[str] = ContextVar("current_user")
-
-# Each user's own token for the API: use a real store.
-api_tokens: dict[str, str] = {}
-
-class CurrentUserAuth(httpx2.Auth):
-    """Send the API token of the user whose call is running."""
-
-    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
-        request.headers["Authorization"] = f"Bearer {api_tokens[current_user.get()]}"
-        yield request
-
-class Order(BaseModel):
-    id: int
-    status: str
-
-class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
-    @method.get("/orders/{order_id}")
-    def order(self, order_id: int) -> Order:
-        """Fetch one of the user's orders."""
-        ...
-
-# One client and one connection pool, for every user. A client keeps the
-# cookies responses set and sends them on later requests, whoever makes them,
-# so this jar refuses every cookie.
-no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
-api = ShopAPI(auth=CurrentUserAuth(), cookies=no_cookies)
-```
-
-- Look up each user's own token for the API. Never pass on the token the user's app sent your server.
-- A shared client must keep no cookies, or one user's session would go out with another's requests.
-
-*Principle 5. Details: [Serving many users](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-many-users), with FastMCP.*
-
-### Requests that mustn't repeat
-
-**When:** an endpoint, such as a payment `POST`, isn't safe to send twice.
-
-Turn retries off for that endpoint with `retry=False`. The client's policy still applies to the others:
-
-```python
-from typing import Annotated
-
-from clientx import ClientX, Json, Retry, method
-from pydantic import BaseModel
-
-class Payment(BaseModel):
-    id: str
-    amount: int
-
-class PaymentsAPI(ClientX, base_url="https://api.example.com", retry=Retry(total=3, status_forcelist={502, 503, 504})):
-    @method.get("/payments")
-    def payments(self) -> list[Payment]:
-        """List payments. Retried by the client's policy."""
-        ...
-
-    @method.post("/payments", retry=False)
-    def create_payment(self, amount: Annotated[int, Json()]) -> Payment:
-        """Create a payment. Never sent twice."""
-        ...
-
-with PaymentsAPI() as api:
-    payment = api.create_payment(1000)
-```
-
-- A policy retries a failed connection for any method, so `retry=False` matters even without `status_forcelist`.
-
-*Principle 5. Details: [Retries by endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries-by-endpoint).*
-
-### Read-only clients
-
-**When:** a client mustn't change anything, such as in live tests against a real account, or behind an MCP server with read access only.
-
-Refuse every other method in an httpx2 request hook, which runs before anything is sent:
-
-```python
-import httpx2
-from clientx import ClientX, method
-from clientx.tools import list_tools
-from pydantic import BaseModel
-
-class Device(BaseModel):
-    id: str
-    name: str
-
-class NetworkAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/devices")
-    def devices(self) -> list[Device]:
-        """List the network's devices."""
-        ...
-
-    @method.delete("/devices/{device_id}")
-    def remove_device(self, device_id: str) -> None:
-        """Remove a device from the network."""
-        ...
-
-def refuse_writes(request: httpx2.Request) -> None:
-    if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        raise PermissionError(f"Read-only client: {request.method} {request.url.path} wasn't sent.")
-
-with NetworkAPI(event_hooks={"request": [refuse_writes]}) as api:
-    tools = [tool for tool in list_tools(api) if tool.read_only]
-    devices = api.devices()
-```
-
-- The hook sees every request the client sends:
-  - Each endpoint's.
-  - One-off requests, such as `api.request("DELETE", ...)`.
-  - Requests through `mounts=`.
-- The hook runs once per request, before `retry=` could send it again.
-- A [tool's](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) `read_only` hint comes from its HTTP method unless `tool_options=` says otherwise, so the filter above leaves the write endpoints out of what a model sees. The hint alone doesn't stop a call: the hook does.
-- On an `AsyncClientX`, the hook must be `async def`.
-
-*Principle 5: the guard is httpx2's request hook, not a ClientX setting. Details: [Logging and event hooks](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#logging-and-event-hooks), and httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/).*
-
-## Testing
-
-**When:** always.
-
-Pass an `httpx2.MockTransport`, and answer by the endpoint's label rather than by parsing URLs:
-
-```python
-import httpx2
-from clientx import ClientX, method
-from pydantic import BaseModel
-
-class User(BaseModel):
-    id: int
-    name: str
-
-class UsersAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/users/{user_id}")
-    def user(self, user_id: int) -> User:
-        """Fetch one user by ID."""
-        ...
-
-def answer(request: httpx2.Request) -> httpx2.Response:
-    match request.extensions["clientx.endpoint"]:
-        case "GET /users/{user_id}":
-            return httpx2.Response(200, json={"id": 42, "name": "Ada"})
-        case endpoint:
-            raise AssertionError(f"Unexpected request: {endpoint}")
-
-def test_a_user_is_fetched() -> None:
-    api = UsersAPI(transport=httpx2.MockTransport(answer))
-    assert api.user(42) == User(id=42, name="Ada")
-```
-
-- A client with lazy mounts also needs [its own two tests](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#testing-a-client-with-lazy-mounts).
-
-*Principle 5: the transport is httpx2's, so a test swaps it. Details: [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md).*
-
-## What ClientX doesn't support
-
-Each of these was considered and declined. The alternative is the recommended way instead.
-
-| Not supported | Why | Instead |
-|---|---|---|
-| A type variable in an endpoint, `-> T` | ClientX builds and checks the endpoint before any caller picks `T` | A union, or a generic plain method ([Polymorphic endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#polymorphic-endpoints)) |
-| Endpoint templates, factories and generic base resources | Every resource would share one docstring, and so one tool description, and inherited endpoints keep the parent's path | Write each out, or generate them ([Many resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#many-resources-with-the-same-endpoints)) |
-| One definition for sync and async | It would change how endpoints are written, and methods with real bodies would still be written twice | Write both, or generate one from the other, as httpx2 does |
-| Credentials in `headers=` or endpoint parameters | A fixed value can't refresh a token or retry after a 401, and a parameter makes every caller pass it. `headers=` rejects `Authorization` | `auth=`, with an `httpx2.Auth` that sets the header the API reads ([Keys in headers](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#keys-in-headers), [Sessions and tokens](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#sessions-and-tokens)) |
-| A status mapped to a return value on the endpoint, such as `None` for a 404 | A 404 from a wrong URL or route would look like a missing resource, silently | A plain method that catches `StatusError` ([Resources that may not exist](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md#resources-that-may-not-exist)) |
-| Pre-encoded path values | ClientX encodes every path value, so `%` would be encoded again | Pass the raw value ([Path parameters](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#path-parameters)) |
-
----
-
-Source: https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md
-
-# Errors
-
-ClientX raises these errors. Each but `StatusError` derives from `ClientXError`, so `except ClientXError` catches what ClientX rejects:
-
-| Error | Bases | Raised for |
-|---|---|---|
-| `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint ClientX can't use. |
-| `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit, or can't be sent. |
-| `PagingError` | `ClientXError`, `RuntimeError` | Pages that would never end, or a next page on another server. |
-| `ToolError` | `ClientXError` | A tool call that failed. |
-| `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response. |
-
-- **`StatusError` subclasses httpx2's `HTTPStatusError`,** so `except HTTPStatusError` catches it, as without ClientX. See [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses).
-- **Built-in `except` clauses keep working,** such as `except TypeError`, since the first three errors have a built-in base too.
-- **Import them from `clientx`,** and `ToolError` from `clientx.tools`.
-
-## `DefinitionError`
-
-A `DefinitionError` means a class or endpoint is written in a way ClientX can't use. Almost all are raised when the class is defined, so a mistake fails when its module is imported, not on the first call. The message names the endpoint and the fix:
-
-```text
-Endpoint 'UsersAPI.get_user' needs a return annotation, such as `-> None` or `-> User`: it decides what the endpoint returns.
-```
-
-The sections below list the checks by when they run. Pages that add a feature give its own checks too:
-
-- [Headers on every request](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#headers-on-every-request), for `headers=`.
-- [When paging fails](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#when-paging-fails), for `paginate=`.
-- [Mounting and nesting](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#mounting-and-nesting), and [Mistakes that show on first use](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#mistakes-that-show-on-first-use) for lazy mounts.
-- [What a tool method needs](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#what-a-tool-method-needs), and [Setting hints](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#setting-hints) for `tool_options=`.
-
-### When an endpoint is decorated
-
-- **An annotation names a type that isn't defined yet.** See [Annotations](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md#annotations).
-- **Its parameters can't be an endpoint's.** It has no positional first parameter, usually `self`, or it has `*args` or `**kwargs`.
-- **ClientX can't decode its return annotation,** or it has none:
-  - A type Pydantic can't validate.
-  - `Iterator` on an `async def` endpoint, or `AsyncIterator` on a `def` one.
-  - A stream of items other than `str` or `bytes`, without a `decoder=`.
-- **`stream=True` doesn't fit.** It needs `-> Response`, and no `decoder=`.
-- **Its `decoder=` can't work:**
-  - The endpoint is annotated `-> None`.
-  - The decoder is `async def`.
-  - It's a generator of the wrong kind, or on an endpoint that isn't annotated as a stream.
-- **Its `error_model=` can't work.** Pydantic can't validate the type, or it comes with `raise_for_status=False`, which never raises the error it decodes.
-- **A [WebSocket endpoint](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets) isn't annotated with its session:**
-  - `-> WebSocketSession` on a `def` endpoint.
-  - `-> AsyncWebSocketSession` on an `async def` one.
-
-### When the class is defined
-
-- **The class can't be a client or resource:**
-  - It subclasses both `ClientX` and `AsyncClientX`, or both `Resource` and `AsyncResource`.
-  - A client's `base_url=` isn't absolute, with a scheme and a host.
-  - A client's or resource's `error_model=` is a type Pydantic can't validate.
-- **An endpoint or resource doesn't fit the class:**
-  - An endpoint is the wrong kind: `async def` on a `ClientX` or `Resource`, or `def` on an `AsyncClientX` or `AsyncResource`.
-  - An endpoint or mounted resource has a name the client already uses. See [Endpoint names](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#endpoint-names).
-  - An endpoint is already in another class's body.
-  - A resource is mounted on the other kind of class, or on a class that isn't a client or resource.
-  - A resource class is assigned where an instance should be: `users = Users`, not `users = Users()`.
-- **The path is written wrong:**
-  - It has a brace that isn't part of a placeholder, `{{` and `}}` included.
-  - It has a placeholder other than `{name}` or `{name:path}`.
-  - A placeholder names no parameter, a resource prefix's included.
-- **A path parameter can't fill its placeholder:**
-  - It isn't a plain value, or it can be `None`.
-  - It has a helper other than `Url()`, or an alias.
-  - A `Url()` parameter has no placeholder.
-- **A helper, `Send` or default is in the wrong place:**
-  - A helper or `Send` is nested inside a parameter's type, or is on a model's field.
-  - A helper has a `default` inside it, or a `default_factory` without `= None` after it.
-  - A path parameter has a `Send`.
-- **A parameter's type is, or holds, a Pydantic secret.** Pydantic would send it as `**********`, so pass credentials with the client's `auth=`.
-  - Secrets: `SecretStr`, `SecretBytes`, `Secret[...]`.
-- **A parameter has a name a Pydantic model can't hold.** Rename it, and give its helper `alias=` to send the old name.
-  - Names: `model_config`, names that start with `_`, and `BaseModel` attributes such as `json`.
-- **A parameter's value can't go to its part:**
-  - A path, query, header or form value that doesn't dump to a plain value. This includes a type whose dumped form Pydantic can't tell, such as a class of your own without a serializer.
-  - A list for a header.
-  - A field of a spread model that isn't a plain value.
-  - A `File()` that isn't `bytes`, a binary file or a file tuple. `str` isn't one either.
-  - A `Body()` that isn't `str`, `bytes` or a stream of `bytes`, or a stream of the wrong kind for the client.
-  - A `File()` or `Body()` whose type holds a binary file, a stream or `Any`, without `SkipValidation`.
-  - A `Json()`, `Body()`, `Form()` or `File()` on a WebSocket endpoint, whose handshake has no body.
-- **The parameters don't fit together:**
-  - They make more than one kind of body, or more than one is marked `Body()`.
-  - Two values would be sent under one key.
-  - A header name isn't ASCII.
-
-[Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md) explains the rules behind the parameter checks.
-
-### At call time
-
-- **An endpoint is called on a resource that isn't mounted** on a client, or on an object that isn't a client or a resource.
-- **An endpoint is declared outside a client or resource class,** so it has no request to build.
-
-## `ArgumentError`
-
-An `ArgumentError` means an argument can't be sent, so ClientX sends no request. Catch it to report the bad input:
-
-```python
-from clientx import ArgumentError, ClientX, method
-
-class UsersAPI(ClientX, base_url="https://api.example.com"):
-    @method.get("/users/{user_id}")
-    def get_user(self, user_id: str) -> None: ...
-
-with UsersAPI() as api:
-    try:
-        api.get_user("")
-    except ArgumentError as error:
-        print(error.parameter)  # user_id
-        print(error)  # Can't fill {user_id} with '': ... No request was sent.
-```
-
-`error.parameter` names the parameter, and the message says what's wrong:
-
-```text
-Can't fill {user_id} with '': an empty value would remove the segment, so a different path would be called. No request was sent.
-```
-
-It's raised when:
-
-- **An argument doesn't fit its annotation.** Pydantic's `ValidationError` is its `__cause__`. The message gives the argument's type, never its value, which may be a credential. See [Validating arguments](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#validating-arguments).
-- **A path value would call a different path.** See [Path parameters](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#path-parameters).
-  - Values: an empty one, or a `{name:path}` value with a leading, trailing or doubled slash.
-- **A JSON value can't be serialized,** such as an object of an unknown class passed through `Any`. NaN and infinity can't be either, since JSON has no form for them.
-- **A text value can't become text,** such as `bytes` that aren't UTF-8.
-- **A header's name or value isn't ASCII.**
-
-## `PagingError`
-
-A paginated endpoint raises `PagingError` when following its pages would go wrong:
-
-- **A page asks for one already fetched,** so a server that repeats its cursor can't loop forever.
-- **A next page is on another scheme, host or port,** so the client's credentials never go to another server.
-
-See [When paging fails](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#when-paging-fails).
-
-## `ToolError`
-
-A tool's `call()` or `acall()` raises `ToolError` when the call fails:
-
-- The arguments a model gave don't fit.
-- The request can't be sent, or fails.
-- The response doesn't fit the endpoint's return annotation.
-
-Its message is written for the model, and `error.tool` names the tool. The original error is its `__cause__`. See [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#errors) on the AI tools page.
-
-## Other errors
-
-A call can also raise errors that aren't ClientX's own:
-
-- **Arguments that don't fit the method's signature** raise `TypeError`, as for any method.
-- **A 4xx or 5xx response** raises `StatusError`, an `httpx2.HTTPStatusError`. Its `body` holds the error body, decoded into the endpoint's `error_model`. See [Errors for 4xx and 5xx responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#errors-for-4xx-and-5xx-responses) and [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies).
-- **A failed request,** such as a connection error or a timeout, raises httpx2's `RequestError`.
-- **A response body that doesn't fit the return annotation** raises `pydantic.ValidationError`, which is a `ValueError`. A decoder's own exceptions reach the caller unchanged. See [Typed results](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#typed-results).
-
-`StatusError` and `RequestError` are both httpx2's `HTTPError`, so `except HTTPError` catches either.
-
-Creating a client can raise errors too:
-
-- **No base URL,** where its class doesn't set one, raises `TypeError`.
-- **A base URL that isn't absolute,** with a scheme and a host, raises `ValueError`.
-
-See [A missing or relative base URL](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#a-missing-or-relative-base-url).
-
-### WebSocket errors
-
-A WebSocket endpoint raises httpx2's errors, from `httpx2.websockets`. See [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets).
-
-- **Without the `clientx[ws]` extra,** defining a WebSocket endpoint raises `ImportError`. So does importing `httpx2.websockets`.
-- **A rejected handshake** raises `WebSocketUpgradeError`.
-- **Receiving from a session the server closed** raises `WebSocketDisconnect`.
-
-## Annotations
-
-ClientX evaluates an endpoint's annotations when the method is decorated. So endpoints work in modules with `from __future__ import annotations`.
-
-### Types defined later in the module
-
-Like Pydantic, ClientX evaluates annotations against the module's globals. So define the models an endpoint uses before its class. Otherwise it raises `DefinitionError`, with Python's `NameError` as its `__cause__`:
-
-```text
-Endpoint 'UsersAPI.get_user': name 'User' is not defined. ClientX evaluates annotations when the method is decorated: define the types it names before its class.
-```
-
-- **A type defined further down the module** isn't defined yet when the method is decorated.
-- **A type defined inside a function** can't be named in a string annotation.
-
-### Type variables
-
-An endpoint's annotations can't hold a type variable, such as `T` in a generic resource. The same goes for a `@tool` method's:
-
-```python no-check
-class Items[T: BaseModel](Resource):
-    @method.get("/{item_id}")
-    def retrieve(self, item_id: int) -> T: ...  # DefinitionError
-```
-
-When the method is decorated, `T` is still the variable. ClientX would decode against its bound, and drop the fields of the model a subclass means. So it raises `DefinitionError` instead. Annotate each endpoint with its concrete type.
-
-A generic `type` alias given a type, such as `HeaderValue[int]`, is fine.
 
 ---
 
