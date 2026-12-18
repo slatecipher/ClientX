@@ -11,7 +11,7 @@ Every pattern below follows from one of these.
 3. **Strict in what you send, open in what you receive.** A typo in an argument should fail before sending. A value the API adds later shouldn't break an old client.
 4. **Logic lives in methods, not endpoints.** Endpoint bodies never run. Normalizing arguments, combining requests and guarding calls go in [plain methods](resources.md#plain-methods) or [`@tool` methods](tools.md#tools-that-arent-endpoints).
 5. **httpx2 owns the transport.** Authentication, sessions, proxies and hooks are httpx2's, configured on the client. ClientX adds what's specific to an endpoint.
-6. **Pydantic owns the values.** Validating, serializing, aliasing, leaving out and joining values are Pydantic's, through its types, `Field` and serializers. ClientX adds a setting only for what's specific to HTTP, or where a real API needs what Pydantic can't do. Where a Pydantic type does the job, the guide shows it, as in [Comma-separated lists](requests.md#comma-separated-lists).
+6. **Pydantic owns the values.** Validating, serializing, aliasing, leaving out and joining values are Pydantic's, through its types, `Field` and serializers. ClientX adds a setting only for what's specific to HTTP, or what a real API needs and Pydantic can't do. For an example, see [Comma-separated lists](requests.md#comma-separated-lists).
 
 ## Modelling the API
 
@@ -90,7 +90,8 @@ with ExampleAPI() as api:
 ```
 
 - Prefer the union: its tool has an output schema a model can read, and type checkers narrow it with `match`.
-- An endpoint can't take a type variable, `-> T`: the type is only known at the call, after ClientX has built and checked the endpoint (see [Annotations](errors.md#annotations)). A plain method can, since ClientX doesn't read it.
+- An endpoint can't take a type variable, `-> T`. The type is only known at the call, after ClientX has built and checked the endpoint. See [Annotations](errors.md#annotations).
+- A plain method can take one, since ClientX doesn't read it.
 
 *Principles 1 and 4. Details: [Discriminated unions](https://docs.pydantic.dev/latest/concepts/unions/#discriminated-unions) in Pydantic's docs.*
 
@@ -133,7 +134,8 @@ with ExampleAPI() as api:
 ```
 
 - `Envelope[User]` is a concrete type when the method is decorated, so it's checked like any model.
-- To return the `User` itself, write [your own decoder](responses.md#your-own-decoder) that unwraps `data`. For an envelope that holds a page of items, use [`paginate=`](responses.md#pages), which reads the items from it.
+- To return the `User` itself, write [your own decoder](responses.md#your-own-decoder) that unwraps `data`.
+- For an envelope that holds a page of items, use [`paginate=`](responses.md#pages), which reads the items from it.
 
 *Principle 1. Details: [Typed results](responses.md#typed-results).*
 
@@ -190,7 +192,8 @@ with ExampleAPI() as api:
     users = api.users(status="suspended")
 ```
 
-- **Values the API can add to,** such as statuses and kinds: `Literal[...] | str` in a response. A closed `Literal` fails the whole response on a new value, so every user of the client breaks until it's released again. The open one keeps the value, and type checkers still narrow `status == "active"`. Avoid an `Enum` that falls back to `UNKNOWN`: it loses the value.
+- **Values the API can add to,** such as statuses and kinds: `Literal[...] | str` in a response. A closed `Literal` fails the whole response on a new value. Every user of the client then breaks until it's released again. The open one keeps the value, and type checkers still narrow `status == "active"`.
+- **An `Enum` with an `UNKNOWN` fallback** also survives a new value, but loses it. `Literal[...] | str` keeps it, so it's the better choice.
 - **Parameters:** a closed `Literal`. A value the API adds arrives with the client update that documents it.
 - **New fields** are ignored, Pydantic's default. Use `extra="allow"` only on a model you send back whole, as `Settings` is here. On a model that reaches a tool, the default is safer: the declared fields are all a model sees.
 - **Optional fields:** give those the API documents as optional a `None` default, as `email: str | None = None` does here.
@@ -233,7 +236,7 @@ with ExampleAPI() as api:
     user = api.update_user(42, UserUpdate(bio="Hi"))  # Sends {"bio":"Hi"}
 ```
 
-*Principle 3. Details: [Dump options](requests.md#dump-options).*
+*Principles 3 and 6. Details: [Dump options](requests.md#dump-options).*
 
 ### Resources that may not exist
 
@@ -272,7 +275,8 @@ with ExampleAPI() as api:
     user = api.find_user(42)
 ```
 
-- A 404 also comes from a wrong base URL, a missing prefix or a moved route. If the endpoint returned `None` for every 404, those bugs would look like a missing user on every call. Here only `find_user`'s callers choose that reading, and `user` still fails loudly.
+- A 404 also comes from a wrong base URL, a missing prefix or a moved route. If the endpoint returned `None` for every 404, those bugs would look like a missing user on every call.
+- Here only `find_user`'s callers choose that reading, and `user` still fails loudly.
 - As a [tool](tools.md), `user` keeps its `ToolError`, with the API's own message, rather than handing the model a `null`.
 - Other errors still raise, with their [`error_model`](responses.md#error-bodies) body decoded.
 
@@ -577,7 +581,7 @@ if __name__ == "__main__":
         devices = api.devices()
 ```
 
-- Credentials go in `auth=`, not in `headers=` or an endpoint parameter, even when the API reads them from a header: a fixed value can't refresh, and every caller would pass a parameter. See [Keys in headers](configuration.md#keys-in-headers).
+- Credentials go in `auth=`, not in `headers=` or an endpoint parameter, even when the API reads them from a header. A fixed value can't refresh, and a parameter makes every caller pass it. See [Keys in headers](configuration.md#keys-in-headers).
 - The login URL comes from each request, so the client's base URL is the only place the host is set.
 - A failed login raises the `StatusError` an endpoint raises, with [`raise_for_status`](responses.md#errors-outside-an-endpoint), so `except StatusError` catches both. Pass it the API's `error_model=` to decode the body too.
 - [gravitywell](https://github.com/slatecipher/gravitywell)'s `PiHoleAuth` is a complete version: concurrent requests share one login, the login keeps the client's `User-Agent`, and the client logs out when it closes.
@@ -717,7 +721,11 @@ with NetworkAPI(event_hooks={"request": [refuse_writes]}) as api:
     devices = api.devices()
 ```
 
-- The hook sees every request the client sends: each endpoint's, one-off requests such as `api.request("DELETE", ...)`, and those through `mounts=`. It runs once per request, before `retry=` could send it again.
+- The hook sees every request the client sends:
+  - Each endpoint's.
+  - One-off requests, such as `api.request("DELETE", ...)`.
+  - Requests through `mounts=`.
+- The hook runs once per request, before `retry=` could send it again.
 - A [tool's](tools.md) `read_only` hint comes from its HTTP method unless `tool_options=` says otherwise, so the filter above leaves the write endpoints out of what a model sees. The hint alone doesn't stop a call: the hook does.
 - On an `AsyncClientX`, the hook must be `async def`.
 
