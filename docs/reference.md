@@ -1,36 +1,38 @@
 # API Reference
 
-Everything public in ClientX is on this page:
+Everything public in ClientX is on this page. Import each name from `clientx`, unless the table names a submodule:
 
-- Import it from `clientx`.
-- Use the verb decorators through `clientx.method`: `from clientx import method`, then `@method.get(...)`.
-- Import the AI tools from `clientx.tools`.
-- Import the `paginate=` strategies from `clientx.paging`: `from clientx.paging import Cursor`, then `paginate=Cursor()`.
-- Import lazy mounts from `clientx.lazy`: `from clientx.lazy import lazy_resource, load_lazy_resources`.
+```py
+from clientx import ClientX, Json, method
+from clientx.paging import Cursor
+```
 
-The submodule `clientx.arguments` holds names that `clientx` already exports, so either import works, and so does `clientx.exceptions`, along with `ToolError`, which is also in `clientx.tools`.
-
-Anything else is internal and can change in any release: modules whose names start with an underscore, such as `clientx._planner`, and any name not listed here. ClientX is pre-1.0, so the public API can change between minor versions too. The [changelog](../CHANGELOG.md) lists each change.
+The verb decorators are used through `method`, as in `@method.get(...)`.
 
 | Name | What it is |
 |---|---|
 | [`ClientX`](#clientx), [`AsyncClientX`](#asyncclientx) | The base classes for a client. |
 | [`Resource`](#resource), [`AsyncResource`](#asyncresource) | The base classes for a group of endpoints under a path prefix. |
-| [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`, and [`websocket`](#methodwebsocket). |
+| [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, and [`websocket`](#methodwebsocket). |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
-| [`DumpOptions`](#dumpoptions) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
-| [`WebSocketOptions`](#websocketoptions) | The session options of a WebSocket endpoint, through `method.websocket`'s `websocket_options=`. |
-| [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
-| [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
-| [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
+| [`DumpOptions`](#dumpoptions) | Options for how an endpoint's values are dumped. |
+| [`WebSocketOptions`](#websocketoptions) | A WebSocket endpoint's session options. |
+| [`ClientXOptions`, `AsyncClientXOptions`](#typing-a-constructor-of-your-own) | A client's keyword arguments, for typing a constructor of your own. |
+| [`Retry`](#retry), [`RetryTransport`, `AsyncRetryTransport`](#retrying-through-your-own-transports) | Retrying a request that failed for a reason that may pass. |
+| [`ClientXError`](#errors), [`DefinitionError`](#definitionerror), [`ArgumentError`](#argumenterror), [`PagingError`](#pagingerror), [`StatusError`](#statuserror) | The errors ClientX raises. |
 | [`raise_for_status`](#raise_for_status) | Raise `StatusError` for a response no endpoint raised for. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
-| [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`, `ToolSet`, `AsyncToolSet`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, the hints an endpoint sets for its tool, and the classes for tools that use several clients. |
-| [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
-| [`lazy_resource`, `load_lazy_resources`](#clientxlazy) | From `clientx.lazy`: mounting a resource on a client, imported the first time it's used, and a test helper that loads every such mount. |
-| [`fastmcp_tool`](#clientxfastmcp) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool, to serve over MCP. |
+| [`list_tools`](#list_tools), [`Tool`](#tool), [`ToolError`](#toolerror), [`ToolOptions`](#tooloptions), [`tool`](#the-tool-decorator), [`ToolSet`](#toolset), [`AsyncToolSet`](#asynctoolset) | From `clientx.tools`: a client's endpoints and `@tool` methods, as tools a model can call. |
+| [`Cursor`](#cursor), [`NextUrl`](#nexturl), [`LinkHeader`](#linkheader), [`PageNumber`](#pagenumber), [`Offset`](#offset) | From `clientx.paging`: the `paginate=` strategies. |
+| [`lazy_resource`](#lazy_resource), [`load_lazy_resources`](#load_lazy_resources) | From `clientx.lazy`: mounting a resource that's imported on first use. |
+| [`fastmcp_tool`](#fastmcp_tool) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool. |
 | [`__version__`](#__version__) | The installed version. |
+
+> [!NOTE]
+> - `clientx.arguments` and `clientx.exceptions` hold names `clientx` exports too, so either import works. `ToolError` is in `clientx.exceptions` and `clientx.tools`.
+> - Anything else is internal, and can change in any release. That includes each module whose name starts with `_`, such as `clientx._builder`.
+> - ClientX is pre-1.0, so the public API can change between minor versions too. The [changelog](../CHANGELOG.md) lists each change.
 
 ## `ClientX`
 
@@ -316,16 +318,16 @@ More on some of the arguments:
 
 - `paginate`: [`clientx.paging`](#clientxpaging).
 - `headers`: [Headers](resources.md#headers).
-- `tool_options`: [`clientx.tools`](#clientxtools).
+- `tool_options`: [`ToolOptions`](#tooloptions).
 - `retry`: [`Retry`](#retry).
 - `error_model`: [Error bodies](responses.md#error-bodies).
 
-The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns:
+The method's parameters build the request, as [Request helpers](#request-helpers) describes. Its return annotation decides what the endpoint returns:
 
 - `-> None`: nothing.
 - `-> Response`: the response.
 - `-> str` or `-> bytes`: the body.
-- `-> Iterator[str]` or `-> Iterator[bytes]`: the body streamed (`AsyncIterator` for `async def`).
+- `-> Iterator[str]` or `-> Iterator[bytes]`: the body, streamed. An `async def` endpoint takes `AsyncIterator`.
 - Any other type: the JSON body, validated by Pydantic.
 
 See [Defining endpoints](endpoints.md) and [Responses](responses.md).
@@ -851,7 +853,7 @@ async for item in await api.items():
 ### When a page fails
 
 - **A 4xx or 5xx page** raises `StatusError`.
-- **A page already fetched** raises [`PagingError`](#errors). The pages would never end.
+- **A page already fetched** raises [`PagingError`](#pagingerror). The pages would never end.
 - **A page on another scheme, host or port than the first** raises `PagingError`. The client's credentials never go to another server.
 
 ### `Cursor`
@@ -1325,6 +1327,8 @@ See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp).
 
 ## From httpx2
 
+ClientX re-exports four of httpx2's classes, so a client module doesn't need to import httpx2 for them. They're the same classes: `clientx.Response` is `httpx2.Response`.
+
 | Name | Is | Used for |
 |---|---|---|
 | `Auth` | [`httpx2.Auth`](https://pydantic.dev/docs/httpx2/advanced/authentication/) | Writing an authentication scheme for a client's `auth=`. |
@@ -1332,12 +1336,12 @@ See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp).
 | `Response` | [`httpx2.Response`](https://pydantic.dev/docs/httpx2/api/#response) | The `-> Response` annotation, decoders, and `stream=True`. |
 | `Timeout` | [`httpx2.Timeout`](https://pydantic.dev/docs/httpx2/advanced/timeouts/) | A client's or an endpoint's `timeout=`. |
 
-They're httpx2's own classes, re-exported so a client module doesn't need to import httpx2 for them: `clientx.Response` is `httpx2.Response`.
-
 ## `__version__`
 
-```py
-clientx.__version__  # "0.1.0"
-```
+The installed version of ClientX, as text, read from the package's metadata:
 
-The installed version of ClientX, as text, read from the package's metadata.
+```py
+import clientx
+
+clientx.__version__  # such as "0.18.0"
+```
