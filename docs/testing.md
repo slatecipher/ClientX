@@ -4,6 +4,7 @@ Test a client without the network by passing an [`httpx2.MockTransport`](https:/
 
 - **`transport=` is an httpx2 client option,** so it works with any ClientX client.
 - **An `AsyncClientX` takes the same handler.** See [Testing](async.md#testing) on the async page.
+- **For route matching, or failing a test on a mock it never used,** try a [mocking package httpx2 lists](https://pydantic.dev/docs/httpx2/community/third_party_packages/), such as httpx2-pytest or httpx2-respx. They mock httpx2 itself, so a client needs no `transport=`.
 
 > [!TIP]
 > An endpoint's mistakes raise `DefinitionError` when its class is defined. So any test that imports your client module catches them.
