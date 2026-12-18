@@ -31,7 +31,7 @@ An endpoint goes through three stages:
 - **Class creation** (`_client.py`, `_class_setup.py`): `__init_subclass__` checks the class, claims its endpoints, and joins a resource's prefix, tags and headers onto them. Then `Endpoint.set_up_request_plan()` builds the request model, checks it, and routes each argument.
 - **Call** (the wrappers in `_method.py`): the request model validates the arguments, and `_builder.py` builds the request by the routes. The client sends it, raises for a 4xx or 5xx, and decodes the response (`_decoding.py`).
 
-Each module's docstring holds its rules. Read it before changing the module:
+Each module's docstring holds its rules:
 
 | Module | Its rules |
 |---|---|
@@ -58,7 +58,7 @@ Rules that span modules:
 ## Tests
 
 - Tests go through the public API, one file per feature, such as `test_paths.py`. Internals are tested directly only where that's simpler, as in `test_signature.py`.
-- The `mock_transport` fixture serves async clients too. Async tests use anyio: `@pytest.mark.anyio`.
+- Async tests use anyio: `@pytest.mark.anyio`.
 - A streamed response body must be an iterator: a `bytes` body is read at once.
 - `make typecheck` checks `test/test_typing.py` on its own, so it keeps its own transport instead of the fixtures.
 - Pyright ignores `# type: ignore` (`enableTypeIgnoreComments = false`). Elsewhere in `test/`, suppress an error with `# pyright: ignore[rule]`.
