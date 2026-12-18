@@ -1,6 +1,6 @@
 # Async Clients
 
-For async code, such as an asyncio app or a FastAPI service, subclass `AsyncClientX` instead of `ClientX`, and write endpoints as `async def` methods with the same decorators. Await an endpoint to send its request and get the decoded result:
+For async code, such as an asyncio app or a FastAPI service, subclass `AsyncClientX` instead of `ClientX`. Write endpoints as `async def` methods with the same decorators, and await one to send its request:
 
 <!-- docs_src/async_clients/client.py -->
 ```python
@@ -43,17 +43,37 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-- Everything else works as it does for `ClientX`: parameters, decoding, the `base_url=`, `user_agent=`, `headers=` and `error_model=` class arguments, options such as `timeout=`, `auth=` and `raise_for_status=`, and errors. Type checkers see `await api.users.retrieve(42)` as a `User`.
-- An `AsyncClientX` is an `httpx2.AsyncClient`. Close it with `async with`, or with `await api.aclose()` at shutdown for a long-lived client. As with `ClientX`, create one client and reuse it.
-- `async def` endpoints go on an `AsyncClientX` or an `AsyncResource`, and `def` endpoints on a `ClientX` or a `Resource`. An `AsyncResource` mounts only on an `AsyncClientX` or another `AsyncResource`. Mixing them raises `DefinitionError` when the class is defined, and type checkers report a `def` endpoint on an async class at its decorator.
-- `transport=` and `mounts=` take async transports (`httpx2.MockTransport` works for both kinds of client), and event hooks must be `async` functions. An `auth=` class works for both kinds.
-- Plain methods can be `async def` too, and await endpoints through `self`, for example to follow pages (see [Plain methods](resources.md#plain-methods)).
-- A streamed `Body()` on an `async def` endpoint is an async iterable of bytes, such as an async generator. A sync one, a `list[bytes]` included, raises `DefinitionError` when the class is defined, since an `httpx2.AsyncClient` can't send it (see [Raw content](requests.md#raw-content)).
-- ClientX itself only awaits httpx2, so a client runs on any event loop httpx2 supports, such as asyncio or trio.
+- **Everything else works as it does for `ClientX`.** Type checkers see `await api.users.retrieve(42)` as a `User`.
+  - Class arguments: `base_url=`, `user_agent=`, `headers=`, `error_model=`.
+  - Options: `timeout=`, `auth=`, `raise_for_status=`.
+  - Parameters, decoding and errors.
+- **Create one client and reuse it.** An `AsyncClientX` is an `httpx2.AsyncClient`. Close it with `async with`, or with `await api.aclose()` at shutdown for a long-lived client.
+- **Plain methods can be `async def` too,** and await endpoints through `self`. See [Plain methods](resources.md#plain-methods).
+- **It runs on any event loop httpx2 supports,** such as asyncio or trio, since ClientX only awaits httpx2.
+
+## Keeping sync and async parts apart
+
+Each kind of class takes its own kind of endpoint and resource. Mixing them raises `DefinitionError` when the class is defined:
+
+```text
+Endpoint 'ExampleAPI.status' is a plain `def`, so it can't be an endpoint of 'ExampleAPI', an AsyncClientX subclass. Define it with `async def`, or subclass ClientX instead.
+```
+
+- **`async def` endpoints go on an `AsyncClientX` or an `AsyncResource`,** and `def` endpoints on a `ClientX` or a `Resource`. Type checkers report a `def` endpoint on an async class at its decorator.
+- **An `AsyncResource` mounts only on an `AsyncClientX`** or another `AsyncResource`.
+- **A streamed `Body()` on an `async def` endpoint is an async iterable of bytes,** such as an async generator. An `httpx2.AsyncClient` can't send a sync one, a `list[bytes]` included. See [Raw content](requests.md#raw-content).
+
+## Transports, hooks and auth
+
+An `AsyncClientX` takes the async kind of httpx2's options:
+
+- **`transport=` and `mounts=`** take async transports. `httpx2.MockTransport` works for both kinds of client.
+- **Event hooks** must be `async` functions.
+- **An `auth=` class** works for both kinds.
 
 ## Streaming
 
-An `async def` endpoint streams with `-> AsyncIterator[str]` (text lines), `-> AsyncIterator[bytes]` (chunks) or `-> AsyncIterator[ServerSentEvent]` ([server-sent events](responses.md#server-sent-events)). Await the endpoint to send the request, then iterate:
+An `async def` endpoint streams with an `AsyncIterator` annotation. Await the endpoint to send the request, then iterate:
 
 <!-- docs_src/async_clients/streaming.py -->
 ```python
@@ -73,11 +93,42 @@ async def print_events() -> None:
             print(line)
 ```
 
-- Awaiting the endpoint sends the request, and raises for a 4xx or 5xx response, before iteration starts.
-- The response is closed when iteration finishes or fails, or when you close the iterator with its `aclose()` method. If you stop early without closing it, it's closed when the iterator is garbage-collected. To control that yourself, use `stream=True` with `-> Response`, read the response with `aiter_bytes()` or `aiter_lines()`, and call `await response.aclose()` (see [The open response](responses.md#the-open-response)).
-- `-> Iterator[...]` on an `async def` endpoint raises `DefinitionError`, naming the annotation to use.
+The item type says what each item is:
 
-To stream other items, pass an async generator as the decoder:
+- `AsyncIterator[str]`: text lines.
+- `AsyncIterator[bytes]`: chunks.
+- `AsyncIterator[ServerSentEvent]`: [server-sent events](responses.md#server-sent-events).
+
+How the stream behaves:
+
+- **Awaiting the endpoint sends the request,** and raises for a 4xx or 5xx response, before iteration starts.
+- **The response is closed when iteration ends or fails,** or when you call the iterator's `aclose()`. If you stop early without closing it, it's closed when the iterator is garbage-collected.
+
+> [!NOTE]
+> `-> Iterator[...]` on an `async def` endpoint raises `DefinitionError`, naming the annotation to use.
+
+### Closing the response yourself
+
+To control when the response closes, pass `stream=True` and annotate `-> Response`. Read the response with `aiter_bytes()` or `aiter_lines()`, then close it:
+
+```python no-check
+@method.get("/events", stream=True)
+async def events(self) -> Response: ...
+
+
+response = await api.events()
+try:
+    async for line in response.aiter_lines():
+        print(line)
+finally:
+    await response.aclose()
+```
+
+See [The open response](responses.md#the-open-response).
+
+### Streaming your own items
+
+To stream items of your own type, pass an async generator as the decoder:
 
 <!-- docs_src/async_clients/generator_decoder.py -->
 ```python
@@ -132,7 +183,7 @@ async def print_repos() -> None:
             print(repo.full_name)
 ```
 
-The pages are fetched as you iterate, and behave as on a sync client (see [Pages](responses.md#pages)).
+The pages are fetched as you iterate, and behave as on a sync client. See [Pages](responses.md#pages).
 
 ## Testing
 
