@@ -90,40 +90,34 @@ _READ_ERRORS = (
 class Retry:
     """When to retry a request, how many times, and how long to wait.
 
-    Immutable: `increment` returns a new `Retry` with its counters lowered,
-    so one instance can be shared by many transports.
+    A client's or an endpoint's `retry=` takes one. It's immutable, so one can
+    be shared by many clients.
 
     Attributes:
-        total: Retries of any kind. When any counter goes below zero, the
-            last response is returned or the last error raised.
-        connect: Retries after a connect error (`ConnectError`,
-            `ConnectTimeout`), which never reached the server. `None`
-            leaves them to `total`, as for `read` and `status`.
-        read: Retries after a read or write error (`ReadError`,
-            `ReadTimeout`, `WriteError`, `WriteTimeout`,
-            `RemoteProtocolError`), which the server may have started on.
-            `read=0` never retries one.
-        status: Retries for a status, by `status_forcelist` or
-            `Retry-After`.
-        allowed_methods: Methods retried after a read error or for a status.
-            A connect error is retried for every method.
-        status_forcelist: Statuses always retried. 413, 429 and 503 are also
-            retried when they carry `Retry-After`, unless
-            `respect_retry_after_header` is off.
+        total: Retries of any kind. When any count goes below zero, the last
+            response is returned, or the last error raised.
+        connect: Retries after a connect error, for any method. `None` leaves
+            them to `total`.
+        read: Retries after a read or write error, for `allowed_methods`.
+            `None` leaves them to `total`.
+        status: Retries for a status. `None` leaves them to `total`.
+        allowed_methods: The methods retried after a read error or for a
+            status. It replaces the default, the idempotent methods.
+        status_forcelist: Statuses always retried, for `allowed_methods`.
         backoff_factor: Seconds. Retry n waits `backoff_factor * 2 ** (n -
-            1)`; the first retry doesn't wait.
-        backoff_max: The longest backoff in seconds.
-        backoff_jitter: Up to this many seconds added to each backoff.
-        respect_retry_after_header: Whether `Retry-After` makes 413, 429 and
-            503 retried and sets the wait. Off, only `status_forcelist` and
-            the backoff count.
-        retry_after_max: The longest wait in seconds `Retry-After` can ask
-            for.
+            1)`, and the first retry doesn't wait.
+        backoff_max: The longest backoff, in seconds.
+        backoff_jitter: Up to this many seconds, at random, added to each
+            backoff.
+        respect_retry_after_header: Whether `Retry-After` sets the wait, and
+            makes 413, 429 and 503 retried.
+        retry_after_max: The longest wait, in seconds, a `Retry-After` can
+            ask for.
         max_duration: The most seconds a request may take, its tries and
-            waits together, or `None` for no limit. A retry whose wait would
-            go past it isn't made; a try in progress isn't cut short, so it
-            can run over by one try's timeout.
-        retries_made: Counted by `increment`.
+            waits together, or `None` for no limit. A retry that would end
+            past it isn't made. A try in progress isn't cut short.
+        retries_made: The retries this policy has counted. `increment` counts
+            them, so leave it at 0.
     """
 
     total: int = 3
@@ -206,7 +200,14 @@ class Retry:
         return min(max(seconds, 0.0), self.retry_after_max)
 
     def get_wait(self, response: Response | None) -> float:
-        """Return the seconds to wait: `Retry-After`, else the backoff."""
+        """Return the seconds to wait before the next try.
+
+        It's `Retry-After`'s seconds, else `get_backoff_time()`. Override it
+        to wait by another header.
+
+        Args:
+            response: The response that's retried, or `None` after an error.
+        """
         if self.respect_retry_after_header and response is not None:
             retry_after = response.headers.get("Retry-After")
             if retry_after is not None and (seconds := self.parse_retry_after(retry_after)):
@@ -305,8 +306,13 @@ def _body_can_be_resent(request: Request) -> bool:
 class RetryTransport(BaseTransport):
     """Send requests through `transport`, retrying by `retry`.
 
-    `retry` defaults to `Retry()`, and a request's `RETRY_EXTENSION`
-    replaces it. Closing this transport closes `transport`.
+    A client's `retry=` wraps each of its transports in one. Closing it closes
+    `transport`.
+
+    Args:
+        transport: The transport that sends each try.
+        retry: The policy, `Retry()` if `None`. An endpoint's own `retry=`
+            replaces it for that endpoint's requests.
     """
 
     def __init__(self, transport: BaseTransport, *, retry: Retry | None = None) -> None:
@@ -344,9 +350,14 @@ class RetryTransport(BaseTransport):
 class AsyncRetryTransport(AsyncBaseTransport):
     """Send requests through `transport`, retrying by `retry`.
 
-    `retry` defaults to `Retry()`. It waits with `anyio.sleep`, so it
-    works under asyncio and trio. A request's `RETRY_EXTENSION` replaces
-    `retry`. Closing this transport closes `transport`.
+    An `AsyncClientX`'s `retry=` wraps each of its transports in one. It waits
+    with `anyio.sleep`, so it works under asyncio and trio. Closing it closes
+    `transport`.
+
+    Args:
+        transport: The async transport that sends each try.
+        retry: The policy, `Retry()` if `None`. An endpoint's own `retry=`
+            replaces it for that endpoint's requests.
     """
 
     def __init__(self, transport: AsyncBaseTransport, *, retry: Retry | None = None) -> None:

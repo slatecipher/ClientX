@@ -297,55 +297,147 @@ Options that change how a parameter is sent. Put it next to the helper, in the p
 
 ## `Retry`
 
-```py
-RetryTransport(transport: httpx2.BaseTransport, *, retry: Retry | None = None)
-AsyncRetryTransport(transport: httpx2.AsyncBaseTransport, *, retry: Retry | None = None)
+The policy a client's or an endpoint's `retry=` takes. It keeps urllib3's names and rules, except where [How it differs from urllib3](#how-it-differs-from-urllib3) says. See [Retries](configuration.md#retries).
 
+<!-- api: clientx.Retry -->
+
+```py
 Retry(
     *,
     total: int = 3,
     connect: int | None = None,
     read: int | None = None,
     status: int | None = None,
-    allowed_methods: Collection[str] = {"DELETE", "GET", "HEAD", "OPTIONS", "PUT", "TRACE"},
-    status_forcelist: Collection[int] = (),
+    allowed_methods: Collection[str] = frozenset({"DELETE", "GET", "HEAD", "OPTIONS", "PUT", "TRACE"}),
+    status_forcelist: Collection[int] = frozenset(),
     backoff_factor: float = 0.5,
     backoff_max: float = 120.0,
     backoff_jitter: float = 0.0,
     respect_retry_after_header: bool = True,
     retry_after_max: float = 60.0,
     max_duration: float | None = None,
+    retries_made: int = 0,
 )
 ```
 
-`RetryTransport` is the `httpx2` transport a client's `retry=` wraps its transports in. It sends each request through `transport` and retries it by `retry` (`Retry()` by default), or by the endpoint's own [`retry=`](#method). `AsyncRetryTransport` is the same for an `AsyncClientX`, and waits with `anyio.sleep`. Closing one closes the transport it wraps. See [Retries](configuration.md#retries).
+When to retry a request, how many times, and how long to wait.
 
-A client's `retry=` wraps each transport the client has, after httpx2 builds them, so `verify`, `limits`, `proxy`, `mounts` and proxies from the environment, such as `HTTPS_PROXY`, work as usual, and requests through a proxy are retried too. A `transport=` you pass is wrapped as well; without a policy, the wrapper sends each request once and changes nothing.
+A client's or an endpoint's `retry=` takes one. It's immutable, so one can
+be shared by many clients.
 
-Pass a `RetryTransport` as `transport=` only to arrange transports yourself, such as retries under a cache: the client then leaves it as it is, and raises `TypeError` if it has a `retry=` too, as the two would multiply their retries. Leave an `httpx2.HTTPTransport`'s own `retries=` at 0, or connection failures are retried twice over. A transport of your own that retries isn't detected, so don't give its endpoints `retry=`.
-
-`Retry` is the policy, inspired by urllib3's `Retry`, whose names and rules it keeps. It's immutable, so one can be shared by many transports.
-
-| Option | Effect |
+| Attribute | Description |
 |---|---|
 | `total` | Retries of any kind. When any count goes below zero, the last response is returned, or the last error raised. |
-| `connect` | Retries after a connect error (`ConnectError`, `ConnectTimeout`), which is retried for any method. `None` leaves them to `total`, as for `read` and `status`. |
-| `read` | Retries after a read or write error (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for `allowed_methods`. `read=0` never retries one. |
-| `status` | Retries for a status. |
-| `allowed_methods` | The methods retried after a read error or for a status. It replaces the default. |
-| `status_forcelist` | Statuses always retried for `allowed_methods`. 413, 429 and 503 are also retried when they carry `Retry-After`. |
-| `backoff_factor` | Seconds. Retry n waits `backoff_factor * 2 ** (n - 1)`; the first doesn't wait. |
+| `connect` | Retries after a connect error, for any method. `None` leaves them to `total`. |
+| `read` | Retries after a read or write error, for `allowed_methods`. `None` leaves them to `total`. |
+| `status` | Retries for a status. `None` leaves them to `total`. |
+| `allowed_methods` | The methods retried after a read error or for a status. It replaces the default, the idempotent methods. |
+| `status_forcelist` | Statuses always retried, for `allowed_methods`. |
+| `backoff_factor` | Seconds. Retry n waits `backoff_factor * 2 ** (n - 1)`, and the first retry doesn't wait. |
 | `backoff_max` | The longest backoff, in seconds. |
-| `backoff_jitter` | Up to this many seconds added to each backoff, at random. |
-| `respect_retry_after_header` | Whether `Retry-After`, in seconds or as an HTTP date, makes 413, 429 and 503 retried and sets the wait. |
+| `backoff_jitter` | Up to this many seconds, at random, added to each backoff. |
+| `respect_retry_after_header` | Whether `Retry-After` sets the wait, and makes 413, 429 and 503 retried. |
 | `retry_after_max` | The longest wait, in seconds, a `Retry-After` can ask for. |
-| `max_duration` | The most seconds a request may take, its tries and waits together; `None`, the default, for no limit. A retry whose wait would end past it isn't made, and the last response is returned, or the last error raised. A try in progress isn't cut short. |
+| `max_duration` | The most seconds a request may take, its tries and waits together, or `None` for no limit. A retry that would end past it isn't made. A try in progress isn't cut short. |
+| `retries_made` | The retries this policy has counted. `increment` counts them, so leave it at 0. |
 
-Where it differs from urllib3: `max_duration`, which urllib3 doesn't have; no redirect options, because httpx2 follows redirects above the transport; no `raise_on_status`, `other` or `history`; a malformed `Retry-After` falls back to the backoff instead of raising; and the defaults `total=3` (urllib3: 10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3: 21600). A body that streams, from a generator or a file, is never retried, and neither is a multipart body (`files=`).
+<!-- /api -->
 
-Each retry is logged at `INFO` on the `clientx` logger, without the URL's query or credentials, and passed to the request's `trace` extension, if set, as the event `"clientx.retry"` with `request`, `retry` (1 for the first), `wait`, and the failed `response` or the `error`. An `AsyncClientX`'s callback is `async`.
+### Errors it retries
 
-To compute the wait from another header, subclass `Retry` and override `get_wait(response: httpx2.Response | None) -> float`, which returns `Retry-After`'s seconds, or else `get_backoff_time()`. `response` is `None` after an error.
+- **Connect errors,** for any method. The server never saw the request.
+  - `ConnectError`, `ConnectTimeout`.
+- **Read and write errors,** only for `allowed_methods`. The server may have started on the request.
+  - `ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`.
+
+Other errors are raised at once.
+
+### Requests that are never retried
+
+A request whose body can't be sent again is tried once:
+
+- **A body that streams,** from a generator or a file.
+- **A multipart body,** sent with `files=`.
+
+### Watching retries
+
+Each retry is logged at `INFO` on the `clientx` logger. The log leaves out the URL's query and credentials.
+
+With the request's `trace` extension set, each retry also goes to it as the event `"clientx.retry"`, with these keys:
+
+- `request`: the request.
+- `retry`: 1 for the first retry.
+- `wait`: the seconds before it.
+- `response` or `error`: what failed. The other is `None`.
+
+On an `AsyncClientX`, the callback is `async`.
+
+### Waiting by another header
+
+To compute the wait from another header, subclass `Retry` and override `get_wait`:
+
+<!-- api: clientx.Retry.get_wait -->
+
+```py
+get_wait(response: Response | None) -> float
+```
+
+Return the seconds to wait before the next try.
+
+It's `Retry-After`'s seconds, else `get_backoff_time()`. Override it
+to wait by another header.
+
+| Argument | Description |
+|---|---|
+| `response` | The response that's retried, or `None` after an error. |
+
+<!-- /api -->
+
+### How it differs from urllib3
+
+| Option | ClientX | urllib3 |
+|---|---|---|
+| `total` | 3 | 10 |
+| `backoff_factor` | 0.5 | 0 |
+| `retry_after_max` | 60 | 21600 |
+| `max_duration` | A limit on a request's tries and waits together | No such option |
+| Redirects | No options: httpx2 follows redirects above the transport | Options |
+| `raise_on_status`, `other`, `history` | No such options | Options |
+| A malformed `Retry-After` | Falls back to the backoff | Raises `InvalidHeader` |
+
+### Retrying through your own transports
+
+A client's `retry=` wraps each of its transports in a `RetryTransport`, after httpx2 builds them. So these work as usual, and are retried too:
+
+- `transport`, `mounts`, `verify`, `limits` and `proxy`.
+- Proxies from the environment, such as `HTTPS_PROXY`.
+
+To arrange transports yourself, such as retries under a cache, pass a `RetryTransport` as `transport=`. The client leaves it as it is:
+
+<!-- api: clientx.RetryTransport -->
+
+```py
+RetryTransport(transport: BaseTransport, *, retry: Retry | None = None)
+```
+
+Send requests through `transport`, retrying by `retry`.
+
+A client's `retry=` wraps each of its transports in one. Closing it closes
+`transport`.
+
+| Argument | Description |
+|---|---|
+| `transport` | The transport that sends each try. |
+| `retry` | The policy, `Retry()` if `None`. An endpoint's own `retry=` replaces it for that endpoint's requests. |
+
+<!-- /api -->
+
+`AsyncRetryTransport` is the same for an `AsyncClientX`. It waits with `anyio.sleep`, so it works under asyncio and trio.
+
+> [!NOTE]
+> - A `retry=` on the client as well raises `TypeError`. The two would multiply their retries.
+> - httpx2's `HTTPTransport` has its own `retries=`, for connection failures. Left at 0, they aren't retried twice.
+> - A transport of your own that retries isn't detected. Leave `retry=` off its endpoints, or they retry on top of it.
 
 ## Errors
 
