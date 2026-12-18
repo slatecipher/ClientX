@@ -137,45 +137,109 @@ For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/htt
 
 ## Retries
 
-To retry a request that failed for a reason that may pass, such as a server that's busy or a connection that dropped, give the client class `retry=`, or pass it when creating a client, where it replaces the class's:
+A busy server or a dropped connection can fail a request that would work a moment later. To retry those requests, give the client class `retry=Retry()`:
 
 <!-- docs_src/configuration/retries.py -->
 ```python
 from clientx import ClientX, Retry
 
 
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry()): ...
+
+
+api = ExampleAPI()
+```
+
+`Retry()` retries a request up to 3 times when:
+
+- **It couldn't connect** (`ConnectError`, `ConnectTimeout`). The server never saw the request, so any method is retried.
+- **The connection failed mid-request** (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`). Only `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE` are retried: the server may have acted, and repeating a `POST` could create an order twice.
+- **The server answered 413, 429 or 503 with a `Retry-After` header**, for those same methods.
+
+`Retry` is modeled on urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry) and keeps its option names. [`Retry`](reference.md#retry) in the reference lists them all. An `AsyncClientX` takes the same `retry=`.
+
+### How long it waits
+
+ClientX waits as long as `Retry-After` asks, up to 60 seconds (`retry_after_max`). Without the header, it backs off: no wait before the first retry, then 1, 2, 4... seconds, up to 120 (`backoff_factor` and `backoff_max`).
+
+When the retries run out, you get what the last try got: a 503 raises `StatusError` as usual, and a connection error is raised.
+
+For an API that sends its own wait header, such as `X-RateLimit-Reset`, subclass `Retry` and override [`get_wait`](reference.md#retry).
+
+### Retrying more statuses
+
+To retry statuses that come without `Retry-After`, such as 502 and 504, list them in `status_forcelist`:
+
+<!-- docs_src/configuration/retry_statuses.py -->
+```python
+from clientx import ClientX, Retry
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry(status_forcelist={502, 503, 504})): ...
+
+
+api = ExampleAPI()
+```
+
+### Retrying a `POST`
+
+Retry a `POST` only when your API makes repeating it safe, such as with an idempotency key. Add it to `allowed_methods`:
+
+<!-- docs_src/configuration/retry_post.py -->
+```python
+from clientx import ClientX, Retry
+
+
 class ExampleAPI(
-    ClientX, base_url="https://api.example.com", retry=Retry(total=5, status_forcelist={502, 503, 504})
+    ClientX, base_url="https://api.example.com", retry=Retry(allowed_methods={"GET", "PUT", "DELETE", "POST"})
 ): ...
 
 
 api = ExampleAPI()
 ```
 
-`Retry` is the policy: when to retry, how many times, and how long to wait. It's inspired by urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry), the policy `requests` and much of the Python ecosystem use, and keeps its names and rules, so if you've configured that, you know this. By default, `Retry()` retries up to 3 times:
+> [!NOTE]
+> `allowed_methods` replaces the default list, so name every method you want retried.
 
-- **A connection that failed** (`ConnectError`, `ConnectTimeout`), for any method: the request never reached the server.
-- **A read or write error** (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`), only for the idempotent methods in `allowed_methods`: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE`. The server may have started on the request, and repeating a `POST` could, say, create an order twice.
-- **A 413, 429 or 503 with a `Retry-After` header**, for those same methods, after the wait it asks for, in seconds or as an HTTP date, at most `retry_after_max` (60 seconds). Add statuses to retry without one, such as 502 and 504, with `status_forcelist`.
+### Limiting the total time
 
-Between tries it waits `Retry-After`, or else backs off exponentially: no wait before the first retry, then `backoff_factor` (0.5 seconds) times 2, 4, 8... up to `backoff_max`. When the retries run out, the last response is returned, so a 503 still raises `StatusError` as usual, and the last error is raised.
+`timeout` applies to each try, not to the whole request: with `Retry-After: 60`, three retries can take three minutes. To cap a request's tries and waits together, set `max_duration` in seconds:
 
-- To retry a `POST` too, when your API makes it safe, such as with an idempotency key, add it: `Retry(allowed_methods={"GET", "PUT", "POST"})`. `allowed_methods` and `status_forcelist` replace the defaults, so list every method or status you want.
-- A body that streams, from a generator or a file, is never retried: httpx2 can't send one twice. Neither is a multipart body (`files=`), even of bytes. Bytes, JSON and form bodies are sent again.
-- Only the standard `Retry-After` header sets the wait. For an API that sends its own, such as `X-RateLimit-Reset`, subclass `Retry` and override `get_wait(response)`.
-- `timeout` applies to each try, not to all of them together: with `Retry-After: 60`, `total=3` can wait three minutes. For a call that must return sooner, set `max_duration`, the most seconds a request may take, its tries and waits together: `Retry(max_duration=30)` makes no retry whose wait would end past it. A try in progress isn't cut short, so a request can run over by one try's `timeout`.
-- A retry resends the request as `auth=` signed it. A 401 isn't retried, so an auth that refreshes its token on a 401 still works. For a signature valid only briefly, such as a timestamp window of a few seconds, set `max_duration` under that window, or `retry=False` on those endpoints.
-- A connection that drops while the body is being read, after the status and headers arrived, isn't retried: httpx2 reads the body after the transport returns.
-- Each retry is logged at `INFO` on the `clientx` logger, as `Retry 1 of GET https://api.example.com/users after 503, in 2.0s`, without the URL's query or credentials. Event hooks run once per call, not once per try: they see the request and the final response. To follow each try in code, set httpx2's [`trace` extension](https://pydantic.dev/docs/httpx2/advanced/extensions/) in a request hook: ClientX calls it with `"clientx.retry"` before each retry, with the `request`, the retry's number, its `wait` in seconds and the failed `response` or the `error`, next to httpcore2's own connection events. An `AsyncClientX`'s callback is `async`.
-- `retry=False` when creating a client turns off the class's policy, and an `AsyncClientX` takes the same `retry=`, waiting with `anyio.sleep`.
+<!-- docs_src/configuration/retry_max_duration.py -->
+```python
+from clientx import ClientX, Retry
 
-ClientX applies the policy by wrapping each transport the client has in a `RetryTransport` (an `AsyncRetryTransport` for an `AsyncClientX`), after httpx2 builds them, so `verify`, `limits`, `proxy`, `mounts` and proxies from the environment, such as `HTTPS_PROXY`, work as usual, and requests through a proxy are retried too. A transport you pass is wrapped as well; without a policy, the wrapper sends each request once and changes nothing. To arrange transports yourself, such as retries under a cache, pass `transport=RetryTransport(your_transport, retry=...)`: the client leaves a `RetryTransport` as it is, and raises `TypeError` if it has a `retry=` too, as the two would multiply their retries. Leave an `httpx2.HTTPTransport`'s own `retries=` at 0, or connection failures are retried twice over. A transport of your own that retries isn't detected, so don't give its endpoints `retry=`. See httpx2's [Transports](https://pydantic.dev/docs/httpx2/advanced/transports/).
 
-See [`Retry`](reference.md#retry) for every option.
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry(max_duration=30)): ...
+
+
+api = ExampleAPI(timeout=10.0)
+```
+
+ClientX then makes no retry whose wait would end past 30 seconds. A try that's running isn't cut short, so a request can run over by one `timeout`.
+
+> [!NOTE]
+> A retry resends the request as `auth=` signed it. If a signature is valid for only a few seconds, set `max_duration` under that window, or turn retries off for those endpoints.
+
+### Changing the policy for one client
+
+Pass `retry=` when creating a client to replace its class's policy, or `retry=False` to turn retries off:
+
+<!-- docs_src/configuration/retry_per_client.py -->
+```python
+from clientx import ClientX, Retry
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com", retry=Retry()): ...
+
+
+patient = ExampleAPI(retry=Retry(total=10))
+no_retries = ExampleAPI(retry=False)
+```
 
 ### Retries by endpoint
 
-An endpoint can set its own policy with `retry=`, in place of the client's: a `Retry`, or `False` for no retries, such as for a payment that mustn't be sent twice:
+An endpoint can set its own `retry=`, in place of the client's: a `Retry`, or `False` for a request that mustn't be sent twice, such as a payment:
 
 <!-- docs_src/configuration/endpoint_retry.py -->
 ```python
@@ -201,9 +265,24 @@ class PaymentsAPI(ClientX, base_url="https://api.example.com"):
 api = PaymentsAPI()
 ```
 
-`create_payment` isn't sent twice, even after a connection that failed, which a policy retries for any method. An endpoint without `retry=` uses the client's policy, and an endpoint's own `retry=` works without one on the client: `list_payments` is retried even though `PaymentsAPI` has none.
+`create_payment` is never retried, not even after a failed connection. `list_payments` is retried, though `PaymentsAPI` has no policy of its own.
 
-The endpoint's policy wins, then the client's, then none: `PaymentsAPI(retry=Retry(total=10))` or `PaymentsAPI(retry=False)` changes the endpoints without a `retry=` of their own, not `list_payments` or `create_payment`. In a client library, that puts each endpoint's `retry=` beyond your users' reach, so use it for what must hold whatever they choose, such as `False` on a payment, and leave the rest to the client class's `retry=`, which they can replace when creating a client.
+An endpoint's `retry=` wins over the client's: `PaymentsAPI(retry=False)` changes only the endpoints without one.
+
+> [!TIP]
+> In a client library, your users can't change an endpoint's `retry=`. Use it for what must hold whatever they choose, such as `False` on a payment, and put the rest on the class, where they can replace it.
+
+### What isn't retried
+
+- **A body that can't be sent twice**: one that streams, from a generator or a file, and a multipart body (`files=`). Bytes, JSON and form bodies are sent again.
+- **A 401**, so an `auth=` that refreshes its token on a 401 still works.
+- **A connection that drops while the body is read**, after the status and headers arrived: httpx2 reads the body after the retry transport returns.
+
+### Seeing retries
+
+Each retry is logged at `INFO` on the `clientx` logger (see [Logging and event hooks](#logging-and-event-hooks)). Event hooks run once per call, not once per try. To follow each try in code, set httpx2's `trace` extension in a request hook: ClientX calls it with the event `"clientx.retry"` (see [`Retry`](reference.md#retry)).
+
+Retries work with httpx2's transport options, such as `verify`, `proxy` and `mounts`, and with a `transport=` of your own. To place retries elsewhere among your transports, such as under a cache, see [`RetryTransport`](reference.md#retry).
 
 ## Closing a client
 
