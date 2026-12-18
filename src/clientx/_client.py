@@ -66,23 +66,21 @@ class ClientX(_BaseClientX, Client):
     """Base class for an HTTP API client: subclass it and declare endpoints.
 
     An endpoint is a `def` method with an empty body and a `clientx.method`
-    decorator. Its signature and annotations say how to build the request and
-    decode the response. A `ClientX` is an `httpx2.Client`, so it's
-    configured, used and closed like one::
+    decorator. Its signature says how to build the request and decode the
+    response. A `ClientX` is an `httpx2.Client`, so it's configured, used and
+    closed like one:
 
-        class UsersAPI(ClientX, base_url="https://api.example.com"):
-            @method.get("/users/{user_id}")
-            def get_user(self, user_id: int) -> User: ...
+    ```py
+    class UsersAPI(ClientX, base_url="https://api.example.com"):
+        @method.get("/users/{user_id}")
+        def get_user(self, user_id: int) -> User: ...
 
-        with UsersAPI() as api:
-            user = api.get_user(1)
 
-    Class arguments go in the class statement, each by name: `base_url=`,
-    the URL its clients use when created without one; `user_agent=`, the
-    class's product in the `User-Agent`; `headers=`, sent on every
-    request; `error_model=`, the type error bodies are decoded into; and
-    `retry=`, the `Retry` policy its requests are retried by. A value
-    without a name there is taken as a base class.
+    with UsersAPI() as api:
+        user = api.get_user(1)
+    ```
+
+    Its class arguments, such as `base_url=`, go in the class statement.
     """
 
     # Which kind of class this is: `def` endpoints and resources. `_class_setup`
@@ -101,32 +99,26 @@ class ClientX(_BaseClientX, Client):
         """Initialize with a base URL and `httpx2.Client` options.
 
         Args:
-            base_url: Base URL used for all relative request paths. When
-                `None`, the class's `base_url=` class argument.
-            user_agent: The caller's product, such as `my-app/1.0`, sent
-                first in the `User-Agent`, before the class's `user_agent=`
-                class argument and `ClientX/<version>`. When `None`, a
-                `User-Agent` given in `headers=` goes first instead. To
-                send one exact value, set `client.headers["User-Agent"]`
-                after creating the client.
-            raise_for_status: Raise `httpx2.HTTPStatusError` when an endpoint
-                gets a 4xx or 5xx response, before any decoder runs. On when
-                `None`. An endpoint's own `raise_for_status=` overrides it.
-            retry: The `Retry` policy requests are retried by, in place of
-                the class's `retry=`. With `False`, or neither, only
-                endpoints with a `retry=` of their own are retried. The
-                transports httpx2 builds from the other options, proxies
-                included, are each wrapped in a `RetryTransport`, unless
-                `transport` is one.
-            **kwargs: Additional keyword arguments passed directly to
-                `httpx2.Client`.
+            base_url: The URL every endpoint's path is relative to. `None` uses
+                the class's `base_url=`.
+            user_agent: The app's product, such as `my-app/1.0`, sent first in
+                the `User-Agent`. `None` puts a `User-Agent` from `headers=`
+                there instead. For one exact value, set
+                `client.headers["User-Agent"]` after creating the client.
+            raise_for_status: Whether a 4xx or 5xx response raises
+                `StatusError`. `None` means on. An endpoint's own
+                `raise_for_status=` wins.
+            retry: The `Retry` policy, in place of the class's `retry=`, or
+                `False` for none. An endpoint's own `retry=` wins.
+            **kwargs: Any other `httpx2.Client` option, such as `auth`,
+                `headers`, `timeout` or `transport`.
 
         Raises:
-            TypeError: If there's no base URL, here or on the class, or there
-                is a `retry` here or on the class and `transport` is a
-                `RetryTransport`.
-            ValueError: If `base_url` isn't an absolute URL, with a scheme and
-                a host.
+            TypeError: If there's no base URL, here or on the class.
+            TypeError: If there's a `retry=`, here or on the class, and
+                `transport` is a `RetryTransport`.
+            ValueError: If `base_url` isn't absolute, with a scheme and a
+                host.
         """
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
         policy = _retry_policy(type(self), retry, client_transport(self))
@@ -152,28 +144,36 @@ class ClientX(_BaseClientX, Client):
     ) -> None:
         """Check the class, store its class arguments, and set up its endpoints.
 
-        An endpoint or mounted resource can't use a name `ClientX` already
-        uses, which includes all of `httpx2.Client`'s, such as `get` or
-        `send`. Those names are free on a `Resource`. The `base_url=`
-        class argument is used unless the caller gives one. The `user_agent=`
-        class argument goes in the `User-Agent` after the caller's product
-        and before `ClientX/<version>`. A subclass without one keeps its
-        parent's, and a direct subclass has neither. The `headers=` class
-        argument is sent on every request, merged over the parent's, name by
-        name, and under the caller's `headers=`. The `error_model=` class
-        argument decodes the body of a 4xx or 5xx response into
-        `StatusError.body` for each endpoint without one of its own or from
-        its resource; a subclass without one keeps its parent's. The `retry=`
-        class argument is the `Retry` policy its clients' requests are
-        retried by, unless the caller gives another or `False`.
+        A subclass keeps each class argument of its parent's that it doesn't
+        set.
+
+        Args:
+            base_url: The URL its clients use when created without one.
+            user_agent: The class's product, such as `example-client/0.1`,
+                sent in the `User-Agent` after the app's and before
+                `ClientX/<version>`.
+            headers: Headers its clients send on every request. They're merged
+                over the parent's, and under the caller's `headers=`, name by
+                name.
+            error_model: The type a 4xx or 5xx response's JSON body is decoded
+                into, as `StatusError.body`. It's for each endpoint without one
+                of its own or from its resource.
+            retry: The `Retry` policy its clients' requests are retried by.
+            **kwargs: Passed on to the next class's `__init_subclass__`.
 
         Raises:
-            DefinitionError: If `base_url` isn't an absolute URL, with a
-                scheme and a host, `headers` sets the `User-Agent`, a
-                credential or a name or value that isn't ASCII,
-                `error_model` is a type Pydantic can't validate, `retry`
-                isn't a `Retry`, or the class breaks a rule for endpoints or
-                resources.
+            DefinitionError: If `base_url` isn't absolute, with a scheme and a
+                host.
+            DefinitionError: If `headers` sets the `User-Agent`, a credential
+                or `Cookie`, or a name or value that isn't ASCII.
+            DefinitionError: If `error_model` is a type Pydantic can't
+                validate.
+            DefinitionError: If `retry` isn't a `Retry`.
+            DefinitionError: If the class breaks a rule for endpoints or
+                resources, such as an endpoint named like an `httpx2.Client`
+                method.
+            TypeError: If the class statement has a keyword ClientX doesn't
+                take.
         """
         super().__init_subclass__(**kwargs)
         set_up_client(
@@ -190,10 +190,12 @@ class ClientX(_BaseClientX, Client):
 class AsyncClientX(_BaseClientX, AsyncClient):
     """Base class for an async HTTP API client, with `async def` endpoints.
 
-    It works like `ClientX`, including its class arguments, `base_url=`,
-    `user_agent=` and `headers=`, but an `AsyncClientX` is an
-    `httpx2.AsyncClient`, so it's used with `async with` and closed with
-    `aclose()`.
+    It takes `ClientX`'s arguments and class arguments, but it's an
+    `httpx2.AsyncClient`:
+
+    - Close it with `async with`, or `await client.aclose()`.
+    - Give it async transports, in `transport` and `mounts`.
+    - Make its event hooks `async` functions.
     """
 
     # Which kind of class this is: `async def` endpoints and resources.
@@ -209,12 +211,7 @@ class AsyncClientX(_BaseClientX, AsyncClient):
         retry: Retry | Literal[False] | None = None,
         **kwargs: Unpack[AsyncHttpxClientOptions],
     ) -> None:
-        """Initialize with a base URL and `httpx2.AsyncClient` options.
-
-        Takes the same arguments as `ClientX`, except that `transport` and
-        `mounts` take async transports, and event hooks must be `async`
-        functions.
-        """
+        """Initialize with a base URL and `httpx2.AsyncClient` options."""
         super().__init__(base_url=_base_url(type(self), base_url), **kwargs)
         policy = _retry_policy(type(self), retry, client_transport(self))
         if policy is not None:
@@ -360,21 +357,21 @@ class Resource(_BaseResource):
     """Base class for a group of endpoints under a path prefix.
 
     Declare endpoints as on a `ClientX`, and mount an instance as a class
-    attribute of a client::
+    attribute of a client:
 
-        class Users(Resource, prefix="/users"):
-            @method.get("/{user_id}")
-            def get(self, user_id: int) -> User: ...
+    ```py
+    class Users(Resource, prefix="/users"):
+        @method.get("/{user_id}")
+        def get(self, user_id: int) -> User: ...
 
-        class UsersAPI(ClientX):
-            users = Users()
+
+    class UsersAPI(ClientX):
+        users = Users()
+    ```
 
     `api.users.get(1)` then calls `/users/1`. A resource can be mounted on
     another resource, but prefixes don't add up: each is the full prefix.
     `ClientX`'s names, such as `get`, are free for a resource's endpoints.
-
-    Class arguments go in the class statement, each by name: `prefix=`,
-    `tags=`, `headers=` and `error_model=`.
     """
 
     __clientx_is_async__: ClassVar[bool] = False
@@ -388,23 +385,32 @@ class Resource(_BaseResource):
         error_model: Any = None,
         **kwargs: Any,
     ) -> None:
-        """Check the class, and apply its prefix, tags and headers.
+        """Check the class, and apply its class arguments to its endpoints.
 
-        The `prefix=` class argument, such as `"/users"`, is joined onto
-        each endpoint's path; a subclass without one keeps its parent's.
-        `tags=` are added to the parent class's tags, then go before each
-        endpoint's own, each tag once. `headers=` are merged over the parent
-        class's, then each endpoint's own over them, and sent with each request
-        the resource's own endpoints send, over the client's headers.
-        `error_model=` is used by each of the resource's own endpoints that
-        has none of its own, over the client's; a subclass without one keeps
-        its parent's.
+        A subclass keeps its parent's `prefix=` and `error_model=` unless it
+        sets its own.
+
+        Args:
+            prefix: The path joined in front of each of its endpoints' paths,
+                such as `"/users"`. It doesn't depend on where the resource is
+                mounted.
+            tags: Labels added to the parent class's tags. They go before each
+                endpoint's own, each tag once.
+            headers: Headers sent with each request of its endpoints. They're
+                merged over the parent class's and the client's, and under
+                each endpoint's own.
+            error_model: The type a 4xx or 5xx response's JSON body is decoded
+                into, for each of its endpoints without one of its own. It goes
+                over the client's.
+            **kwargs: Passed on to the next class's `__init_subclass__`.
 
         Raises:
-            DefinitionError: If `headers` sets the `User-Agent`, a
-                credential, `Cookie`, or a name or value that isn't ASCII,
-                `error_model` is a type Pydantic can't validate, or the class
-                breaks a rule for endpoints or resources.
+            DefinitionError: If `headers` sets the `User-Agent`, a credential
+                or `Cookie`, or a name or value that isn't ASCII.
+            DefinitionError: If `error_model` is a type Pydantic can't
+                validate.
+            DefinitionError: If the class breaks a rule for endpoints or
+                resources.
         """
         super().__init_subclass__(**kwargs)
         for name in set_up_resource(
@@ -416,7 +422,8 @@ class Resource(_BaseResource):
 class AsyncResource(_BaseResource):
     """Base class for a group of `async def` endpoints, like `Resource`.
 
-    Mount it on an `AsyncClientX` or another `AsyncResource`.
+    It takes `Resource`'s class arguments. Mount it on an `AsyncClientX` or
+    another `AsyncResource`.
     """
 
     __clientx_is_async__: ClassVar[bool] = True

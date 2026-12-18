@@ -34,100 +34,223 @@ Anything else is internal and can change in any release: modules whose names sta
 
 ## `ClientX`
 
+<!-- api: clientx.ClientX -->
+
 ```py
-class ExampleAPI(ClientX, base_url="https://api.example.com", user_agent="example/1.0"):
-    ...  # endpoints, mounted resources and plain methods
-
-
-ExampleAPI(
-    base_url: str | httpx2.URL | None = None,
+ClientX(
+    base_url: URL | str | None = None,
     *,
     user_agent: str | None = None,
     raise_for_status: bool | None = None,
-    **options,  # any httpx2.Client option
+    retry: Retry | Literal[False] | None = None,
+    **kwargs,
 )
 ```
 
-The base class for a client. Subclass it, and declare each endpoint as a `def` method with an empty body and a [verb decorator](#method). A `ClientX` is an [`httpx2.Client`](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), so it's configured, used and closed like one: in a `with` block, or with `close()`.
+Base class for an HTTP API client: subclass it and declare endpoints.
 
-Class arguments, in the class statement:
+An endpoint is a `def` method with an empty body and a `clientx.method`
+decorator. Its signature says how to build the request and decode the
+response. A `ClientX` is an `httpx2.Client`, so it's configured, used and
+closed like one:
 
-| Argument | Type | Default | Effect |
-|---|---|---|---|
-| `base_url` | `str` or `httpx2.URL` | none | The base URL a client uses when it's created without one. It must be absolute, with a scheme and a host, or the class raises `DefinitionError`. |
-| `user_agent` | `str` | none | The client class's product, such as `example-client/0.1`, sent in the `User-Agent` after the app's and before `ClientX/<version>`. See [User-Agent](configuration.md#user-agent). |
-| `headers` | `Mapping[str, str]` | none | Headers a client sends on every request, under the `headers=` it's created with, name by name. The `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie` (which would replace the client's `cookies=`), or a name or value that isn't ASCII, raises `DefinitionError`. See [Class defaults](configuration.md#class-defaults). |
-| `error_model` | any type Pydantic validates | none | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, for each endpoint without one of its own or from its resource. See [Error bodies](responses.md#error-bodies). |
-| `retry` | [`Retry`](#retry) | none | The policy a client's requests are retried by. A value that isn't a `Retry` raises `DefinitionError`. See [Retries](configuration.md#retries). |
+```py
+class UsersAPI(ClientX, base_url="https://api.example.com"):
+    @method.get("/users/{user_id}")
+    def get_user(self, user_id: int) -> User: ...
 
-A subclass keeps its parent's class arguments unless it sets its own, and its `headers` are merged over its parent's. Any other keyword in the class statement raises `TypeError`.
 
-Arguments when creating a client:
+with UsersAPI() as api:
+    user = api.get_user(1)
+```
 
-| Argument | Type | Default | Effect |
-|---|---|---|---|
-| `base_url` | `str` or `httpx2.URL` | the class's | The URL every endpoint's path is relative to. With none here or on the class, creating the client raises `TypeError`, and one that isn't absolute raises `ValueError`. |
-| `user_agent` | `str` | a `User-Agent` in `headers=` | The app's product, such as `my-app/1.0`, sent first in the `User-Agent`, before the class's and `ClientX/<version>`. For one exact value, set `client.headers["User-Agent"]` after creating the client. |
-| `raise_for_status` | `bool` | `True` | Whether a 4xx or 5xx response raises `StatusError`. An endpoint's own `raise_for_status=` wins. |
-| `retry` | `Retry` or `False` | the class's | The policy requests are retried by; `False` for none. The client wraps each of its transports in a `RetryTransport`, and raises `TypeError` if it has a policy and `transport` is a `RetryTransport`. An endpoint's own `retry=` wins. |
-| `**options` | | | Any [`httpx2.Client` option](https://pydantic.dev/docs/httpx2/api/#httpx2.Client), such as `auth`, `headers`, `params`, `cookies`, `timeout`, `verify`, `proxy`, `transport`, `mounts`, `event_hooks` or `follow_redirects`. |
+Its class arguments, such as `base_url=`, go in the class statement.
 
-`ClientXOptions` is a `TypedDict` of the keyword arguments after `base_url`, `user_agent`, `raise_for_status` and `retry` included, for typing `**options: Unpack[ClientXOptions]` in a constructor of your own (see [Constructors of your own](configuration.md#constructors-of-your-own)).
+| Argument | Description |
+|---|---|
+| `base_url` | The URL every endpoint's path is relative to. `None` uses the class's `base_url=`. |
+| `user_agent` | The app's product, such as `my-app/1.0`, sent first in the `User-Agent`. `None` puts a `User-Agent` from `headers=` there instead. For one exact value, set `client.headers["User-Agent"]` after creating the client. |
+| `raise_for_status` | Whether a 4xx or 5xx response raises `StatusError`. `None` means on. An endpoint's own `raise_for_status=` wins. |
+| `retry` | The `Retry` policy, in place of the class's `retry=`, or `False` for none. An endpoint's own `retry=` wins. |
+| `**kwargs` | Any other `httpx2.Client` option, such as `auth`, `headers`, `timeout` or `transport`. |
 
-An endpoint or mounted resource on a client can't use a name the client already has, which includes every name of `httpx2.Client`, such as `get` or `send` (see [Endpoint names](endpoints.md#endpoint-names)). The client's own httpx2 methods still send one-off requests. See [Client configuration](configuration.md).
+| Error | Raised |
+|---|---|
+| `TypeError` | If there's no base URL, here or on the class. |
+| `TypeError` | If there's a `retry=`, here or on the class, and `transport` is a `RetryTransport`. |
+| `ValueError` | If `base_url` isn't absolute, with a scheme and a host. |
+
+<!-- /api -->
+
+The `**kwargs` are [`httpx2.Client`'s options](https://pydantic.dev/docs/httpx2/api/#httpx2.Client). See [Client configuration](configuration.md).
+
+### A client's class arguments
+
+A client class takes these in its class statement. A subclass keeps each of its parent's that it doesn't set.
+
+<!-- api: clientx.ClientX.__init_subclass__ -->
+
+```py
+class Subclass(
+    ClientX,
+    base_url: URL | str | None = None,
+    user_agent: str | None = None,
+    headers: Mapping[str, str] | None = None,
+    error_model: Any = None,
+    retry: Retry | None = None,
+)
+```
+
+| Class argument | Description |
+|---|---|
+| `base_url` | The URL its clients use when created without one. |
+| `user_agent` | The class's product, such as `example-client/0.1`, sent in the `User-Agent` after the app's and before `ClientX/<version>`. |
+| `headers` | Headers its clients send on every request. They're merged over the parent's, and under the caller's `headers=`, name by name. |
+| `error_model` | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`. It's for each endpoint without one of its own or from its resource. |
+| `retry` | The `Retry` policy its clients' requests are retried by. |
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If `base_url` isn't absolute, with a scheme and a host. |
+| `DefinitionError` | If `headers` sets the `User-Agent`, a credential or `Cookie`, or a name or value that isn't ASCII. |
+| `DefinitionError` | If `error_model` is a type Pydantic can't validate. |
+| `DefinitionError` | If `retry` isn't a `Retry`. |
+| `DefinitionError` | If the class breaks a rule for endpoints or resources, such as an endpoint named like an `httpx2.Client` method. |
+| `TypeError` | If the class statement has a keyword ClientX doesn't take. |
+
+<!-- /api -->
+
+More on some of them:
+
+- `user_agent`: [User-Agent](configuration.md#user-agent).
+- `headers`: [Class defaults](configuration.md#class-defaults).
+- `error_model`: [Error bodies](responses.md#error-bodies).
+- `retry`: [Retries](configuration.md#retries).
+
+### Typing a constructor of your own
+
+`ClientXOptions` is a `TypedDict` of a client's keyword arguments after `base_url`. Type a constructor's `**options` with it, so type checkers check what's passed through:
+
+```py
+@classmethod
+def for_region(cls, region: Region, **options: Unpack[ClientXOptions]) -> Self: ...
+```
+
+See [Constructors of your own](configuration.md#constructors-of-your-own).
+
+### Names an endpoint can't use
+
+An endpoint or mounted resource can't reuse a name the client has. That includes every name of `httpx2.Client`, such as `get` or `send`. The client's own httpx2 methods still send one-off requests. See [Endpoint names](endpoints.md#endpoint-names).
 
 ## `AsyncClientX`
 
+<!-- api: clientx.AsyncClientX -->
+
 ```py
-class ExampleAPI(AsyncClientX, base_url="https://api.example.com", user_agent="example/1.0"):
-    ...
-
-
-ExampleAPI(
-    base_url: str | httpx2.URL | None = None,
+AsyncClientX(
+    base_url: URL | str | None = None,
     *,
     user_agent: str | None = None,
     raise_for_status: bool | None = None,
-    **options,  # any httpx2.AsyncClient option
+    retry: Retry | Literal[False] | None = None,
+    **kwargs,
 )
 ```
 
-The base class for an async client, with `async def` endpoints. It takes the same class arguments and arguments as [`ClientX`](#clientx), but it's an [`httpx2.AsyncClient`](https://pydantic.dev/docs/httpx2/api/#httpx2.AsyncClient):
+Base class for an async HTTP API client, with `async def` endpoints.
 
-- Close it with `async with` or `await client.aclose()`.
-- Give it async transports.
+It takes `ClientX`'s arguments and class arguments, but it's an
+`httpx2.AsyncClient`:
+
+- Close it with `async with`, or `await client.aclose()`.
+- Give it async transports, in `transport` and `mounts`.
 - Make its event hooks `async` functions.
 
-Its options are `AsyncClientXOptions`, the async counterpart of `ClientXOptions`.
+<!-- /api -->
 
-See [Async clients](async.md).
+The `**kwargs` are [`httpx2.AsyncClient`'s options](https://pydantic.dev/docs/httpx2/api/#httpx2.AsyncClient). To type a constructor of your own, use `AsyncClientXOptions`. See [Async clients](async.md).
 
 ## `Resource`
 
+<!-- api: clientx.Resource -->
+
 ```py
-class Users(Resource, prefix="/users", tags=["users"]):
-    ...  # endpoints and plain methods
+Resource()
 ```
 
-The base class for a group of endpoints, declared as on a client. Mount an instance as a class attribute of a client or another resource (`users = Users()`), and call its endpoints through the client (`api.users.retrieve(42)`).
+Base class for a group of endpoints under a path prefix.
 
-| Class argument | Type | Default | Effect |
-|---|---|---|---|
-| `prefix` | `str` | the parent's, or `""` | Joined to the path of each endpoint in the class's body when the class is defined, with one slash between them. It doesn't depend on where the resource is mounted. |
-| `tags` | `Sequence[str]` | none | Labels added to the parent's tags, which go before each endpoint's own. |
-| `headers` | `Mapping[str, str]` | none | Headers sent with each request of the endpoints in the class's body, merged over the parent's, over the client's headers and under each endpoint's own. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
-| `error_model` | any type Pydantic validates | the parent's | The `error_model` of each endpoint in the class's body without one of its own, over the client's. See [Error bodies](responses.md#error-bodies). |
+Declare endpoints as on a `ClientX`, and mount an instance as a class
+attribute of a client:
 
-Endpoints on a resource can use the names a client reserves, such as `get`. See [Resources](resources.md).
+```py
+class Users(Resource, prefix="/users"):
+    @method.get("/{user_id}")
+    def get(self, user_id: int) -> User: ...
+
+
+class UsersAPI(ClientX):
+    users = Users()
+```
+
+`api.users.get(1)` then calls `/users/1`. A resource can be mounted on
+another resource, but prefixes don't add up: each is the full prefix.
+`ClientX`'s names, such as `get`, are free for a resource's endpoints.
+
+<!-- /api -->
+
+See [Resources](resources.md).
+
+### A resource's class arguments
+
+A resource class takes these in its class statement. A subclass keeps its parent's `prefix` and `error_model` unless it sets its own.
+
+<!-- api: clientx.Resource.__init_subclass__ -->
+
+```py
+class Subclass(
+    Resource,
+    prefix: str | None = None,
+    tags: Sequence[str] | None = None,
+    headers: Mapping[str, str] | None = None,
+    error_model: Any = None,
+)
+```
+
+| Class argument | Description |
+|---|---|
+| `prefix` | The path joined in front of each of its endpoints' paths, such as `"/users"`. It doesn't depend on where the resource is mounted. |
+| `tags` | Labels added to the parent class's tags. They go before each endpoint's own, each tag once. |
+| `headers` | Headers sent with each request of its endpoints. They're merged over the parent class's and the client's, and under each endpoint's own. |
+| `error_model` | The type a 4xx or 5xx response's JSON body is decoded into, for each of its endpoints without one of its own. It goes over the client's. |
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If `headers` sets the `User-Agent`, a credential or `Cookie`, or a name or value that isn't ASCII. |
+| `DefinitionError` | If `error_model` is a type Pydantic can't validate. |
+| `DefinitionError` | If the class breaks a rule for endpoints or resources. |
+
+<!-- /api -->
+
+More on some of them:
+
+- `headers`: [Headers](resources.md#headers).
+- `error_model`: [Error bodies](responses.md#error-bodies).
 
 ## `AsyncResource`
 
+<!-- api: clientx.AsyncResource -->
+
 ```py
-class Users(AsyncResource, prefix="/users", tags=["users"]):
-    ...
+AsyncResource()
 ```
 
-The base class for a group of `async def` endpoints, with the same class arguments as [`Resource`](#resource). It mounts on an `AsyncClientX` or another `AsyncResource`.
+Base class for a group of `async def` endpoints, like `Resource`.
+
+It takes `Resource`'s class arguments. Mount it on an `AsyncClientX` or
+another `AsyncResource`.
+
+<!-- /api -->
 
 ## `method`
 
