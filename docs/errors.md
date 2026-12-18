@@ -1,17 +1,18 @@
 # Errors
 
-ClientX raises errors of its own for what it rejects. Each derives from `ClientXError`, so `except ClientXError` catches any of them:
+ClientX raises these errors. Each but `StatusError` derives from `ClientXError`, so `except ClientXError` catches what ClientX rejects:
 
-| Error | Also a | Raised for |
+| Error | Bases | Raised for |
 |---|---|---|
-| `DefinitionError` | `TypeError` | A client, resource or endpoint ClientX can't use. |
-| `ArgumentError` | `ValueError` | An argument that doesn't fit, or can't be sent. |
-| `PagingError` | `RuntimeError` | Pages that would never end, or a next page on another server. |
-| `ToolError` | | A tool call that failed. |
+| `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint ClientX can't use. |
+| `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit, or can't be sent. |
+| `PagingError` | `ClientXError`, `RuntimeError` | Pages that would never end, or a next page on another server. |
+| `ToolError` | `ClientXError` | A tool call that failed. |
+| `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response. |
 
-- **Built-in `except` clauses keep working,** such as `except TypeError`, since each error but `ToolError` keeps a built-in base.
+- **`StatusError` subclasses httpx2's `HTTPStatusError`,** so `except HTTPStatusError` catches it, as without ClientX. See [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses).
+- **Built-in `except` clauses keep working,** such as `except TypeError`, since the first three errors have a built-in base too.
 - **Import them from `clientx`,** and `ToolError` from `clientx.tools`.
-- **An error response from the API raises `StatusError` instead.** See [Other errors](#other-errors).
 
 ## `DefinitionError`
 
