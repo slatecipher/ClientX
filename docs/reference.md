@@ -1045,77 +1045,281 @@ load every resource up front, undoing what lazy mounts save.
 
 ## `clientx.tools`
 
+A client's endpoints as tools a model can call. Nothing here depends on an AI library. A failed call raises [`ToolError`](#toolerror). See [AI tools](tools.md).
+
+### `list_tools`
+
+<!-- api: clientx.tools.list_tools -->
+
 ```py
-from clientx.tools import AsyncToolSet, Tool, ToolError, ToolOptions, ToolSet, list_tools, tool
-
 list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[Tool]
-ToolOptions(*, read_only: bool | None = None, destructive: bool | None = None, idempotent: bool | None = None)
-@tool(*, read_only: bool = False, destructive: bool = False, idempotent: bool = False, tags: Sequence[str] | None = None)
-
-tool.call(arguments: Mapping[str, Any] | None = None) -> Any  # on a ClientX
-await tool.acall(arguments: Mapping[str, Any] | None = None) -> Any  # on an AsyncClientX
 ```
 
-`list_tools` returns a `Tool` for each endpoint on the client and its mounted resources that a model can use, and for each `@tool` method there. Nothing in it depends on an AI library. These are left out:
+Return a tool for each endpoint a model can use, and each `@tool`.
 
-- Endpoints that stream, or return the raw `Response` or `bytes`.
-- Endpoints that take an argument with no JSON form.
-- Endpoints with `include_in_tools=False`.
-- Private names, which start with `_`, and everything on a resource mounted under one.
+It lists the endpoints and `@tool` methods on the client and the
+resources mounted on it, or a `ToolSet`'s `@tool` methods. These are left
+out:
 
-| `Tool` attribute | Type | What it is |
-|---|---|---|
-| `name` | `str` | The attribute path from the client, joined with `_`: `users_create`. |
-| `description` | `str` | The docstring up to its first section, or else the method and path. |
-| `input_schema` | `dict` | The JSON Schema of the arguments, named as in the method, each described by its helper's `description=` or its docstring `Args:` entry. |
-| `output_schema` | `dict` or `None` | The JSON Schema of the result, or `None` for `-> None`. |
-| `read_only`, `destructive`, `idempotent` | `bool` | Hints about what it does, each set on its own: an endpoint's from its `tool_options=`, or else its HTTP method; a tool method's from `@tool`, or else `False`. |
-| `tags` | `tuple[str, ...]` | The endpoint's tags, its resource's first. |
-| `kind` | `"endpoint"` or `"method"` | `"method"` for a `@tool` method. |
-| `deprecated` | `str` or `None` | The endpoint's `deprecated=` message, which its description starts with too. |
-| `is_async` | `bool` | Call it with `acall()` rather than `call()`. |
+- An endpoint that streams, or returns the raw `Response` or `bytes`.
+- An endpoint with an argument that has no JSON form, such as a binary
+  file.
+- An endpoint with `include_in_tools=False`.
+- A private name, which starts with `_`, and everything on a resource
+  mounted under one.
 
-`call()` validates a model's arguments leniently, passes only those it gave, and returns JSON-ready data. A failed call raises `ToolError`, with a message for the model that never holds the host or query string, and the original error as its `__cause__`. See [AI tools](tools.md).
+A second name for the same endpoint or method is left out too.
 
-`ToolOptions` sets an endpoint's hints, through its verb's `tool_options=`. Each hint is worked out on its own, and setting one never changes another:
+| Argument | Description |
+|---|---|
+| `client` | The client or tool set whose tools to list. |
 
-- A hint you set is used as it is.
-- A hint left as `None` comes from the HTTP method: `GET`, `HEAD` and `OPTIONS` are read-only and idempotent; `PUT` and `DELETE` destructive and idempotent; `PATCH` destructive; `POST` none of them.
-- An endpoint whose hints end up read-only and destructive, set or from its method, raises `DefinitionError`.
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If a `@tool` method's arguments or result have no JSON form. |
 
-See [Where each hint comes from](tools.md#where-each-hint-comes-from).
+<!-- /api -->
 
-`@tool` makes a method of a client, resource or tool set a tool, listed and called as an endpoint is.
+### `Tool`
 
-- It needs a docstring, its description, and a return annotation.
-- Its hints are `False` unless set, as there's no HTTP method to take them from.
-- A resource's tags go in front of its own.
-- `@tool` on an endpoint, on a private name, or on a method that returns `bytes`, raises `DefinitionError`, and so does a parameter named like `json`, `model_config` or `_private`.
+<!-- api: clientx.tools.Tool -->
+
+```py
+Tool(
+    *,
+    name: str,
+    description: str,
+    input_schema: dict[str, Any],
+    output_schema: dict[str, Any] | None,
+    read_only: bool,
+    destructive: bool,
+    idempotent: bool,
+    tags: tuple[str, ...],
+    kind: Literal["endpoint", "method"],
+    deprecated: str | None,
+    is_async: bool,
+)
+```
+
+An endpoint or `@tool` method described for a model, and called.
+
+`list_tools` makes them. ClientX doesn't act on the hints, `read_only`,
+`destructive` and `idempotent`. They're for choosing tools, and for
+frameworks that show them to a model.
+
+| Attribute | Description |
+|---|---|
+| `name` | The attribute path from the client, joined with `_`, such as `users_create`. |
+| `description` | Its docstring up to the first section, or else its method and path. |
+| `input_schema` | The JSON Schema of the arguments, one property per parameter, named as in the method. Each is described by its helper's `description=`, or by its `Args:` entry. |
+| `output_schema` | The JSON Schema of the result, or `None` for `-> None`. |
+| `read_only` | Calling it changes nothing. |
+| `destructive` | It can delete or overwrite what's there. `False` means it only adds. |
+| `idempotent` | Calling it again with the same arguments has no further effect. |
+| `tags` | Its tags, its resource's first, to choose tools by. |
+| `kind` | `"endpoint"`, or `"method"` for a `@tool` method. |
+| `deprecated` | The endpoint's `deprecated=` message, or `None`. The description starts with it too, so a model sees the replacement. |
+| `is_async` | It's `async def`, so it's called with `acall()`. |
+
+<!-- /api -->
+
+Call a tool with `call()`, or with `await tool.acall()` if it's `async def`:
+
+<!-- api: clientx.tools.Tool.call -->
+
+```py
+call(arguments: Mapping[str, Any] | None = None) -> Any
+```
+
+Call it with a model's arguments, and return JSON-ready data.
+
+It validates the arguments leniently, and passes only those the model
+gave.
+
+| Argument | Description |
+|---|---|
+| `arguments` | The model's arguments, by parameter name. |
+
+| Error | Raised |
+|---|---|
+| `ToolError` | If the arguments don't fit. |
+| `ToolError` | If a request can't be sent, or fails. |
+| `ToolError` | If a response doesn't fit the endpoint's annotation. |
+| `TypeError` | If it's `async def`. Use `acall()`. |
+
+<!-- /api -->
+
+<!-- api: clientx.tools.Tool.acall -->
+
+```py
+acall(arguments: Mapping[str, Any] | None = None) -> Any
+```
+
+Call an `async def` tool with a model's arguments, as `call()` does.
+
+| Argument | Description |
+|---|---|
+| `arguments` | The model's arguments, by parameter name. |
+
+| Error | Raised |
+|---|---|
+| `ToolError` | As for `call()`. |
+| `TypeError` | If it's a plain `def`. Use `call()`. |
+
+<!-- /api -->
+
+### `ToolOptions`
+
+<!-- api: clientx.tools.ToolOptions -->
+
+```py
+ToolOptions(
+    *,
+    read_only: bool | None = None,
+    destructive: bool | None = None,
+    idempotent: bool | None = None,
+)
+```
+
+Hints about what an endpoint does, for the tool `list_tools` makes.
+
+Pass it as a verb's `tool_options=`. A hint you set is used as it is,
+and one left as `None` comes from the HTTP method. Set the ones the method
+gets wrong, such as `read_only=True` for `POST /search`.
+
+| Attribute | Description |
+|---|---|
+| `read_only` | Calling it changes nothing. |
+| `destructive` | It can delete or overwrite what's there. `False` means it only adds. |
+| `idempotent` | Calling it again with the same arguments has no further effect. |
+
+<!-- /api -->
+
+A hint left as `None` comes from the HTTP method:
+
+| Method | `read_only` | `destructive` | `idempotent` |
+|---|---|---|---|
+| `GET`, `HEAD`, `OPTIONS` | Yes | No | Yes |
+| `PUT`, `DELETE` | No | Yes | Yes |
+| `PATCH` | No | Yes | No |
+| `POST` | No | No | No |
+
+Each hint is worked out on its own. So `read_only=False` on a `GET` leaves it idempotent.
+
+An endpoint whose hints end up read-only and destructive raises `DefinitionError` when it's decorated. See [Where each hint comes from](tools.md#where-each-hint-comes-from).
+
+### The `@tool` decorator
+
+<!-- api: clientx.tools.tool -->
+
+```py
+tool(
+    *,
+    read_only: bool = False,
+    destructive: bool = False,
+    idempotent: bool = False,
+    tags: Sequence[str] | None = None,
+) -> Callable[[F], F]
+```
+
+Make a method of a client, resource or tool set a tool.
+
+For a tool that isn't one endpoint, such as one that calls several and
+returns what a model needs in one call. `list_tools` lists it as it lists
+an endpoint. The method itself is returned unchanged.
+
+Its hints are `False` unless set, as there's no HTTP method to take them
+from. It's `def` on a `ClientX`, `Resource` or `ToolSet`, and `async def`
+on their async kinds.
+
+| Argument | Description |
+|---|---|
+| `read_only` | Calling it changes nothing. |
+| `destructive` | It can delete or overwrite what's there. |
+| `idempotent` | Calling it again with the same arguments has no further effect. |
+| `tags` | Labels to choose tools by. A resource's tags go in front. |
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If the method is an endpoint. Set an endpoint's hints with its verb's `tool_options=`. |
+| `DefinitionError` | If it has a private name. |
+| `DefinitionError` | If it has no docstring, or no return annotation. |
+| `DefinitionError` | If it returns `bytes`. |
+| `DefinitionError` | If it has no positional first parameter, or takes `*args` or `**kwargs`. |
+| `DefinitionError` | If it's read-only and destructive. |
+| `DefinitionError` | If an annotation holds a type variable. |
+| `DefinitionError` | If a parameter has a name a Pydantic model can't hold, such as `json`. |
+
+<!-- /api -->
 
 See [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints).
 
-`ToolSet` and `AsyncToolSet` are the bases for a class of `@tool` methods that isn't a client, such as tools that use several clients, which its own `__init__` takes. `list_tools` lists its `@tool` methods.
+### `ToolSet`
 
-- A `ToolSet`'s tools are `def` methods, and an `AsyncToolSet`'s `async def` methods.
-- An endpoint in its body, a mounted resource, a tool of the other kind, or a class that subclasses both kinds, or a client or resource too, raises `DefinitionError` when the class is defined.
+<!-- api: clientx.tools.ToolSet -->
+
+A class of `@tool` methods that isn't a client.
+
+For tools that use several clients, such as two APIs, or two instances of
+one. Write its `__init__` to take the clients, and give the tool set to
+`list_tools`. Its tools are `def` methods.
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If its body has an endpoint or a resource. There's no client to send through. |
+| `DefinitionError` | If it has an `async def` tool. Subclass `AsyncToolSet` for those. |
+| `DefinitionError` | If it subclasses `AsyncToolSet`, a client or a resource too. |
+
+<!-- /api -->
 
 See [Tools that use several clients](tools.md#tools-that-use-several-clients).
 
+### `AsyncToolSet`
+
+<!-- api: clientx.tools.AsyncToolSet -->
+
+A class of `async def` `@tool` methods that isn't a client.
+
+`ToolSet`'s async kind, for tools that use `AsyncClientX` clients.
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If its body has an endpoint or a resource. |
+| `DefinitionError` | If it has a plain `def` tool. |
+| `DefinitionError` | If it subclasses `ToolSet`, a client or a resource too. |
+
+<!-- /api -->
+
 ## `clientx.fastmcp`
 
-```py
-from clientx.fastmcp import fastmcp_tool
+Serving ClientX tools over MCP with FastMCP. It needs `pip install "clientx[fastmcp]"`.
 
+### `fastmcp_tool`
+
+<!-- api: clientx.fastmcp.fastmcp_tool -->
+
+```py
 fastmcp_tool(tool: Tool) -> fastmcp.tools.Tool
 ```
 
-Returns a FastMCP tool that calls a ClientX tool, for a `FastMCP` server's `tools=`, or `add_tool()`. It needs FastMCP: `pip install "clientx[fastmcp]"`.
+Return a FastMCP tool that calls `tool`, for a `FastMCP` server.
 
-- Its parameters are the tool's `input_schema`, as it is, and the tool validates the model's arguments.
-- A result that isn't an object is wrapped as `{"result": ...}`, as FastMCP wraps its own.
+Pass it to the server's `tools=`, or to `add_tool()`.
+
+- Its parameters are the tool's `input_schema`, as it is. The tool
+  validates the model's arguments.
+- A result that isn't an object is wrapped as `{"result": ...}`, as
+  FastMCP wraps its own.
 - The hints become MCP's annotations, and the tags FastMCP's.
-- A `ToolError`'s message reaches the model, and any other exception's only its type.
+- A `ToolError`'s message reaches the model. Another exception's type
+  does, without its message.
 - A sync client's tool runs in a worker thread.
+
+| Argument | Description |
+|---|---|
+| `tool` | A tool from `list_tools`. |
+
+<!-- /api -->
 
 See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp).
 

@@ -173,21 +173,23 @@ def expression(package: griffe.Module, source: str | griffe.Expr) -> str:
     """Write a type or a default, as a reader could write it.
 
     A private `type` alias, such as `Pagination`, becomes its value, and so
-    does a private constant, such as `DEFAULT_ALLOWED_METHODS`. Strings get
-    double quotes, as Ruff formats code.
+    does a private constant, such as `DEFAULT_ALLOWED_METHODS`. An import
+    renamed with `as`, such as `FastMCPTool`, becomes its real path. Strings
+    get double quotes, as Ruff formats code.
     """
     if isinstance(source, str):
         return quoted(source)
     out: list[str] = []
     for part in source.iterate(flat=True):
-        if isinstance(part, griffe.ExprName) and part.canonical_path.startswith("clientx._"):
-            # An import, such as httpx2's UseClientDefault, is an Alias here,
-            # and is left as it is.
-            target = package.get_member(part.canonical_path.removeprefix("clientx."))
-            if isinstance(target, griffe.TypeAlias | griffe.Attribute) and target.value is not None:
-                out.append(expression(package, target.value))
-                continue
-        out.append(str(part))
+        target = private(package, part)
+        # An import, such as httpx2's UseClientDefault, is an Alias here, and
+        # is left as it is.
+        if isinstance(target, griffe.TypeAlias | griffe.Attribute) and target.value is not None:
+            out.append(expression(package, target.value))
+        elif isinstance(part, griffe.ExprName) and renamed(part):
+            out.append(part.canonical_path)
+        else:
+            out.append(str(part))
     return quoted(HIDDEN.sub("", "".join(out)))
 
 
@@ -201,12 +203,15 @@ def typed_dict(package: griffe.Module, obj: griffe.Class, keys: list[griffe.Attr
 def merged(functions: list[griffe.Function], *, statement: bool) -> dict[str, list[griffe.Parameter]]:
     """Group the parameters of overloads by name, without `self` or `cls`.
 
-    A class statement's `**kwargs` is left out too.
+    A private parameter, such as `Tool`'s `_call`, is left out, and so is a
+    class statement's `**kwargs`.
     """
     parameters: dict[str, list[griffe.Parameter]] = {}
     for function in functions:
         for each in function.parameters:
-            if each.name in {"self", "cls"} or (statement and each.kind is griffe.ParameterKind.var_keyword):
+            if each.name in {"self", "cls"} or each.name.startswith("_"):
+                continue
+            if statement and each.kind is griffe.ParameterKind.var_keyword:
                 continue
             parameters.setdefault(each.name, []).append(each)
     return parameters
@@ -235,12 +240,29 @@ def private_class(package: griffe.Module, source: str | griffe.Expr) -> bool:
         return False
     public = {name for module in [package, *package.modules.values()] for name in map(str, module.exports or [])}
     return any(
-        isinstance(part, griffe.ExprName)
-        and part.canonical_path.startswith("clientx._")
-        and part.name not in public
-        and isinstance(package.get_member(part.canonical_path.removeprefix("clientx.")), griffe.Class)
+        isinstance(private(package, part), griffe.Class) and str(part) not in public
         for part in source.iterate(flat=True)
     )
+
+
+def renamed(name: griffe.ExprName) -> bool:
+    """Whether `name` is an import from outside clientx renamed with `as`."""
+    path = name.canonical_path
+    return not path.startswith("clientx") and path.rpartition(".")[2] != name.name
+
+
+def private(package: griffe.Module, part: str | griffe.Expr) -> griffe.Object | griffe.Alias | None:
+    """Return what `part` names in a private module, or `None`.
+
+    A type parameter, such as `tool`'s `F`, has a path such as
+    `clientx._tools.tool[F]`, which names no member.
+    """
+    if not isinstance(part, griffe.ExprName) or not part.canonical_path.startswith("clientx._"):
+        return None
+    try:
+        return package.get_member(part.canonical_path.removeprefix("clientx."))
+    except KeyError:
+        return None
 
 
 def union(annotations: list[str]) -> str:

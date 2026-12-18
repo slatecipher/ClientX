@@ -43,7 +43,22 @@ except ImportError as error:
 
 
 def fastmcp_tool(tool: Tool) -> FastMCPTool:
-    """Return a FastMCP tool that calls `tool`, for a `FastMCP` server."""
+    """Return a FastMCP tool that calls `tool`, for a `FastMCP` server.
+
+    Pass it to the server's `tools=`, or to `add_tool()`.
+
+    - Its parameters are the tool's `input_schema`, as it is. The tool
+      validates the model's arguments.
+    - A result that isn't an object is wrapped as `{"result": ...}`, as
+      FastMCP wraps its own.
+    - The hints become MCP's annotations, and the tags FastMCP's.
+    - A `ToolError`'s message reaches the model. Another exception's type
+      does, without its message.
+    - A sync client's tool runs in a worker thread.
+
+    Args:
+        tool: A tool from `list_tools`.
+    """
     return _ClientXTool.calling(tool)
 
 

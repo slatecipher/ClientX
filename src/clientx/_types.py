@@ -79,17 +79,9 @@ class Send:
 class ToolOptions:
     """Hints about what an endpoint does, for the tool `list_tools` makes.
 
-    Pass it to a verb decorator's `tool_options=`. Each hint is worked out on
-    its own: one you set is used as it is, and one left as `None` comes from
-    the HTTP method. `GET`, `HEAD` and `OPTIONS` are read-only,
-    `PUT`, `PATCH` and `DELETE` destructive, and `GET`, `HEAD`,
-    `OPTIONS`, `PUT` and `DELETE` idempotent. Set the ones the method gets
-    wrong, such as `read_only=True` for `POST /search`. Setting one hint
-    never changes another: `read_only=False` on a `GET` leaves it
-    idempotent unless `idempotent=False` is set too.
-
-    An endpoint can't be read-only and destructive: one whose hints, set or
-    from its method, say both raises `DefinitionError` when it's decorated.
+    Pass it as a verb's `tool_options=`. A hint you set is used as it is,
+    and one left as `None` comes from the HTTP method. Set the ones the method
+    gets wrong, such as `read_only=True` for `POST /search`.
 
     Attributes:
         read_only: Calling it changes nothing.
