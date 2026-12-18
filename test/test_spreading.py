@@ -9,7 +9,16 @@ from typing import Annotated, Any
 
 import httpx2
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, SkipValidation, computed_field, field_serializer, model_serializer
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    SkipValidation,
+    computed_field,
+    field_serializer,
+    model_serializer,
+)
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from clientx import ArgumentError, ClientX, DefinitionError, File, Form, Header, Json, Query, method
@@ -230,6 +239,11 @@ class OpenFilters(BaseModel):
             'but OpenFilters has extra="allow": its extra fields would be dropped',
             id="model that allows extra fields",
         ),
+        pytest.param(
+            Annotated[Paging, PlainSerializer(lambda _: [{}], return_type=list[dict[str, str]]), Query()],
+            "Parameter 'p' is marked Query(), so it goes to the query string, which takes a plain value",
+            id="type a serializer dumps to a list of objects",
+        ),
     ],
 )
 def test_each_spread_field_must_fit_its_part(annotation: Any, message: str) -> None:
@@ -345,6 +359,26 @@ def test_a_spread_model_sends_what_it_dumps(
     assert only_request(sent).url.query.decode() == query
 
 
+class Point(BaseModel):
+    x: float
+    y: float
+
+
+@dataclasses.dataclass
+class DataPoint:
+    x: float
+    y: float
+
+
+class TextPoint(BaseModel):
+    x: float
+    y: float
+
+    @model_serializer
+    def _as_text(self) -> str:
+        return f"{self.x},{self.y}"
+
+
 class Tags(BaseModel):
     names: list[str] = ["a"]
 
@@ -353,14 +387,59 @@ class Tags(BaseModel):
         return self.names
 
 
+def as_text(point: Point | DataPoint) -> str:
+    return f"{point.x},{point.y}"
+
+
+@pytest.mark.parametrize(
+    ("annotation", "value", "query"),
+    [
+        pytest.param(
+            Annotated[Point, PlainSerializer(as_text, return_type=str)],
+            Point(x=40.7, y=-74.0),
+            "near=40.7%2C-74.0",
+            id="a model with a serializer to a string",
+        ),
+        pytest.param(
+            Annotated[DataPoint, PlainSerializer(as_text, return_type=str)],
+            DataPoint(40.7, -74.0),
+            "near=40.7%2C-74.0",
+            id="a dataclass with a serializer to a string",
+        ),
+        pytest.param(TextPoint, TextPoint(x=40.7, y=-74.0), "near=40.7%2C-74.0", id="a model serializer to a string"),
+        pytest.param(Tags, Tags(names=["a", "b"]), "near=a&near=b", id="a model serializer to a list"),
+    ],
+)
+def test_a_type_a_serializer_dumps_to_values_isnt_spread(
+    annotation: Any, value: object, query: str, mock_transport: MockTransport
+) -> None:
+    class API(ClientX):
+        @method.get("/stores")
+        def nearby(self, near: Annotated[annotation, Query()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).nearby(value)
+    assert only_request(sent).url.query.decode() == query
+
+
+class AnyTags(BaseModel):
+    names: list[str] = ["a"]
+
+    # Any says nothing of what it dumps to, so the model is spread.
+    @model_serializer
+    def _as_list(self) -> Any:
+        return self.names
+
+
 def test_a_spread_model_that_doesnt_dump_to_a_mapping_raises_before_sending(mock_transport: MockTransport) -> None:
     class API(ClientX):
         @method.get("/items")
-        def find(self, tags: Annotated[Tags, Query()]) -> None: ...
+        def find(self, tags: Annotated[AnyTags, Query()]) -> None: ...
 
     sent: list[httpx2.Request] = []
-    with pytest.raises(ArgumentError, match=re.escape("Can't spread 'tags': it dumps to list, not a mapping")):
-        API(BASE_URL, transport=mock_transport(sent)).find(Tags())
+    message = "it dumps to list, not a mapping of keys to values. To send it as one value, give its serializer a "
+    with pytest.raises(ArgumentError, match=re.escape(message + "return type: return_type=list, or -> list.")):
+        API(BASE_URL, transport=mock_transport(sent)).find(AnyTags())
     assert sent == []
 
 

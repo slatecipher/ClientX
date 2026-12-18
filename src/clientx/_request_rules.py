@@ -27,12 +27,12 @@ builds its error next to it.
 - A value is judged by what it dumps to, from the model's serialization
   schema, so a serializer's `return_type` counts: a plain value dumps to a
   string, number or boolean. The query string and a form take a plain value
-  or a list of them, and headers a plain value. A spread model, dataclass or
-  mapping is spread into them, each field or value fitting the same way, but
-  a model with `extra="allow"` can't be: only its declared fields would be
-  sent. A
-  type whose dump can't be known, such as a class of your own without a
-  serializer, raises.
+  or a list of them, and headers a plain value. A model, dataclass or
+  mapping that dumps to an object is spread into them, each field or value
+  fitting the same way, but a model with `extra="allow"` can't be: only its
+  declared fields would be sent. One that a serializer dumps to anything
+  else is judged as one value. A type whose dump can't be known, such as a
+  class of your own without a serializer, raises.
 - A file (`File()`) is `bytes`, a binary file, or a `(filename,
   content[, content_type[, headers]])` tuple, or a list of them, never
   `str`. The raw body (`Body()`) is `str`, `bytes`, or a stream of
@@ -180,7 +180,7 @@ def check_request_model(
             or _find_file_or_body_error(name, field_info, argument, is_async=is_async)
         ):
             raise error
-        together.add(name, field_info, argument)
+        together.add(name, field_info, argument, field_schema)
 
     if error := together.find_error():
         raise error
@@ -202,13 +202,14 @@ class _Parameters:
     # Each key sent, as (argument, key, source), in parameter order.
     keys: list[tuple[HttpxArgument, str, str]] = field(default_factory=list[tuple[HttpxArgument, str, str]])
 
-    def add(self, name: str, field_info: FieldInfo, argument: HttpxArgument) -> None:
+    def add(self, name: str, field_info: FieldInfo, argument: HttpxArgument, field_schema: JsonSchemaValue) -> None:
         if argument in _BODY_KINDS:
             self.body_kinds[name] = _BODY_KINDS[argument]
         if argument is HttpxArgument.CONTENT:
             self.raw_bodies.append(name)
         if argument in _KEYED_ARGUMENTS:
-            self.keys.extend((argument, key, source) for key, source in _sent_keys(name, field_info, argument))
+            sent = _sent_keys(name, field_info, argument, field_schema)
+            self.keys.extend((argument, key, source) for key, source in sent)
 
     def find_error(self) -> DefinitionError | None:
         if len(set(self.body_kinds.values())) > 1:
@@ -372,7 +373,7 @@ def _find_value_error(
     """
     if argument not in _ACCEPTS or _send_of(field_info).json_part:
         return None
-    if is_spread(field_info, argument):
+    if is_spread(field_info, argument, field_schema):
         return _find_spread_field_error(name, field_info, argument, field_schema, defs)
     judged = _judge(
         field_schema, field_info.annotation, field_info.metadata, lists=argument is not HttpxArgument.HEADERS
@@ -621,14 +622,16 @@ def _several_raw_bodies_error(raw_bodies: list[str]) -> DefinitionError:
 
 
 # --- Keys ---------------------------------------------------------------------
-def _sent_keys(name: str, field_info: FieldInfo, argument: HttpxArgument) -> list[tuple[str, str]]:
+def _sent_keys(
+    name: str, field_info: FieldInfo, argument: HttpxArgument, field_schema: JsonSchemaValue
+) -> list[tuple[str, str]]:
     """Return each key a parameter is sent under, with where it comes from.
 
     A spread parameter sends each field of its type under its own key. A spread
     mapping, or a model with its own model serializer, has its keys only at
     the call, so none are known here.
     """
-    if not is_spread(field_info, argument):
+    if not is_spread(field_info, argument, field_schema):
         return [(sent_key(name, field_info.serialization_alias, argument), f"parameter {name!r}")]
     return [
         (key, f"field {attribute!r} of parameter {name!r}")

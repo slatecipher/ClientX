@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A model or dataclass marked `Query()`, `Header()` or `Form()` that a serializer dumps to a plain value, such as `Annotated[Point, PlainSerializer(str, return_type=str), Query()]`, is sent as one value. Before, it was spread a key per field, and every call raised `ArgumentError`. A serializer to a list sends a repeated key, and one to anything a query, header or form can't hold raises `DefinitionError` when the class is defined. See [Plain values](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#plain-values).
+
 ## [0.18.0] - 2026-12-17
 
 ### Added

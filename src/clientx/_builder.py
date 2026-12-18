@@ -288,17 +288,19 @@ def _text_values(route: FieldRoute, value: object) -> dict[str, str | list[str]]
     with its own model serializer, the dumped keys as they are.
 
     Raises:
-        ArgumentError: If a model's own serializer dumps it to something other
-            than a mapping, which can't be spread, or a header's name or value
-            isn't ASCII.
+        ArgumentError: If a serializer that doesn't say what it returns dumps
+            a spread value to something other than a mapping, or a header's
+            name or value isn't ASCII.
     """
     if route.spread_keys is None:
         pairs = [(route.key, value)]
     elif value is None:
         pairs = []
     elif not isinstance(value, dict):
+        dumped = type(value).__name__
         raise ArgumentError(
-            f"Can't spread {route.name!r}: it dumps to {type(value).__name__}, not a mapping of keys to values. "
+            f"Can't spread {route.name!r}: it dumps to {dumped}, not a mapping of keys to values. To send it as "
+            f"one value, give its serializer a return type: return_type={dumped}, or -> {dumped}. "
             "No request was sent.",
             parameter=route.name,
         )
