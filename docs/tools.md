@@ -1,6 +1,9 @@
 # AI Tools
 
-A ClientX client already describes each of its endpoints: its name, its docstring, and the types of its arguments and result. `clientx.tools` turns that into tools a model can call. `list_tools(client)` returns one `Tool` per endpoint, and `tool.call(arguments)` calls it with the arguments the model chose, through the client, with its base URL, auth and settings:
+`clientx.tools` turns a client's endpoints into tools a model can call. Each tool takes its name, description and schemas from the endpoint's declaration:
+
+- **`list_tools(client)`** returns one `Tool` per endpoint.
+- **`tool.call(arguments)`** calls the endpoint with the model's arguments. It goes through the client, with its base URL, auth and settings.
 
 <!-- docs_src/tools/list_tools.py -->
 ```python
@@ -52,29 +55,80 @@ except ToolError as error:
     print(error)  # users_create: the API answered 409 Conflict to POST /users: {"detail":"name taken"}
 ```
 
-`clientx.tools` doesn't depend on any AI library. Register the tools with the framework your model runs in, such as an MCP server: each tool has what a framework asks for (see [Using a framework](#using-a-framework)).
+`clientx.tools` doesn't depend on an AI library. Register the tools with the framework your model runs in, such as an MCP server: see [Using a framework](#using-a-framework).
 
 ## Which endpoints become tools
 
-Every endpoint on the client, and on the resources mounted on it, is a tool, except one that's private or that a model can't use well. `list_tools` leaves these out:
+Every endpoint on the client, and on its mounted resources, becomes a tool. `list_tools` leaves out an endpoint a model can't use:
 
-| The endpoint | Why it's left out | To make it a tool |
-|---|---|---|
-| Streams: `-> Iterator[...]`, `-> AsyncIterator[...]` or `stream=True` | A stream can be endless, and wouldn't fit in a model's context. | Add an endpoint that returns the data whole, or a page of it. |
-| Returns the raw `Response` | A response object isn't data a model can read. | Annotate what the API returns, such as a model or `dict[str, Any]`. |
-| Returns `bytes`, such as a file download | A model can't read binary data, and it often isn't text, so it wouldn't become JSON. | Annotate text as `str`. Keep a file download for your code. |
-| Has `include_in_tools=False` | You keep it from models, such as an export that holds credentials (see [Keeping an endpoint from a model](#keeping-an-endpoint-from-a-model)). | Remove `include_in_tools=False`. |
-| Takes an argument with no JSON form, such as a binary file (`BinaryIO`) | A model sends its arguments as JSON. | Keep it for your code: a model can't send a file. |
-| Takes an argument of your own type with a serializer but no validator, such as `Annotated[Point, PlainSerializer(str, return_type=str)]` | Pydantic can say what it sends, but not what a model should send in. | Add a validator that says what it takes: `PlainValidator(parse_point, json_schema_input_type=str)`. |
-| Has a private name, which starts with `_`, such as `_delete`, or is on a resource mounted under one | It's private in Python, so it's private from a model too: a method of yours can check something before calling it, and a model can't go around the check (see [Guarding an endpoint](#guarding-an-endpoint)). | Name it without the leading `_`. |
+- **It streams.** A stream can be endless, so it wouldn't fit in a model's context. Add an endpoint that returns the data whole, or a page of it.
+  - Streams: `-> Iterator[...]`, `-> AsyncIterator[...]`, `stream=True`.
+- **It returns the raw `Response`.** A model can't read a response object. Annotate what the API returns instead, such as a model or `dict[str, Any]`.
+- **It returns `bytes`.** Binary data often isn't text, so it can't become JSON. Annotate text as `str`, and keep a file download for your code.
+- **It takes an argument with no JSON form,** such as a `BinaryIO` file. A model sends its arguments as JSON, so it can't send a file.
+- **It takes a type of your own with a serializer but no validator.** Pydantic knows what it sends, but not what a model should send. See [Letting a model send a type of your own](#letting-a-model-send-a-type-of-your-own).
 
-An endpoint's second name in its class is the same endpoint, so it's listed once. A second name that isn't private is listed even when the first one is.
+`list_tools` also leaves out an endpoint you keep from a model: see [Keeping an endpoint from a model](#keeping-an-endpoint-from-a-model). To make a method of your own a tool, see [Tools that aren't endpoints](#tools-that-arent-endpoints).
 
-A method of your own becomes a tool too with `@tool`: see [Tools that aren't endpoints](#tools-that-arent-endpoints).
+> [!NOTE]
+> An endpoint with a second name in its class is listed once. A second name that isn't private is listed even when the first one is.
+
+### Letting a model send a type of your own
+
+An argument of your own type needs a validator as well as a serializer. The validator's `json_schema_input_type` tells the model what to send:
+
+<!-- docs_src/tools/own_type.py -->
+```python
+from typing import Annotated
+
+from clientx import ClientX, Query, method
+from clientx.tools import list_tools
+from pydantic import PlainSerializer, PlainValidator
+
+
+class Point:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __str__(self) -> str:
+        return f"{self.x},{self.y}"
+
+
+def parse_point(value: str | Point) -> Point:
+    """Take a `Point`, or a model's text, such as `40.7,-74.0`."""
+    if isinstance(value, Point):
+        return value
+    x, y = value.split(",")
+    return Point(float(x), float(y))
+
+
+class MapsAPI(ClientX, base_url="https://maps.example.com"):
+    @method.get("/stores")
+    def nearby_stores(
+        self,
+        near: Annotated[
+            Point,
+            PlainSerializer(str, return_type=str),
+            PlainValidator(parse_point, json_schema_input_type=str),
+            Query(),
+        ],
+    ) -> list[str]:
+        """List the stores near a point."""
+        ...
+
+
+api = MapsAPI()
+nearby_stores = list_tools(api)[0]
+print(nearby_stores.input_schema["properties"])  # {"near": {"type": "string"}}
+nearby_stores.call({"near": "40.7,-74.0"})  # GET /stores?near=40.7%2C-74.0
+```
+
+The validator gets a `Point` from a Python caller, and a string from a model, so it takes both.
 
 ### Keeping an endpoint from a model
 
-Some endpoints belong in your client's Python API but must never reach a model, such as one that exports a configuration holding credentials. Pass `include_in_tools=False` to the verb, and `list_tools` leaves the endpoint out, whatever its types:
+Some endpoints belong in your Python API but must never reach a model, such as an export that holds credentials. Pass `include_in_tools=False` to the verb, and `list_tools` leaves the endpoint out:
 
 <!-- docs_src/tools/include_in_tools.py -->
 ```python
@@ -101,47 +155,63 @@ api = RouterAPI()
 print([each.name for each in list_tools(api)])  # ['status']
 ```
 
-- **It's in the endpoint's definition,** so every app that serves your client's tools leaves the endpoint out. [Choosing tools](#choosing-tools) by tag is each app's own choice, and an app that forgets would offer it. A change to the endpoint's types can't make it a tool either.
-- **It only leaves an endpoint out.** The default, `True`, doesn't make a stream or a `-> Response` endpoint a tool.
-- **It can't be combined with `tool_options=`,** which raises `DefinitionError`: hints are for a tool, and the endpoint isn't one.
-- **A private name, such as `_config`, leaves an endpoint out too,** but marks it private for Python callers as well. Use a private name for an endpoint a [tool method guards](#guarding-an-endpoint), and `include_in_tools=False` for one your users call.
+A private name, such as `_config`, leaves an endpoint out too. Choose by who else calls it:
+
+- **`include_in_tools=False`** keeps the endpoint public in Python. Use it for an endpoint your users call.
+- **A private name** marks it private in Python too. Use it for an endpoint a [tool method guards](#guarding-an-endpoint).
+
+Both are in the endpoint's definition, so every app that serves your tools leaves the endpoint out. [Choosing tools](#choosing-tools) by tag is up to each app, and an app that forgets would offer it.
+
+> [!NOTE]
+> `include_in_tools=` only leaves an endpoint out: the default, `True`, doesn't make a stream a tool. Combined with `tool_options=`, it raises `DefinitionError`, since hints are for a tool.
 
 ## What a tool has
 
+A `Tool` holds what a framework needs to register it, and what you need to choose it:
+
 | Attribute | What it is |
 |---|---|
-| `name` | The endpoint's attribute path from the client, joined with `_`: `api.users.create` is `users_create`. |
-| `description` | The endpoint's docstring, up to its first section, such as `Args:`. Without a docstring, the method and path: `GET /users/{user_id}`. |
-| `input_schema` | The JSON Schema of the arguments: an object with one property per parameter, named as in the method, and `additionalProperties: false`, since a call rejects an argument the method doesn't have. |
-| `output_schema` | The JSON Schema of the result, from the return annotation, or `None` for `-> None`. |
-| `read_only`, `destructive`, `idempotent` | Hints about what it does: it changes nothing; it can delete or overwrite what's there; calling it again has no further effect. Each is set on its own: an endpoint's comes from its `tool_options=`, or else its HTTP method, and a tool method's from `@tool`, or else it's `False`. See [Hints](#hints). |
-| `tags` | The endpoint's tags, its resource's first (see [Tags](resources.md#tags)), to choose which tools to register by. |
+| `name` | The endpoint's path from the client, joined with `_`: `api.users.create` is `users_create`. |
+| `description` | The docstring, up to its first section. See [Descriptions](#descriptions). |
+| `input_schema` | The arguments' JSON Schema, with `additionalProperties: false`. |
+| `output_schema` | The result's JSON Schema, or `None` for `-> None`. |
+| `read_only`, `destructive`, `idempotent` | What calling it does. See [Hints](#hints). |
+| `tags` | The endpoint's tags, its resource's first. See [Choosing tools](#choosing-tools). |
 | `kind` | `"endpoint"`, or `"method"` for a [`@tool` method](#tools-that-arent-endpoints). |
-| `deprecated` | The endpoint's `deprecated=` message, or `None`. A deprecated endpoint is still a tool, and its description starts with `Deprecated:` and the message, so a model, or a client that shows only the first line, sees the replacement. |
-| `is_async` | The endpoint is `async def`, so the tool is called with `await tool.acall(arguments)` instead of `call()`. |
+| `deprecated` | The endpoint's `deprecated=` message, or `None`. |
+| `is_async` | `True` for an `async def` endpoint, which you call with `acall()`. |
+
+The [API reference](reference.md#clientxtools) gives each attribute's type.
 
 ## Descriptions
 
-A model chooses a tool and fills in its arguments from what the tool says, so the descriptions matter:
+A model chooses a tool and fills in its arguments from the descriptions. ClientX takes each one from your code:
 
-- **The tool's description** is the endpoint's docstring, up to its first section. Put what the endpoint does, and when to use it, in the summary and the paragraphs after it. A [deprecated](endpoints.md#deprecating-endpoints) endpoint's description starts with `Deprecated:` and its message, such as `Deprecated: Use get_user() instead.`, then a blank line and the docstring.
-- **An argument's description** is its helper's `description=`, such as `Query(description="...")`, or else its entry in the docstring's `Args:` section, which wins over a description its type gives, such as a model's docstring. A [Google-style](../CONTRIBUTING.md#docstrings) `Args:` section then serves a model, editors' hovers and `help()` at once.
-- **Models describe themselves.** A model's docstring and its fields' `Field(description="...")` are kept: in `input_schema` for an argument, and in `output_schema` for a result. So say what a response's fields mean there, such as which values a status takes. Pydantic leaves out a docstring written under a field unless the model sets `model_config = ConfigDict(use_attribute_docstrings=True)`.
-- **The schemas are compact.** Pydantic's `title` on every property and a union's `discriminator` are left out, since the variants are written in place and each one's tag says the same, a union's `oneOf` is written as `anyOf`, and a model or `type` alias is written in place rather than behind a `$ref`, unless it refers to itself. Pydantic writes `oneOf` for a discriminated union, and an open union's known variants match its fallback too, so a client that checks results against `oneOf`, as FastMCP does, would reject them. Constraints, such as `Query(ge=1)`, and defaults are kept.
+- **A tool's description** is the endpoint's docstring, up to its first section, such as `Args:`. Without a docstring, it's the method and path, such as `GET /users/{user_id}`.
+- **An argument's description** is its helper's `description=`, or else its entry in the docstring's `Args:` section.
+- **A model's description** is its docstring, and a field's is its `Field(description=...)`. Both schemas keep them, so say there what a response's fields mean.
+
+A [Google-style](../CONTRIBUTING.md#docstrings) `Args:` section serves a model, an editor's hover and `help()` at once.
+
+> [!NOTE]
+> - **A [deprecated](endpoints.md#deprecating-endpoints) endpoint's description** starts with `Deprecated:` and its message, then a blank line and the docstring.
+> - **An `Args:` entry wins** over a description the argument's type gives, such as a model's docstring.
+> - **Pydantic leaves out a docstring written under a field,** unless the model's `model_config` sets `use_attribute_docstrings=True`.
 
 ### Writing descriptions for a model
 
-A model has only the descriptions and the schema to go on, never the code, so write the docstring for a reader who can't see anything else:
+A model sees only the descriptions and the schema, never the code. So write the docstring for a reader who can't see anything else:
 
 - **Start with what the endpoint does,** in one line.
-- **In the paragraph after it, say when to use it,** rather than a similar endpoint, and what to expect: side effects, limits, paging, and errors such as a 404 for an unknown ID. Everything before the first section is the tool's description, so `Returns:`, `Raises:` and the other sections don't reach the model: keep nothing it needs there.
-- **In `Args:`, give each argument's format, unit and allowed values,** such as an ISO date, seconds, or a maximum.
-- **Let the types say what they can.** A `Literal` gives the model the allowed values as a list, and a constraint such as `Query(le=100)` gives it a limit.
-- **Markdown is fine,** such as `single backticks` and short lists. Avoid reStructuredText's ` ``double backticks`` ` and `::` blocks, which reach the model as they are.
+- **Then say when to use it,** rather than a similar endpoint. Say what to expect too: side effects, limits, paging, and errors such as a 404 for an unknown ID.
+- **Keep all of that before the first section.** `Returns:`, `Raises:` and the other sections don't reach the model.
+- **In `Args:`, give each argument's format, unit and allowed values,** such as an ISO date, seconds or a maximum.
+- **Let the types say what they can.** A `Literal` lists the allowed values, and a constraint such as `Query(le=100)` gives a limit.
+- **Use Markdown,** such as single backticks and short lists. reStructuredText's double backticks and `::` blocks reach the model as they are.
 
-Before, the model has to guess what `since` takes, which values `status` has, and how this tool differs from others:
+With this endpoint, the model has to guess what `since` takes, which values `status` has, and how the tool differs from others:
 
-```py
+```python no-check
 @method.get("/orders")
 def list_orders(
     self,
@@ -152,9 +222,9 @@ def list_orders(
     ...
 ```
 
-After, the description and the schema answer all three:
+With these changes, the description and the schema answer all three:
 
-```py
+```python no-check
 @method.get("/orders")
 def list_orders(
     self,
@@ -174,44 +244,92 @@ def list_orders(
     ...
 ```
 
+### What the schemas leave out
+
+ClientX trims Pydantic's schemas to what a model needs:
+
+- **No `title`** on each property.
+- **No `$ref`.** A model or `type` alias is written in place, unless it refers to itself.
+- **No `discriminator`.** Each variant is written in place, and its tag says the same.
+- **`anyOf` instead of `oneOf`.** An open union's known variants match its fallback too. So a client that checks results against `oneOf` would reject them, as FastMCP's does.
+
+Constraints, such as `Query(ge=1)`, and defaults are kept.
+
 ## Calling a tool
 
-`tool.call(arguments)` takes the arguments as a model sends them, a mapping from parameter names to JSON values, and returns the result as JSON-ready data, with a model dumped as Pydantic dumps it in JSON mode, by field name:
+`tool.call(arguments)` takes the arguments a model sent, as a mapping of names to JSON values. It returns JSON-ready data:
 
-- Arguments are named as in the method, not by a helper's `alias=`, which is the name sent to the API.
-- A model's fields are named as in Python too, in the arguments and in the result, and both schemas list them that way. ClientX still sends and reads the API's names: with `pet_id: int = Field(alias="petId")`, the model sees `pet_id` and the API `petId`.
-- They're validated leniently, as every call is: `"7"` fits an `int` (see [Validating arguments](requests.md#validating-arguments)). An endpoint's tool validates them with the endpoint's own request model, so a helper's `strict=True` applies, and an argument the endpoint doesn't have is rejected.
-- Only the arguments the model gave are passed, so the rest keep their defaults, as in a Python call: a JSON field left at `None` isn't sent as `null`.
-- A result's `None` fields come back as `null`, which costs the model tokens for each optional field the API left out. Mark such a field `Field(exclude_if=lambda v: v is None)` on the response model to leave it out of the result. It's left out of the model's own `model_dump()` too.
+- **Names are Python's.** Arguments are named as in the method, not by a helper's `alias=`. A model's fields are too, in the arguments, the result and both schemas. With `pet_id: int = Field(alias="petId")`, the model sees `pet_id`, and the API `petId`.
+- **Arguments are validated leniently,** as every call is, so `"7"` fits an `int`. A tool uses the endpoint's request model, so a helper's `strict=True` applies, and an argument the endpoint doesn't have is rejected. See [Validating arguments](requests.md#validating-arguments).
+- **Arguments the model leaves out keep their defaults,** as in a Python call. So a JSON field left at `None` isn't sent as `null`.
+- **A model in the result is dumped in JSON mode,** by field name.
 
-On an `AsyncClientX`, call tools with `await tool.acall(arguments)`. `call()` on an async tool, or `acall()` on a sync one, raises `TypeError`.
+On an `AsyncClientX`, call `await tool.acall(arguments)` instead. `call()` on an async tool raises `TypeError`, and so does `acall()` on a sync one.
+
+### Leaving `None` out of a result
+
+A result's `None` fields come back as `null`, and each one costs the model tokens. To leave a field out when it's `None`, mark it on the response model:
+
+```python no-check
+class Order(BaseModel):
+    id: int
+    note: str | None = Field(default=None, exclude_if=lambda v: v is None)
+```
+
+An order without a note then comes back as `{"id": 1}`. The model's own `model_dump()` leaves the field out too.
 
 ## Errors
 
-A call that fails raises `ToolError`, whose message is written for the model, so it can fix its arguments or report the problem. Its `tool` attribute names the tool, and the original error is its `__cause__`, for your logs:
+A failed call raises `ToolError`, with a message written for the model. Give the model the message, so it can fix its arguments or report the problem:
 
-| What went wrong | The message |
-|---|---|
-| The arguments don't fit | Each argument and its problem, with the type it got but not its value, without Pydantic's links: `The arguments don't fit users_search: limit: Input should be less than or equal to 100 (got int). Nothing was sent.` For a union of models, a discriminator keeps the message to the model meant (see [Validating arguments](requests.md#validating-arguments)). |
-| An argument can't be sent | The [`ArgumentError`](errors.md#argumenterror)'s message, such as an empty path value. |
-| A 4xx or 5xx response | The status, the method and path template, and the API's own answer, up to 2,000 characters: `users_create: the API answered 409 Conflict to POST /users: {"detail":"name taken"}` |
-| The request failed | The method, the path template and the kind of failure, such as `ConnectTimeout`. |
-| The response doesn't fit the return annotation | Each mismatch, without the response's values. |
+```python no-check
+try:
+    result = tool.call(arguments)
+except ToolError as error:
+    result = str(error)  # Send it back to the model as an error result.
+```
 
-A message never holds the host or the query string, which can carry credentials from the client's `params=`, nor an argument's value, which can be a credential too. Any other exception, such as a decoder's own, or the `RuntimeError` of a closed client, isn't a tool call's failure, and reaches you unchanged.
+`error.tool` names the tool. The original error is `error.__cause__`, for your logs.
+
+### What a message says
+
+Each message names the tool and what went wrong:
+
+- **The arguments don't fit.** It gives each argument's problem and the type it got:
+
+  ```text
+  The arguments don't fit users_search: limit: Input should be less than or equal to 100 (got int). Nothing was sent.
+  ```
+
+- **An argument can't be sent,** such as an empty path value. It gives the [`ArgumentError`](errors.md#argumenterror)'s message.
+- **The API answered with a 4xx or 5xx.** It gives the status, the method and path template, and up to 2,000 characters of the API's answer:
+
+  ```text
+  users_create: the API answered 409 Conflict to POST /users: {"detail":"name taken"}
+  ```
+
+- **The request failed.** It gives the method, the path template and the kind of failure, such as `ConnectTimeout`.
+- **The response doesn't fit the return annotation.** It gives each mismatch.
+
+A message never holds the host or the query string, which can carry credentials from the client's `params=`. It never holds an argument's or the response's values either, which can be credentials too.
+
+> [!NOTE]
+> - **Any other exception reaches you unchanged,** since it isn't a failed call. Examples are a decoder's own error and a closed client's `RuntimeError`.
+> - **For a union of models,** a discriminator keeps the message to the variant meant. See [Validating arguments](requests.md#validating-arguments).
 
 ## Using a framework
 
 Each framework registers tools its own way, but asks for the same things:
 
-- the tool's `name` and `description`;
-- its arguments' JSON Schema, `input_schema`, and for structured results, `output_schema`;
-- a handler that calls `tool.call(arguments)`, or `await tool.acall(arguments)`, and turns a `ToolError` into an error result with its message;
-- for MCP, the hints `read_only`, `destructive` and `idempotent`, as its `readOnlyHint`, `destructiveHint` and `idempotentHint`.
+- **A name and a description:** `name` and `description`.
+- **Schemas:** `input_schema`, and `output_schema` for a structured result.
+- **A handler** that calls the tool, and turns a `ToolError` into an error result. See [Errors](#errors).
+- **For MCP, the hints,** under MCP's names:
+  - `readOnlyHint`, `destructiveHint`, `idempotentHint`.
 
-`input_schema` is plain JSON Schema, which each of them takes as it is: only the definition around it differs. A tool's definition for each:
+`input_schema` is plain JSON Schema, so each framework takes it as it is. Only the definition around it differs:
 
-```py
+```python no-check
 # Anthropic's Messages API
 {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
 
@@ -230,15 +348,22 @@ Each framework registers tools its own way, but asks for the same things:
 }
 ```
 
-MCP's `outputSchema` must describe an object, so a tool whose result isn't one, such as a list, needs it wrapped, as `{"result": ...}`, if you give it one.
+For an MCP server, `clientx.fastmcp` does all of this: see [Serving tools with FastMCP](#serving-tools-with-fastmcp).
 
-Strict modes, which constrain the model's arguments to the schema exactly, have rules of their own: OpenAI's needs every property listed in `required`, with optional ones made nullable, and Anthropic's needs `additionalProperties: false`, which ClientX's schemas already have, and a `required` list. ClientX doesn't change its schemas for either, so adjust a schema before you turn a strict mode on.
+> [!NOTE]
+> MCP's `outputSchema` must describe an object. If you give one for a result that isn't an object, such as a list, wrap it as `{"result": ...}`.
 
-For an MCP server, `clientx.fastmcp` does all of this for [FastMCP](#serving-tools-with-fastmcp).
+### Turning on a strict mode
+
+A strict mode makes a model's arguments match the schema exactly. Each provider limits the schemas it takes, and ClientX doesn't change its schemas for them. Check a tool's schema against your provider's rules before you turn one on:
+
+- **Both need `additionalProperties: false` on every object.** ClientX sets it on the arguments' object, but not on a model argument's.
+- **OpenAI's** also needs every property listed in `required`, with optional ones made nullable.
+- **Anthropic's** doesn't take some constraints, such as the `maximum` that `Query(le=100)` gives. See its [JSON Schema limitations](https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations).
 
 ## Serving tools with FastMCP
 
-[FastMCP](https://gofastmcp.com) is a framework for MCP servers, built on the official MCP SDK. `fastmcp_tool(tool)` turns a ClientX tool into a FastMCP tool, so you can register the ones a model should use on your own server, next to tools of its own. It needs FastMCP, which the `fastmcp` extra installs:
+To serve tools over MCP, register them on a [FastMCP](https://gofastmcp.com) server with `fastmcp_tool(tool)`. The server can hold its own tools too. It needs the `fastmcp` extra:
 
 ```bash
 pip install "clientx[fastmcp]"
@@ -281,19 +406,30 @@ if __name__ == "__main__":
     server.run()  # Over stdio, by default.
 ```
 
-`product` and `shipping_days` are the server's tools. The server's name, transport, auth and everything else are FastMCP's: see [its docs](https://gofastmcp.com) for serving over HTTP, and [Serving many users](#serving-many-users) for whose credentials a shared client sends.
+The server's tools are `product` and `shipping_days`. Everything else, such as the transport and auth, is FastMCP's: see [its docs](https://gofastmcp.com) for serving over HTTP. For whose credentials a shared client sends, see [Serving many users](#serving-many-users).
 
-The FastMCP tool keeps what ClientX describes:
+### What the FastMCP tool keeps
 
-- **Schemas:** the tool's `input_schema` is what the model sees, as it is. FastMCP passes the model's arguments through, and the ClientX tool validates them as `call()` does: leniently, and passing only the arguments the model gave.
-- **Results:** a result goes back as structured content, and as text: a string as it is, anything else as JSON. MCP needs an output schema that describes an object, so a result that isn't one, such as a list, is wrapped as `{"result": ...}`, marked as FastMCP marks its own, so FastMCP's client unwraps it.
-- **Hints and tags:** `read_only`, `destructive` and `idempotent` become MCP's `readOnlyHint`, `destructiveHint` and `idempotentHint`, and the tool's tags become FastMCP's. In Python, FastMCP 4 names them `read_only_hint`, `destructive_hint` and `idempotent_hint` on the tool's `annotations`; its camelCase attributes are deprecated.
-- **Errors:** a `ToolError`'s message reaches the model, as the tool's error. Any other exception, such as a decoder's own, reaches it as a message that names only its type, such as `products failed unexpectedly (RuntimeError).`: FastMCP would otherwise show the exception's message, which can hold a URL or a credential. The original exception is the cause, for the server's logs.
-- **Sync clients:** a `ClientX` tool's `call()` runs in a worker thread, so it doesn't block the server. An `AsyncClientX` suits a server best: its calls run on the server's event loop.
+`fastmcp_tool` keeps what ClientX describes:
+
+- **Schemas:** the model sees `input_schema` as it is. The ClientX tool validates the arguments, as `call()` does.
+- **Results** go back as structured content, and as text. A result that isn't an object is wrapped as `{"result": ...}`, and FastMCP's client unwraps it.
+- **Hints and tags** become MCP's annotations and FastMCP's tags.
+- **Errors:** a `ToolError`'s message reaches the model. Any other exception reaches it only as its type, since its message can hold a URL or a credential. The original is the cause, for the server's logs:
+
+  ```text
+  product failed unexpectedly (RuntimeError).
+  ```
+
+- **Sync clients:** a `ClientX` tool runs in a worker thread, so it doesn't block the server. An `AsyncClientX` suits a server best: its calls run on the server's event loop.
+
+> [!NOTE]
+> In Python, FastMCP 4 names the hints in snake case, on the tool's `annotations`. Its camelCase attributes are deprecated.
+> - Names: `read_only_hint`, `destructive_hint`, `idempotent_hint`.
 
 ## Choosing tools
 
-A model can call any tool you register, so register only what it should use. To choose in the class itself, tag the endpoints a model should use, or a whole resource, and keep the tools with that tag:
+A model can call any tool you register, so register only what it should use. To choose in the class itself, tag the endpoints a model should use, or a whole resource. Then keep the tools with that tag:
 
 <!-- docs_src/tools/choosing_tools.py -->
 ```python
@@ -331,17 +467,23 @@ api = ShopAPI()
 tools = [tool for tool in list_tools(api) if "ai" in tool.tags]  # products_search, orders_retrieve
 ```
 
-`products_search` is a tool because its resource is tagged, and `orders_retrieve` because it's tagged itself. `orders_cancel` isn't tagged, so it's left out, and so is an endpoint added later to `Orders`, until you tag it.
+`products_search` is a tool because its resource is tagged, and `orders_retrieve` because it's tagged itself. `orders_cancel` isn't tagged, so it's left out. So is an endpoint added later to `Orders`, until you tag it.
 
-The hints are another way to choose, as in `[t for t in list_tools(api) if t.read_only]`: see [Hints](#hints).
+### Other ways to choose
 
-To serve only your [`@tool` methods](#tools-that-arent-endpoints), and none of the endpoints, keep the tools whose kind is `"method"`: `[t for t in list_tools(api) if t.kind == "method"]`.
+A tool's other attributes work as filters too:
 
-A deprecated endpoint is still a tool, with its message in `Tool.deprecated`. Leave it out with `[t for t in list_tools(api) if not t.deprecated]`, or keep it: its description tells the model what to use instead.
+```python no-check
+read_only = [t for t in list_tools(api) if t.read_only]  # See Hints.
+methods = [t for t in list_tools(api) if t.kind == "method"]  # Only your @tool methods.
+current = [t for t in list_tools(api) if not t.deprecated]
+```
+
+Keeping a deprecated endpoint is fine too: its description tells the model what to use instead.
 
 ## Hints
 
-Each tool has three hints about what it does. ClientX doesn't act on them: they're for choosing tools, and for frameworks that show them to a model, such as MCP's tool annotations.
+Each tool has three hints about what it does. Frameworks show them to a model, as MCP's tool annotations do, and you can [choose tools](#other-ways-to-choose) by them. ClientX doesn't act on them.
 
 | Hint | Means |
 |---|---|
@@ -351,10 +493,7 @@ Each tool has three hints about what it does. ClientX doesn't act on them: they'
 
 ### Where each hint comes from
 
-Each of an endpoint's hints is worked out on its own, when the endpoint is defined:
-
-1. **If its `tool_options=` sets the hint,** that's the hint's value.
-2. **If it leaves the hint out,** the value comes from the endpoint's HTTP method:
+ClientX works out each hint on its own, when the endpoint is defined. A hint set in the verb's `tool_options=` is used as it is. A hint left out comes from the HTTP method:
 
 | HTTP method | `read_only` | `destructive` | `idempotent` |
 |---|---|---|---|
@@ -364,16 +503,12 @@ Each of an endpoint's hints is worked out on its own, when the endpoint is defin
 | `PATCH` | `False` | `True` | `False` |
 | `DELETE` | `False` | `True` | `True` |
 
-So:
-
-- **An endpoint without `tool_options=`** takes all three hints from its method.
-- **An endpoint with `tool_options=`** takes from its method only the hints it leaves out. In `ToolOptions(read_only=True)`, `destructive` and `idempotent` still come from the method.
-- **Setting one hint never changes another.** `read_only=False` on a `GET` leaves it idempotent, as `GET` is: set `idempotent=False` too if calling it again has an effect.
+- **Setting one hint never changes another.** `read_only=False` on a `GET` leaves it idempotent, as `GET` is. Set `idempotent=False` too if calling it again has an effect.
 - **A [tool method](#tools-that-arent-endpoints) has no HTTP method,** so each hint it leaves out is `False`.
 
 ### Setting hints
 
-The HTTP method can be wrong: `POST /search` only reads, and some APIs change something on a `GET`. Set the hints it gets wrong with `tool_options=`:
+Set the hints an HTTP method gets wrong with `tool_options=`. For example, `POST /search` only reads, and some APIs change something on a `GET`:
 
 <!-- docs_src/tools/tool_options.py -->
 ```python
@@ -406,10 +541,12 @@ Each tool ends up with these hints:
 | `search` (`POST`) | `True`, set | `False`, from `POST` | `True`, set |
 | `add_to_cart` (`GET`) | `False`, set | `False`, from `GET` | `False`, set |
 
-- `search` only reads, and calling it again changes nothing, so it sets `read_only` and `idempotent`. It leaves out `destructive`, so `POST` gives `False`.
-- `add_to_cart` changes the cart, so it sets `read_only=False`. It sets `idempotent=False` too: left out, it would come from `GET`, which is idempotent, and a framework could retry the call and add the product twice. It leaves out `destructive`, so `GET` gives `False`, which is right: it only adds.
-- An endpoint can't be read-only and destructive. The check runs on the hints it ends up with, set or from its method, so `ToolOptions(destructive=True)` on a `GET` raises `DefinitionError` when its class is defined: `read_only` comes from `GET`. Set `read_only=False` with it.
-- A hint belongs to the endpoint, not to one call. An endpoint that reads or writes depending on an argument, such as `GET /api?action=...`, needs the hints of its riskiest call.
+- **`search`** only reads, and calling it again changes nothing. So it sets `read_only` and `idempotent`, and `POST` gives `destructive=False`.
+- **`add_to_cart`** changes the cart, so it sets `read_only=False`. It sets `idempotent=False` too: from `GET`, it would be `True`, and a framework could retry the call and add the product twice. `GET` gives `destructive=False`, which is right, since it only adds.
+
+> [!NOTE]
+> - **An endpoint can't be read-only and destructive.** The check uses the hints it ends up with, so `ToolOptions(destructive=True)` on a `GET` raises `DefinitionError`. Set `read_only=False` with it.
+> - **A hint belongs to the endpoint, not to one call.** An endpoint that reads or writes by an argument, such as `GET /api?action=...`, needs its riskiest call's hints.
 
 ## Tools that aren't endpoints
 
