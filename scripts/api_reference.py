@@ -13,6 +13,8 @@ as tables. griffe reads the source without importing it.
 
 - **A class** shows its `__init__`'s signature, then the class's docstring,
   then the sections of `__init__`'s.
+- **A `TypedDict`** shows its class body, then its docstring, then each key's
+  docstring in a table.
 - **An instance of a class with `__call__`,** such as `method.get`, shows
   `__call__`, named as it's used.
 - **Overloads** show each parameter once, with its types from every
@@ -23,6 +25,10 @@ as tables. griffe reads the source without importing it.
   its value, since a reader can't import it. A private class, such as
   `HttpxClientOptions`, is left out, and its argument's entry says what it
   takes.
+
+A block can name several objects, as `<!-- api: clientx.Url clientx.Query -->`
+does. It shows them as a table of their docstrings, such as the request
+helpers, whose docstrings follow their assignments.
 """
 
 import re
@@ -33,7 +39,7 @@ import griffe
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "docs" / "reference.md"
 
-BLOCK = re.compile(r"(<!-- api: (?P<path>[\w.]+) -->\n).*?(<!-- /api -->)", re.DOTALL)
+BLOCK = re.compile(r"(<!-- api: (?P<paths>[\w.]+(?: [\w.]+)*) -->\n).*?(<!-- /api -->)", re.DOTALL)
 
 # httpx2's sentinel class: httpx2 exports its value, `USE_CLIENT_DEFAULT`, which
 # the default shows, but not the class.
@@ -64,7 +70,7 @@ def load() -> griffe.Module:
 def generated(text: str, package: griffe.Module | None = None) -> str:
     """Return `text` with each generated block written from the docstrings."""
     package = package or load()
-    return BLOCK.sub(lambda match: f"{match[1]}\n{render(package, match['path'])}\n\n{match[3]}", text)
+    return BLOCK.sub(lambda match: f"{match[1]}\n{block(package, match['paths'].split())}\n\n{match[3]}", text)
 
 
 # --- Objects ----------------------------------------------------------------
@@ -76,9 +82,21 @@ def find(package: griffe.Module, path: str) -> griffe.Object:
     return member.final_target if isinstance(member, griffe.Alias) else member
 
 
+def block(package: griffe.Module, paths: list[str]) -> str:
+    """Show one object, or several as a table of their docstrings."""
+    if len(paths) == 1:
+        return render(package, paths[0])
+    rows = [(f"`{obj.name}`", docstring(obj)) for obj in (find(package, path) for path in paths)]
+    return table(("Name", "Description"), rows)
+
+
 def render(package: griffe.Module, path: str) -> str:
     """Raise `ValueError` if `path` names something this can't show."""
     obj = find(package, path)
+    if isinstance(obj, griffe.Class) and "TypedDict" in map(str, obj.bases):
+        keys = [member for member in obj.members.values() if isinstance(member, griffe.Attribute)]
+        rows = [(f"`{key.name}`", docstring(key)) for key in keys]
+        return join(typed_dict(package, obj, keys), sections(obj.docstring), table(("Key", "Description"), rows))
     if isinstance(obj, griffe.Class):
         init = obj.members.get("__init__")
         if not isinstance(init, griffe.Function):
@@ -98,6 +116,13 @@ def render(package: griffe.Module, path: str) -> str:
             name = f"{obj.parent.name}.{obj.name}" if obj.parent else obj.name
             return join(signature(package, name, call.overloads or [call]), sections(call.docstring))
     raise ValueError(f"Can't show {path}: it isn't a class, a function, or an instance of a class with `__call__`.")
+
+
+def docstring(obj: griffe.Object) -> str:
+    """Raise `ValueError` if `obj` has no docstring."""
+    if obj.docstring is None:
+        raise ValueError(f"Can't show {obj.path}: it has no docstring.")
+    return obj.docstring.value
 
 
 def join(*parts: str) -> str:
@@ -162,6 +187,13 @@ def expression(package: griffe.Module, source: str | griffe.Expr) -> str:
                 continue
         out.append(str(part))
     return quoted(HIDDEN.sub("", "".join(out)))
+
+
+def typed_dict(package: griffe.Module, obj: griffe.Class, keys: list[griffe.Attribute]) -> str:
+    """Write a `TypedDict`'s class statement and its keys."""
+    bases = [*map(str, obj.bases), *(f"{name}={value}" for name, value in obj.keywords.items())]
+    lines = [f"    {key.name}: {expression(package, key.annotation or 'Any')}" for key in keys]
+    return "\n".join([f"```py\nclass {obj.name}({', '.join(bases)}):", *lines, "```"])
 
 
 def merged(functions: list[griffe.Function], *, statement: bool) -> dict[str, list[griffe.Parameter]]:

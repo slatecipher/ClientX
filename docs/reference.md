@@ -19,8 +19,8 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`, and [`websocket`](#methodwebsocket). |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
-| [`DumpOptions`](#method) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
-| [`WebSocketOptions`](#methodwebsocket) | The session options of a WebSocket endpoint, through `method.websocket`'s `websocket_options=`. |
+| [`DumpOptions`](#dumpoptions) | Options for how an endpoint's values are dumped, through its verb's `dump_options=`. |
+| [`WebSocketOptions`](#websocketoptions) | The session options of a WebSocket endpoint, through `method.websocket`'s `websocket_options=`. |
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
 | [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
@@ -340,6 +340,15 @@ See [Defining endpoints](endpoints.md) and [Responses](responses.md).
 
 ## `method.websocket`
 
+The decorator for a WebSocket endpoint, whose call opens a session. It needs `pip install 'clientx[ws]'`.
+
+- **On a `ClientX` or `Resource`,** a `def` method annotated `-> WebSocketSession`.
+- **On an `AsyncClientX` or `AsyncResource`,** an `async def` method annotated `-> AsyncWebSocketSession`.
+
+Both types are from `httpx2.websockets`.
+
+<!-- api: clientx.method.websocket -->
+
 ```py
 method.websocket(
     path: str = "",
@@ -347,76 +356,190 @@ method.websocket(
     deprecated: str | None = None,
     tags: Sequence[str] | None = None,
     headers: Mapping[str, str] | None = None,
-    timeout: float | Timeout | None = ...,  # the client's
+    timeout: Timeout | float | None = USE_CLIENT_DEFAULT,
     websocket_options: WebSocketOptions | None = None,
 )
 ```
 
-Decorates a method annotated `-> WebSocketSession` on a `ClientX` or `Resource`, or an `async def` method annotated `-> AsyncWebSocketSession` on an `AsyncClientX` or `AsyncResource`, both from `httpx2.websockets`, and turns it into an endpoint whose call opens a WebSocket session. The call returns a context manager for the session, used as `with api.room(...) as ws:`, or `async with api.room(...) as ws:` without `await`. It needs `pip install 'clientx[ws]'`.
+Return the decorator that turns a method into a WebSocket endpoint.
 
-| Argument | Default | Effect |
-|---|---|---|
-| `path` | `""` | The handshake's path template, as for the other verbs. |
-| `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
-| `tags` | none | Labels that group endpoints, each kept once. |
-| `headers` | none | Headers sent with the handshake, merged as for the other verbs. |
-| `timeout` | the client's | The handshake's timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
-| `websocket_options` | none | A `WebSocketOptions`, a `TypedDict` of the session options of httpx2's `websocket()`: `subprotocols`, `max_message_size_bytes`, `queue_size`, `keepalive_ping_interval_seconds` and `keepalive_ping_timeout_seconds`. A key left out keeps httpx2's default. |
+| Argument | Description |
+|---|---|
+| `path` | The handshake's path, such as `"/rooms/{room_id}"`. Each `{name}` takes the parameter of that name. A resource's prefix goes in front. |
+| `deprecated` | The message of a `DeprecationWarning` each call emits. |
+| `tags` | Labels that group endpoints, each kept once. A resource's tags go in front. |
+| `headers` | Headers sent with the handshake, over the resource's and the client's. A `Header()` argument goes over them. |
+| `timeout` | The handshake's timeout, in seconds or as an `httpx2.Timeout`. The default is the client's, and `None` turns it off. |
+| `websocket_options` | The session's options, as `WebSocketOptions` describes. |
 
-The method's parameters fill the path, `Query()` and `Header()`. The handshake has no body, so `Json()`, `Body()`, `Form()` and `File()` raise `DefinitionError`. A WebSocket endpoint isn't an AI tool. See [WebSockets](endpoints.md#websockets).
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If the method isn't annotated `-> WebSocketSession`, or `-> AsyncWebSocketSession` for an `async def`. |
+| `DefinitionError` | If `headers` holds a header a client class's `headers=` refuses. |
+| `DefinitionError` | If a parameter is marked `Json()`, `Body()`, `Form()` or `File()`. The handshake has no body. |
+| `ImportError` | If wsproto isn't installed. It comes with `clientx[ws]`. |
+
+<!-- /api -->
+
+A call returns a context manager for the session. On an async client, use it with `async with`, without `await`:
+
+```py
+async with api.room("lobby") as ws:
+    await ws.send_text("hi")
+```
+
+The method's parameters fill the path, `Query()` and `Header()`. A WebSocket endpoint isn't an AI tool. See [WebSockets](endpoints.md#websockets).
+
+## `WebSocketOptions`
+
+<!-- api: clientx.WebSocketOptions -->
+
+```py
+class WebSocketOptions(TypedDict, total=False):
+    subprotocols: list[str] | None
+    max_message_size_bytes: int
+    queue_size: int
+    keepalive_ping_interval_seconds: float | None
+    keepalive_ping_timeout_seconds: float | None
+```
+
+Options for a WebSocket endpoint's session, from httpx2's `websocket`.
+
+A key left out keeps httpx2's default.
+
+| Key | Description |
+|---|---|
+| `subprotocols` | The subprotocols to offer the server, such as `graphql-transport-ws`. |
+| `max_message_size_bytes` | The largest message to accept. |
+| `queue_size` | How many received messages to hold before the reader waits. |
+| `keepalive_ping_interval_seconds` | How often to ping the server. `None` turns pings off. |
+| `keepalive_ping_timeout_seconds` | How long to wait for a ping's answer before closing. |
+
+<!-- /api -->
+
+Pass it as [`method.websocket`](#methodwebsocket)'s `websocket_options=`.
 
 ## Request helpers
 
+Each helper says where a parameter's value goes. Put it in the parameter's outermost `Annotated`:
+
 ```py
-Url(**field_arguments)
-Query(**field_arguments)
-Header(**field_arguments)
-Json(**field_arguments)
-Body(**field_arguments)
-Form(**field_arguments)
-File(**field_arguments)
+user_id: Annotated[int, Query(alias="userId")]
 ```
 
-Each helper takes exactly the arguments of [`pydantic.Field`](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field), and marks where a parameter's value goes. Every parameter needs a helper, except one named like a path placeholder, which fills it.
+Every parameter needs one, except one named like a path placeholder, which fills it.
 
-- Put it in the parameter's outermost `Annotated`: `user_id: Annotated[int, Query(alias="userId")]`.
-- ClientX reads `alias=`, the name the value is sent under.
-- A default goes after `=`, not inside the helper: `page: Annotated[int, Query()] = 1`, not `Query(default=1)`.
-- A `default_factory` goes inside the helper, with `= None` after: `tags: Annotated[list[str] | None, Json(default_factory=list)] = None` sends `[]` when the call leaves `tags` out.
-- Each call's arguments are validated against their annotations, a helper's constraints included, before anything is sent (see [Validating arguments](requests.md#validating-arguments)).
+<!-- api: clientx.Url clientx.Query clientx.Header clientx.Json clientx.Body clientx.Form clientx.File -->
 
-| Helper | Sends the value as | It takes |
-|---|---|---|
-| `Url()` | a path placeholder's value | a plain value |
-| `Query()` | a query parameter | a plain value, a list of them, or a model, dataclass or mapping to spread |
-| `Header()` | a header | a plain value, or a model, dataclass or mapping to spread |
-| `Json()` | the JSON body, or one of its fields | anything Pydantic can serialize |
-| `Body()` | the raw body | `str`, `bytes`, or a stream of `bytes` |
-| `Form()` | a form field | a plain value, a list of them, or a model, dataclass or mapping to spread |
-| `File()` | a file in a multipart form | `bytes`, a binary file, a `(filename, content[, content_type[, headers]])` tuple, or a list of them |
+| Name | Description |
+|---|---|
+| `Url` | Mark a path parameter, for example to describe it. It's optional: a parameter fills the placeholder of its name without it. It takes a plain value. |
+| `Query` | Send the value as a query parameter. It takes a plain value, a list of them, or a model, dataclass or mapping, whose fields it spreads. |
+| `Header` | Send the value as a header. It takes a plain value, or a model, dataclass or mapping, whose fields it spreads. |
+| `Json` | Send the value as the JSON body, or as one of its fields. A lone `Json()` parameter is the whole body. With several, each is a field. It takes anything Pydantic can serialize. |
+| `Body` | Send the value as the raw body. It takes `str`, `bytes`, or a stream of `bytes`. |
+| `Form` | Send the value as a form field. It takes a plain value, a list of them, or a model, dataclass or mapping, whose fields it spreads. |
+| `File` | Send the value as a file in a multipart form. It takes `bytes`, a binary file, a `(filename, content)` tuple, or a list of them. The tuple can add a content type, then headers. |
 
-A [plain value](requests.md#plain-values) is one Pydantic dumps to a single string, number or boolean: a `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal` or `bytes`, a `Literal` of those, a `NewType` of one, or a type whose serializer dumps it to one.
+<!-- /api -->
 
-A `File()` or `Body()` whose type holds a binary file, a stream or `Any` needs Pydantic's `SkipValidation` in its annotation; `str`, `bytes`, and file tuples and lists of them need none. See [Building requests](requests.md).
+A [plain value](requests.md#plain-values) is one Pydantic dumps to a single string, number or boolean. See [Building requests](requests.md).
+
+### A helper's arguments
+
+Each helper takes exactly [`pydantic.Field`'s arguments](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field). Each call's arguments are validated by them before anything is sent. See [Validating arguments](requests.md#validating-arguments).
+
+- **`alias`** is the name the value is sent under.
+- **A default** goes after `=`. Inside the helper, it raises `DefinitionError`:
+
+  ```py
+  page: Annotated[int, Query()] = 1
+  ```
+
+- **A `default_factory`** goes inside the helper, with `= None` after. This sends `[]` when the call leaves `tags` out:
+
+  ```py
+  tags: Annotated[list[str] | None, Json(default_factory=list)] = None
+  ```
+
+### Sending a file or a stream
+
+A `File()` or `Body()` whose type holds a binary file, a stream or `Any` needs Pydantic's `SkipValidation`. Without it, the class raises `DefinitionError`:
+
+```py
+upload: Annotated[SkipValidation[BinaryIO], File()]
+```
+
+`str`, `bytes`, and file tuples and lists of them need none.
 
 ## `Send`
 
+<!-- api: clientx.Send -->
+
 ```py
-Send(
-    *,
-    embed: bool | None = None,
-    json_part: bool | None = None,
-)
+Send(*, embed: bool | None = None, json_part: bool | None = None)
 ```
 
-Options that change how a parameter is sent. Put it next to the helper, in the parameter's outermost `Annotated`: `ids: Annotated[list[str], Json(), Send(embed=True)]`. With several, the last one wins whole.
+Options that change how a parameter is sent.
 
-| Option | Effect |
+The helper says where a value goes, and `Send` says how. Put it next to
+the helper, in the parameter's outermost `Annotated`:
+
+```py
+ids: Annotated[list[str], Json(), Send(embed=True)]
+```
+
+With several, the last one wins whole. So one on the parameter replaces
+one from a `type` alias.
+
+| Attribute | Description |
 |---|---|
-| `embed` | Sends a lone JSON parameter under its name, as a field of a JSON object, instead of as the whole body. |
-| `json_part` | Sends a `Form()` parameter's value as a JSON part of a multipart form. |
+| `embed` | Send a lone `Json()` parameter as a field of a JSON object, under its alias or name, rather than as the whole body. On another parameter it does nothing. |
+| `json_part` | Send a `Form()` parameter's value as a JSON part of a multipart form. On another parameter it does nothing. |
 
-`embed` works with `Json()`, and `json_part` with `Form()`; on another helper, an option does nothing. A `Send` on a path parameter raises `DefinitionError` when the class is defined. To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
+<!-- /api -->
+
+These raise `DefinitionError` when the class is defined:
+
+- **A `Send` on a path parameter.** The value always goes in the path.
+- **A `Send` inside the parameter's type,** such as in `list[Annotated[str, Send(...)]]`.
+- **A `Send` on a model's field.** Put it on the parameter.
+
+To leave a value out, use Pydantic's `exclude_if` on the helper. See [Send](requests.md#send).
+
+## `DumpOptions`
+
+<!-- api: clientx.DumpOptions -->
+
+```py
+class DumpOptions(TypedDict, total=False):
+    exclude_unset: bool
+    exclude_none: bool
+    exclude_defaults: bool
+    context: Any | None
+```
+
+Options for dumping an endpoint's values, from `BaseModel.model_dump`.
+
+The endpoint's parameters are fields too, so each option applies to them,
+as well as to a model value's fields. ClientX sets the other options
+itself, such as `by_alias`.
+
+| Key | Description |
+|---|---|
+| `exclude_unset` | Leave out what the caller didn't set, even if it has a default. |
+| `exclude_none` | Leave out what's `None`. |
+| `exclude_defaults` | Leave out what equals its default. |
+| `context` | Extra context for Pydantic's serializers. |
+
+<!-- /api -->
+
+Pass it as a verb's `dump_options=`, such as `DumpOptions(exclude_none=True)`.
+
+A path parameter must always be sent. So with a default, it raises `DefinitionError` with `exclude_unset` or `exclude_defaults`.
+
+> [!TIP]
+> A subclass's extra fields are left out, as Pydantic dumps by the annotation. To send them, annotate the parameter `SerializeAsAny[Base]`.
 
 ## `Retry`
 

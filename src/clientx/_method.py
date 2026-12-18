@@ -294,17 +294,30 @@ class WebSocketMethod:
         """Return the decorator that turns a method into a WebSocket endpoint.
 
         Args:
-            path: The path of the handshake, which may have placeholders, as in
-                `"/rooms/{room_id}"`.
+            path: The handshake's path, such as `"/rooms/{room_id}"`. Each
+                `{name}` takes the parameter of that name. A resource's prefix
+                goes in front.
             deprecated: The message of a `DeprecationWarning` each call emits.
             tags: Labels that group endpoints, each kept once. A resource's tags
                 go in front.
-            headers: Headers sent with the handshake, merged over the
-                resource's and the client's, under a `Header()` argument
-                passed on the call.
-            timeout: The handshake's timeout, as httpx2 takes it: the default
-                uses the client's, and `None` turns it off.
-            websocket_options: The session's options; see `WebSocketOptions`.
+            headers: Headers sent with the handshake, over the resource's and
+                the client's. A `Header()` argument goes over them.
+            timeout: The handshake's timeout, in seconds or as an
+                `httpx2.Timeout`. The default is the client's, and `None` turns
+                it off.
+            websocket_options: The session's options, as `WebSocketOptions`
+                describes.
+
+        Raises:
+            DefinitionError: If the method isn't annotated
+                `-> WebSocketSession`, or `-> AsyncWebSocketSession` for an
+                `async def`.
+            DefinitionError: If `headers` holds a header a client class's
+                `headers=` refuses.
+            DefinitionError: If a parameter is marked `Json()`, `Body()`,
+                `Form()` or `File()`. The handshake has no body.
+            ImportError: If wsproto isn't installed. It comes with
+                `clientx[ws]`.
         """
         path = _checked_path("WEBSOCKET", path)
 
