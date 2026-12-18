@@ -33,6 +33,8 @@ class ShopAPI(ClientX, base_url="https://api.shop.example.com"):
         ...
 
 
-# One client for every user. Its jar refuses cookies, which it would otherwise
-# send on every user's requests.
-api = ShopAPI(auth=CurrentUserAuth(), cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])))
+# One client and one connection pool, for every user. A client keeps the
+# cookies responses set and sends them on later requests, whoever makes them,
+# so this jar refuses every cookie.
+no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+api = ShopAPI(auth=CurrentUserAuth(), cookies=no_cookies)
