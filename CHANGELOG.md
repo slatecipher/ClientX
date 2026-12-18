@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-18
+
 ### Fixed
 
 - A model or dataclass marked `Query()`, `Header()` or `Form()` that a serializer dumps to a plain value, such as `Annotated[Point, PlainSerializer(str, return_type=str), Query()]`, is sent as one value. Before, it was spread a key per field, and every call raised `ArgumentError`. A serializer to a list sends a repeated key, and one to anything a query, header or form can't hold raises `DefinitionError` when the class is defined. See [Plain values](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#plain-values).
@@ -230,7 +232,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/slatecipher/ClientX/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/slatecipher/ClientX/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/slatecipher/ClientX/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/slatecipher/ClientX/compare/v0.15.0...v0.16.0
