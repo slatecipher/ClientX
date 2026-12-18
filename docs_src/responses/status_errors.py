@@ -1,5 +1,4 @@
-import httpx2
-from clientx import ClientX, method
+from clientx import ClientX, StatusError, method
 from pydantic import BaseModel
 
 
@@ -16,5 +15,5 @@ class UsersAPI(ClientX):
 with UsersAPI("https://api.example.com") as api:
     try:
         api.get_user(1000)
-    except httpx2.HTTPStatusError as error:
+    except StatusError as error:
         print(error.response.status_code, error.response.json())  # for example: 404 {'detail': 'Not found'}

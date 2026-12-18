@@ -13,9 +13,7 @@ class Order(BaseModel):
 
 class ShopAPI(ClientX):
     @method.get("/orders", paginate=Cursor(param="after", next="meta.next_cursor"))
-    def orders(
-        self, limit: Annotated[int, Query()] = 100, after: Annotated[str | None, Query()] = None
-    ) -> Iterator[Order]:
+    def orders(self, limit: Annotated[int, Query()] = 100) -> Iterator[Order]:
         """List orders, oldest first."""
         ...
 
