@@ -13,18 +13,20 @@ when the class is defined:
   is spread, a key per field (`is_spread`, `spread_keys`), unless its schema
   says it dumps to something else, as a serializer to a string does. Then
   it's judged as one value. A value's key is its alias, or else its name, a
-  header's `_` sent as `-` (`sent_key`).
+  header's `_` sent as `-` (`sent_key`). A mapping, or a type whose
+  serializer decides its keys (`dumps_own_keys`), sends the keys it dumps.
 """
 
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any, cast, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PlainSerializer, WrapSerializer
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue, JsonSchemaWarningKind
 from pydantic_core import core_schema
 
 from clientx._annotations import class_of, fields_of, has_fields, has_model_serializer, union_arms
+from clientx._signature import unwrap_annotated
 from clientx._types import HttpxArgument, Send
 
 # The key _MarkUnknown puts in the schema of a type pydantic can't describe.
@@ -161,13 +163,26 @@ def spread_keys(field_info: FieldInfo, argument: HttpxArgument) -> tuple[tuple[s
     """Return each field of a spread parameter's type, with its key.
 
     The pairs are `(attribute, key)`, computed fields included. A mapping, or
-    a model with its own model serializer, has its keys only at the call:
+    a type whose serializer decides its keys, has its keys only at the call:
     `None`, and what it dumps is sent under its own keys.
     """
     cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
-    if issubclass(cls, Mapping) or has_model_serializer(cls):
+    if issubclass(cls, Mapping) or dumps_own_keys(field_info):
         return None
     return tuple((attribute, sent_key(attribute, alias, argument)) for attribute, (_, alias) in fields_of(cls).items())
+
+
+def dumps_own_keys(field_info: FieldInfo) -> bool:
+    """Return whether a spread parameter's serializer decides its keys.
+
+    That's a model with its own model serializer, or a `PlainSerializer` or
+    `WrapSerializer` on the parameter, an `Optional`'s arm included. Either
+    can dump the value under any keys, so its fields don't say which.
+    """
+    cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
+    arms = get_args(field_info.annotation) or (field_info.annotation,)
+    metadata = [*field_info.metadata, *(meta for arm in arms for meta in unwrap_annotated(arm)[1])]
+    return has_model_serializer(cls) or any(isinstance(meta, PlainSerializer | WrapSerializer) for meta in metadata)
 
 
 def is_spread(field_info: FieldInfo, argument: HttpxArgument, field_schema: JsonSchemaValue) -> bool:

@@ -2181,7 +2181,7 @@ GET /issues?state=open&labels=bug&labels=ui
 - **Each field follows the part's rules,** as a parameter would, so a header's underscores become hyphens. It must be a plain value or, except in a header, a list of them. A field that doesn't fit raises `DefinitionError` when the class is defined.
 - **A field that's `None` is left out.** Every other field is sent, defaults included. To leave a field out, give it `Field(exclude_if=...)` in the model.
 - **A model's own serializers apply,** and its fields are sent by alias. A computed field is sent like a field.
-- **A model with a `model_serializer`** is spread by what it dumps, each key as it is, like a mapping. Its keys are known only at the call, so a clash with them isn't caught when the class is defined.
+- **A model with a `model_serializer`,** or a parameter with its own `PlainSerializer` or `WrapSerializer`, is spread by what it dumps, each key as it is, like a mapping. Its keys are known only at the call, so a clash with them isn't caught when the class is defined.
 - **A serializer to a plain value** sends the model as that one value, not spread. A serializer to a list repeats the key. Give it a `return_type`, or a return annotation, so ClientX can tell.
 - **A list in a header,** from a field or mapping typed `Any`, is sent as one value, as JSON text.
 

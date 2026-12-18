@@ -14,7 +14,9 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
+    SerializerFunctionWrapHandler,
     SkipValidation,
+    WrapSerializer,
     computed_field,
     field_serializer,
     model_serializer,
@@ -419,6 +421,42 @@ def test_a_type_a_serializer_dumps_to_values_isnt_spread(
 
     sent: list[httpx2.Request] = []
     API(BASE_URL, transport=mock_transport(sent)).nearby(value)
+    assert only_request(sent).url.query.decode() == query
+
+
+def as_coordinates(point: Point) -> dict[str, float]:
+    return {"lat": point.x, "lng": point.y}
+
+
+def renaming_y(point: Point) -> dict[str, float]:
+    return {"x": point.x, "lng": point.y}
+
+
+def with_unit(point: Point, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    return {**handler(point), "unit": "deg"}
+
+
+type Coordinates = Annotated[Point, PlainSerializer(as_coordinates)]
+
+
+@pytest.mark.parametrize(
+    ("annotation", "query"),
+    [
+        pytest.param(Annotated[Point, PlainSerializer(as_coordinates)], "lat=40.7&lng=-74.0", id="renamed keys"),
+        pytest.param(Annotated[Point, PlainSerializer(renaming_y)], "x=40.7&lng=-74.0", id="one key renamed"),
+        pytest.param(Annotated[Point, WrapSerializer(with_unit)], "x=40.7&y=-74.0&unit=deg", id="a key added"),
+        pytest.param(Coordinates | None, "lat=40.7&lng=-74.0", id="in an Optional's arm"),
+    ],
+)
+def test_a_serializer_on_the_parameter_sends_the_keys_it_dumps(
+    annotation: Any, query: str, mock_transport: MockTransport
+) -> None:
+    class API(ClientX):
+        @method.get("/stores")
+        def nearby(self, near: Annotated[annotation, Query()]) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+    sent: list[httpx2.Request] = []
+    API(BASE_URL, transport=mock_transport(sent)).nearby(Point(x=40.7, y=-74.0))
     assert only_request(sent).url.query.decode() == query
 
 
