@@ -56,7 +56,7 @@ class Cursor:
         param: The query parameter the cursor is sent as. The endpoint may
             declare it, so a caller can start from a saved cursor.
         next: The path to the next page's cursor in the body.
-        items: The path to the page's list of items in the body; `None`
+        items: The path to the page's list of items in the body. `None`
             when the body is the list.
     """
 
@@ -83,7 +83,7 @@ class NextUrl:
 
     Attributes:
         next: The path to the next page's URL in the body.
-        items: The path to the page's list of items in the body; `None`
+        items: The path to the page's list of items in the body. `None`
             when the body is the list.
     """
 
@@ -104,7 +104,7 @@ class LinkHeader:
     link ends the pages, as does a page with no items.
 
     Attributes:
-        items: The path to the page's list of items in the body; `None`
+        items: The path to the page's list of items in the body. `None`
             when the body is the list.
     """
 
@@ -121,14 +121,14 @@ class PageNumber:
 
     For APIs that take `?page=N`. The first request asks for the page the
     call gives, or `start` when it gives none, and each next one for the
-    page after. An empty page ends the pages: a short one doesn't, since some
+    page after. An empty page ends the pages. A short one doesn't, since some
     APIs return fewer items than asked for before the last page.
 
     Attributes:
         param: The query parameter the page number is sent as. The endpoint
             may declare it, so a caller can start from a later page.
         start: The number of the first page, when the call gives none.
-        items: The path to the page's list of items in the body; `None`
+        items: The path to the page's list of items in the body. `None`
             when the body is the list.
     """
 
@@ -152,17 +152,17 @@ class Offset:
     For APIs that take `?offset=N`, the number of items to skip. Each next
     request's offset is the last one's plus the number of items on its page,
     so it works whatever page size the API picks. An empty page ends the
-    pages, and so does reaching the total, when `total` names one: that
-    saves the last request, for an empty page.
+    pages. So does reaching the total, when `total` names one, which saves a
+    request.
 
     Attributes:
         param: The query parameter the offset is sent as. The endpoint may
             declare it, so a caller can start further in.
-        items: The path to the page's list of items in the body; `None`
+        items: The path to the page's list of items in the body. `None`
             when the body is the list.
         total: The path to the total number of items in the body, as in
-            `{"data": [...], "totalCount": 450}`; `None` for none. A
-            page without an integer there ends only when it's empty.
+            `{"data": [...], "totalCount": 450}`. `None` for none. A page
+            without an integer there ends only when it's empty.
     """
 
     param: str = "offset"

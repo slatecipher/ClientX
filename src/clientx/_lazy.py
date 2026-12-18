@@ -20,23 +20,33 @@ from clientx.exceptions import DefinitionError
 def lazy_resource(path: str) -> Any:
     """Mount a resource on a client, imported the first time it's used.
 
-    `path` names the resource class as `"package.module:ClassName"`. A
-    client with many resources then imports only those a program uses::
+    A client with many resources then imports only those a program uses.
+    Annotate the mount with the resource's class, imported under
+    `TYPE_CHECKING`, for type checkers:
 
-        if TYPE_CHECKING:
-            from shop._resources.users import Users
+    ```py
+    if TYPE_CHECKING:
+        from shop._resources.users import Users
 
-        class Shop(ClientX):
-            users: "Users" = lazy_resource("shop._resources.users:Users")
 
-    The annotation gives type checkers the resource's type. On first use the
-    resource is mounted as `users = Users()` would have been, and checked as
-    the client's mounts were when it was defined, so a wrong `path`, a
-    resource of the other kind, or a resource it declares that the client
-    doesn't mount raises `DefinitionError` then.
+    class Shop(ClientX):
+        users: "Users" = lazy_resource("shop._resources.users:Users")
+    ```
+
+    On first use, the resource is mounted and checked as a mount is when its
+    client is defined. So these raise `DefinitionError` then:
+
+    - A `path` that can't be imported.
+    - A resource of the other kind, such as an `AsyncResource` on a
+      `ClientX`.
+    - A resource it declares that the client doesn't mount.
+
+    Args:
+        path: The resource class, as `"package.module:ClassName"`.
 
     Raises:
-        DefinitionError: If `path` isn't `"module:ClassName"`.
+        DefinitionError: If `path` isn't `"package.module:ClassName"`.
+        DefinitionError: If it's mounted on a resource, not a client.
     """
     module, _, name = path.partition(":")
     if not module or not name.isidentifier():
@@ -48,11 +58,19 @@ def lazy_resource(path: str) -> Any:
 def load_lazy_resources(client: type[ClientX | AsyncClientX]) -> None:
     """Load every lazy mount on a client class, for the client's tests.
 
-    Lazy mounts show their mistakes on first use, so a test that calls this
-    finds a wrong path or a missing mount before a user does: each mount runs
-    the checks it skipped when the client was defined. Mounts already loaded
-    are left alone. It isn't meant for the client itself, where it would load
-    every resource up front.
+    Lazy mounts show their mistakes on first use, so a broken one could ship
+    unnoticed. A test that calls this finds it first:
+
+    ```py
+    def test_resources_load() -> None:
+        load_lazy_resources(Shop)
+    ```
+
+    Mounts already loaded are left alone. In the client's own code, it would
+    load every resource up front, undoing what lazy mounts save.
+
+    Args:
+        client: The client class whose lazy mounts to load.
 
     Raises:
         DefinitionError: For the first lazy mount that fails to load.
