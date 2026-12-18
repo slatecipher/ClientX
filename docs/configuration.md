@@ -214,7 +214,7 @@ An API that reads its key from the query string works the same way, with the `Au
 
 ### Event hooks
 
-A request [event hook](#logging-and-event-hooks) can't do what `auth=` does. httpx2 documents hooks for logging, monitoring and tracing:
+httpx2 documents [event hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) for [logging](#logging-and-event-hooks), and for [monitoring and tracing](#metrics-and-tracing-by-endpoint). They're the wrong place for credentials, since a hook can't do what `auth=` does:
 
 - **A request hook runs again for every redirect,** so it would put back an `Authorization` header that httpx2 dropped for another host.
 - **It can't send a token request** through the client's flow.
