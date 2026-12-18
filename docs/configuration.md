@@ -123,17 +123,54 @@ api.headers["User-Agent"] = "my-app/1.0"  # sent as it is
 
 ## Authentication
 
-Give a client its credentials with `auth=` when you create it. `auth=` is httpx2's authentication option: the client applies it to every request. For what it accepts and how to write your own scheme, see httpx2's [Authentication](https://pydantic.dev/docs/httpx2/advanced/authentication/) documentation.
+Give a client its credentials with `auth=` when you create it, and it applies them to every request. `auth=` is httpx2's option: see httpx2's [Authentication](https://pydantic.dev/docs/httpx2/advanced/authentication/) for the schemes it supports.
 
-Keep credentials out of endpoint parameters: every caller would have to pass them.
+### Keys in headers
 
-Don't add credentials in a request [event hook](#logging-and-event-hooks). httpx2 documents hooks for logging, monitoring and tracing, and a hook can't do what `auth=` does:
+An API that reads its key from a header, such as `X-API-Key`, still takes it through `auth=`. Write an `httpx2.Auth` that sets the header:
 
-- A request hook runs again for every redirect, so it would put back an `Authorization` header that httpx2 dropped for another host.
-- It can't send a token request through the client's flow.
-- It can't send a request again after a 401.
+<!-- docs_src/configuration/api_key_auth.py -->
+```python
+import os
+from collections.abc import Generator
 
-For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/httpx2/community/third_party_packages/) page lists libraries that support it. Use a library's `Auth` class as `auth=`, not its client class.
+from clientx import Auth, ClientX, Request, Response
+
+
+class ApiKeyAuth(Auth):
+    def __init__(self, api_key: str) -> None:
+        self.api_key = api_key
+
+    def auth_flow(self, request: Request) -> Generator[Request, Response]:
+        request.headers["X-API-Key"] = self.api_key
+        yield request
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"): ...
+
+
+if __name__ == "__main__":
+    api = ExampleAPI(auth=ApiKeyAuth(os.environ["EXAMPLE_API_KEY"]))
+```
+
+Why `auth=`, rather than the header in `headers=` or an endpoint parameter:
+
+- **It keeps the key out of your endpoints.** A parameter would make every caller pass the key. It would also reach the AI tools' schemas, where a model would fill it in.
+- **It can change per request.** An `Auth` can refresh a token, sign each request, or send a request again after a 401. A fixed `headers=` value can't.
+
+An API that reads its key from the query string works the same way, with the `Auth` adding a query parameter. httpx2 logs each request's full URL, query included, so prefer a header when the API takes either.
+
+### Event hooks
+
+A request [event hook](#logging-and-event-hooks) can't do what `auth=` does. httpx2 documents hooks for logging, monitoring and tracing:
+
+- **A request hook runs again for every redirect,** so it would put back an `Authorization` header that httpx2 dropped for another host.
+- **It can't send a token request** through the client's flow.
+- **It can't send a request again** after a 401.
+
+### Libraries
+
+For other schemes, httpx2's [Third Party Packages](https://pydantic.dev/docs/httpx2/community/third_party_packages/) page lists libraries that support them. Use a library's `Auth` class as `auth=`, not its client class.
 
 ## Retries
 
