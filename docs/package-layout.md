@@ -1,8 +1,18 @@
 # Recommended Package Layout
 
-ClientX doesn't care where your classes live, but a client package is easier to read and grow when it's laid out the same way each time. There are three flavors, chosen by the API's shape. Each adds to the one before it, and the module names stay the same, so growing from one to the next adds files and renames none.
+ClientX doesn't care where your classes live. A client package is easier to read and grow, though, when it's laid out the same way each time. Choose a layout by the API's shape:
 
-In every flavor, `__init__.py` holds only the package docstring, imports and `__all__`, and the code lives in private modules (`_client.py`). Callers import the client from the package and the models from `models`, so you can move code between private modules without breaking them.
+- **[Small](#small-one-client-no-resources):** one client, no resources.
+- **[Medium](#medium-endpoints-grouped-into-resources):** endpoints grouped into resources.
+- **[Large](#large-many-resources-and-models):** many resources and models.
+
+Each layout adds files to the one before it, and the module names stay the same. So growing from one to the next renames nothing.
+
+## What every layout shares
+
+- **`__init__.py` holds only the package docstring, imports and `__all__`.**
+- **The code lives in private modules,** such as `_client.py`.
+- **Callers import the client from the package, and the models from `models`.** So you can move code between private modules without breaking them.
 
 ## Small: one client, no resources
 
@@ -16,7 +26,8 @@ my_api/
     py.typed
 ```
 
-`models.py` is public: callers build request models and annotate with response models. `py.typed` tells type checkers that the package is typed.
+- **`models.py` is public,** since callers build request models and annotate with response models.
+- **`py.typed`** tells type checkers that the package is typed.
 
 ## Medium: endpoints grouped into resources
 
@@ -34,13 +45,17 @@ my_api/
     py.typed
 ```
 
-When an API has dozens of small resources, put each group of them in one module instead (`_resources/pokemon.py` holding `Pokemon`, `Ability` and `Type`), so the folder stays readable.
-
 A resource that [uses the client's other resources](resources.md#using-the-clients-other-resources) imports their classes from their modules.
+
+### Dozens of small resources
+
+When an API has dozens of small resources, put each group of them in one module instead, so the folder stays readable. For example, `_resources/pokemon.py` could hold three resources:
+
+- `Pokemon`, `Ability`, `Type`.
 
 ## Large: many resources and models
 
-When `models.py` grows too long to read, split it the same way, into a `models` package with one private module per resource:
+When `models.py` grows too long to read, split it the same way. Make it a `models` package, with one private module per resource:
 
 ```text
 my_api/
@@ -57,11 +72,19 @@ my_api/
 
 `models/__init__.py` re-exports the models, so callers still write `from my_api.models import User`.
 
-If importing the client takes too long, because it has hundreds of resources, mount them with [`lazy_resource`](resources.md#loading-a-resource-on-first-use), so each is imported only when it's first used. Its models stay unloaded too only if `models/__init__.py` imports each on first use rather than re-exporting them all at once: see [Keeping models lazy](resources.md#keeping-models-lazy).
+### Importing hundreds of resources
+
+If importing the client takes too long, because it has hundreds of resources, mount them with [`lazy_resource`](resources.md#loading-a-resource-on-first-use). Each is then imported only when it's first used.
+
+A resource's models stay unloaded too only if `models/__init__.py` imports each on first use, rather than re-exporting them all. See [Keeping models lazy](resources.md#keeping-models-lazy).
 
 ## An MCP server or a command line
 
-Either can join any flavor. Put an MCP server in its own module, `mcp.py`, and install FastMCP with an extra, so the client itself depends only on `clientx`:
+Either one can join any layout.
+
+### An MCP server
+
+Put an MCP server in its own module, `mcp.py`. Install FastMCP with an extra, so the client itself depends only on `clientx`:
 
 ```toml
 [project]
@@ -71,8 +94,17 @@ dependencies = ["clientx"]
 mcp = ["clientx[fastmcp]"]
 ```
 
-Users who want the server install `my-api[mcp]`; everyone else gets the client alone. See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp) for the server itself.
+Users who want the server install `my-api[mcp]`, and everyone else gets the client alone. See [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp) for the server itself.
 
-Put a command line in `_cli/`, with an entry under `[project.scripts]`.
+### A command line
 
-[gravitywell](https://github.com/slatecipher/gravitywell), a client for the Pi-hole v6 REST API, is a large client laid out this way, with both an MCP server and a command line.
+Put a command line in a private `_cli/` package, with an entry under `[project.scripts]`:
+
+```toml
+[project.scripts]
+my-api = "my_api._cli:main"
+```
+
+## An example
+
+[gravitywell](https://github.com/slatecipher/gravitywell), a client for the Pi-hole v6 REST API, is a large client laid out this way. It has both an MCP server and a command line.
