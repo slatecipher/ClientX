@@ -49,6 +49,8 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "fastmcp>=4.2.0",
+    # scripts/api_reference.py reads the docstrings for docs/reference.md (make docs).
+    "griffe>=2.4.1",
     # scripts/release.py renders release_pr.md.j2 (make release-pr).
     "jinja2>=3.1.6",
     "mypy>=2.4.1",

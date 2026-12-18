@@ -14,7 +14,7 @@ make check            # lint + typecheck + test
 make lint             # ruff format + ruff check --fix on src, test, docs_src and scripts, then make docs
 make typecheck        # pyright on src, docs_src and scripts (strict) and test/test_typing.py, then mypy on test/test_typing.py; gates CI
 make typecheck-tests  # pyright on test/; advisory in CI
-make docs             # copy the samples in docs_src/ into the pages that show them
+make docs             # copy the samples in docs_src/ into the pages, and fill docs/reference.md from the docstrings
 make test-ci          # pytest with the 95% coverage gate CI uses (make test: without the gate)
 make release-pr       # maintainer: open the release PR and its draft release (CONTRIBUTING.md's Releasing)
 uv run pytest test/test_paths.py                       # one file
@@ -65,6 +65,7 @@ Rules that span modules:
 
 - `README.md` is the PyPI page: short, with absolute GitHub links into the guide in `docs/`, whose pages link to each other relatively. `llms.txt` is the index for AI assistants: the rules, each linking to the section that explains it, a tested example, and a link to every page. Detail goes in `docs/`, not there. Keep the rules' numbers: the clientx-sdk skill cites them.
 - Code samples are modules in `docs_src/<page>/<name>.py`, checked by `make lint` and `make typecheck` and run by `test/test_docs.py` up to their first request. A page shows a copy after a `<!-- docs_src/... -->` comment: edit the file, then run `make docs` (`scripts/sync_docs.py`), which `make lint` runs too. The tests fail while a copy is stale or a ```` ```python ```` block has no file; a deliberate fragment is fenced ```` ```python no-check ````.
+- `docs/reference.md` is written by hand, except each block between `<!-- api: clientx.Name -->` and `<!-- /api -->`, which `make docs` (`scripts/api_reference.py`, on griffe) writes from the name's signature and docstring; `test/test_docs.py` fails while one is stale. Change the docstring, not the block. A class shows its `__init__`, an instance such as `method.get` its class's `__call__`, overloads their parameters merged, and a private `type` alias its value. Signatures there are fenced ```` ```py ````, which the samples test doesn't claim.
 - Snippets use `from clientx import method` and `@method.get(...)`, put `clientx` imports in the third-party block next to `httpx2` and `pydantic`, and send credentials only through httpx2's `auth=`. Link to httpx2's docs rather than restating them.
 
 ## Conventions and releasing

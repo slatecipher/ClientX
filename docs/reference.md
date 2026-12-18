@@ -131,13 +131,15 @@ The base class for a group of `async def` endpoints, with the same class argumen
 
 ## `method`
 
-```py
-from clientx import method
+The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`. Each sends its HTTP method, and all take the same arguments. Each decorates a `def` method of a `ClientX` or `Resource`, or an `async def` method of an `AsyncClientX` or `AsyncResource`, and turns it into an endpoint.
 
+<!-- api: clientx.method.get -->
+
+```py
 method.get(
     path: str = "",
     *,
-    decoder: Callable[[Response], T] | None = None,
+    decoder: Callable[[Response], D] | None = None,
     stream: bool = False,
     paginate: Cursor | NextUrl | LinkHeader | PageNumber | Offset | None = None,
     deprecated: str | None = None,
@@ -145,32 +147,46 @@ method.get(
     headers: Mapping[str, str] | None = None,
     tool_options: ToolOptions | None = None,
     include_in_tools: bool = True,
-    timeout: float | Timeout | None = ...,  # the client's
-    raise_for_status: bool | None = None,  # the client's
-    retry: Retry | Literal[False] | None = None,  # the client's
+    timeout: Timeout | float | None = USE_CLIENT_DEFAULT,
+    raise_for_status: bool | None = None,
+    retry: Retry | Literal[False] | None = None,
     dump_options: DumpOptions | None = None,
-    error_model: Any = None,  # the resource's, else the client's; False for none
+    error_model: Any = None,
 )
 ```
 
-The module of verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`, each sending its HTTP method, with the same arguments. Each decorates a `def` method of a `ClientX` or `Resource`, or an `async def` method of an `AsyncClientX` or `AsyncResource`, and turns it into an endpoint.
+Return the decorator that turns a method into an endpoint.
 
-| Argument | Default | Effect |
-|---|---|---|
-| `path` | `""` | The path template, such as `"/users/{user_id}"`, relative to the base URL, after a resource's prefix. Each `{name}` is filled from the parameter with that name. |
-| `decoder` | none | A function that turns the `httpx2.Response` into the endpoint's return value, in place of the decoding its annotation implies. A generator decoder streams. |
-| `stream` | `False` | Return the open, unread response, for the caller to read and close. Only with `-> Response` and no `decoder`. |
-| `paginate` | none | A strategy from [`clientx.paging`](#clientxpaging): the endpoint, a `GET` annotated `-> Iterator[Item]` (`-> AsyncIterator[Item]` for `async def`), yields the items on every page. Not with `stream`, `decoder` or `raise_for_status=False`. |
-| `deprecated` | none | The message of a `DeprecationWarning` that each call emits. |
-| `tags` | none | Labels that group endpoints, each kept once. AI tools carry them, as `Tool.tags`. |
-| `headers` | none | Headers sent with each request, merged over the resource's and the client's, under a `Header()` argument passed on the call. Checked like a client class's `headers`. See [Headers](resources.md#headers). |
-| `tool_options` | none | A [`ToolOptions`](#clientxtools) with hints about what the endpoint does, for AI tools. Each hint set there is used as it is, and each left out comes from the HTTP method. |
-| `include_in_tools` | `True` | `False` keeps the endpoint out of `list_tools`, whatever its types. Combined with `tool_options`, it raises `DefinitionError`. |
-| `timeout` | the client's | The request timeout, in seconds or as an `httpx2.Timeout`. `None` turns it off. |
-| `raise_for_status` | the client's | Whether a 4xx or 5xx response raises `StatusError`. |
-| `retry` | the client's | A [`Retry`](#retry) for this endpoint's requests, in place of the client's `retry=`, or `False` for no retries. It works without a policy on the client. |
-| `dump_options` | none | A `DumpOptions` passed to pydantic's `model_dump` for each of the endpoint's values: `exclude_unset`, `exclude_none`, `exclude_defaults` and `context`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
-| `error_model` | the resource's, else the client's | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. `False` uses none, leaving `body` as `None`. With `raise_for_status=False`, it raises `DefinitionError`. See [Error bodies](responses.md#error-bodies). |
+Without `decoder=`, the endpoint keeps its own signature. With one, it
+must return what the decoder returns: type checkers report a mismatch at
+the decorator.
+
+| Argument | Description |
+|---|---|
+| `path` | The path template, such as `"/users/{user_id}"`, relative to the client's base URL. Each `{name}` is filled from the parameter with that name. A resource joins its prefix onto it. |
+| `decoder` | Turns the `httpx2.Response` into the return value, in place of the decoding the return annotation implies. A generator decoder streams, for an endpoint annotated `-> Iterator[...]` (an async generator for `-> AsyncIterator[...]`). |
+| `stream` | Return the open, unread response, which the caller reads and closes. Only with `-> Response` and no `decoder=`. |
+| `paginate` | How to find each next page: a strategy from `clientx.paging`, such as `Cursor()`. The endpoint is a `GET` annotated `-> Iterator[Item]`, or `-> AsyncIterator[Item]` for `async def`, and a call returns a lazy iterator of the items on every page. Combined with `stream=`, `decoder=` or `raise_for_status=False`, it raises `DefinitionError`. |
+| `deprecated` | The message of a `DeprecationWarning` each call emits. |
+| `tags` | Labels that group endpoints, each kept once. A resource's tags go in front. AI tools carry them, as `Tool.tags`. |
+| `headers` | Headers sent with each request, merged over the resource's and the client's, under a `Header()` argument passed on the call. The `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, or a name or value that isn't ASCII, raises `DefinitionError`. |
+| `tool_options` | Hints about what the endpoint does, for its tool. Each one set is used as it is, and each left out comes from the HTTP method; see `ToolOptions`. |
+| `include_in_tools` | `False` keeps the endpoint out of `list_tools`, whatever its types, for one only code should call, such as an export that holds credentials. Combined with `tool_options=`, it raises `DefinitionError`. |
+| `timeout` | The request timeout, in seconds or as an `httpx2.Timeout`. The default uses the client's, and `None` turns it off. |
+| `raise_for_status` | Whether a 4xx or 5xx response raises `StatusError`. `None` uses the client's setting. |
+| `retry` | The endpoint's own retry policy, in place of the client's `retry=`, or `False` for no retries. It works without a policy on the client. |
+| `dump_options` | How the endpoint's values are dumped, passed to Pydantic's `model_dump` for each one; see `DumpOptions`. Parameters are fields too, so with `exclude_unset` a parameter the caller didn't pass isn't sent, even with a default. A path parameter with a default, combined with `exclude_unset` or `exclude_defaults`, raises `DefinitionError`. |
+| `error_model` | The type a 4xx or 5xx response's JSON body is decoded into, as `StatusError.body`, such as a model or a union of models. `None` uses the resource's, else the client's; `False` uses none, leaving `body` as `None`. With `raise_for_status=False`, it raises `DefinitionError`. |
+
+<!-- /api -->
+
+More on some of the arguments:
+
+- `paginate`: [`clientx.paging`](#clientxpaging).
+- `headers`: [Headers](resources.md#headers).
+- `tool_options`: [`clientx.tools`](#clientxtools).
+- `retry`: [`Retry`](#retry).
+- `error_model`: [Error bodies](responses.md#error-bodies).
 
 The method's parameters build the request (see [Request helpers](#request-helpers)), and its return annotation decides what the endpoint returns:
 

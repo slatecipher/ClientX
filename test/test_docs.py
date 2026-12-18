@@ -11,6 +11,10 @@ Each sample also runs on its own, up to the first request it sends, which
 raises instead of reaching the network. That catches what only running finds,
 such as the `DefinitionError` for a parameter without a helper.
 
+docs/reference.md shows each public name's signature and docstring in a block
+that `make docs` (scripts/api_reference.py) writes from the source, so its
+details can't drift from the docstrings.
+
 The `Send` table in docs/requests.md lists the helpers each option works
 with, and must match what the code allows.
 """
@@ -30,11 +34,19 @@ from clientx import Send
 ROOT = Path(__file__).parent.parent
 SAMPLES = sorted((ROOT / "docs_src").rglob("*.py"))
 SYNC: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "sync_docs.py"))
+REFERENCE: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "api_reference.py"))
 
 
 def test_each_page_shows_its_samples_as_they_are() -> None:
     stale = [page.name for page in SYNC["PAGES"] if SYNC["synced"](page) != page.read_text()]
     assert stale == [], f"Run `make docs` to copy the samples in docs_src/ into {', '.join(stale)}."
+
+
+def test_the_reference_shows_the_docstrings_as_they_are() -> None:
+    page: Path = REFERENCE["PAGE"]
+    assert REFERENCE["generated"](page.read_text()) == page.read_text(), (
+        "Run `make docs` to write docs/reference.md's generated blocks from the docstrings."
+    )
 
 
 def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:

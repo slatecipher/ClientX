@@ -172,21 +172,23 @@ class Method:
 
         Args:
             path: The path template, such as `"/users/{user_id}"`, relative to
-                the client's base URL. A resource joins its prefix onto it.
+                the client's base URL. Each `{name}` is filled from the
+                parameter with that name. A resource joins its prefix onto it.
             decoder: Turns the `httpx2.Response` into the return value, in
                 place of the decoding the return annotation implies. A generator
                 decoder streams, for an endpoint annotated `-> Iterator[...]`
                 (an async generator for `-> AsyncIterator[...]`).
             stream: Return the open, unread response, which the caller reads and
                 closes. Only with `-> Response` and no `decoder=`.
-            paginate: How to find each next page, a strategy from
-                `clientx.paging`, as in `paginate=Cursor()` after `from
-                clientx.paging import Cursor`, for a `GET` endpoint annotated
-                `-> Iterator[Item]` (`AsyncIterator` for `async def`): a
-                call returns a lazy iterator of the items on every page.
+            paginate: How to find each next page: a strategy from
+                `clientx.paging`, such as `Cursor()`. The endpoint is a `GET`
+                annotated `-> Iterator[Item]`, or `-> AsyncIterator[Item]`
+                for `async def`, and a call returns a lazy iterator of the
+                items on every page. Combined with `stream=`, `decoder=` or
+                `raise_for_status=False`, it raises `DefinitionError`.
             deprecated: The message of a `DeprecationWarning` each call emits.
             tags: Labels that group endpoints, each kept once. A resource's tags
-                go in front. ClientX doesn't use them itself yet.
+                go in front. AI tools carry them, as `Tool.tags`.
             headers: Headers sent with each request, merged over the
                 resource's and the client's, under a `Header()` argument
                 passed on the call. The `User-Agent`, `Authorization`,
@@ -197,21 +199,27 @@ class Method:
                 method; see `ToolOptions`.
             include_in_tools: `False` keeps the endpoint out of
                 `list_tools`, whatever its types, for one only code should
-                call, such as an export that holds credentials. It can't be
-                combined with `tool_options=`.
-            timeout: The request timeout, as httpx2 takes it: the default uses
-                the client's, and `None` turns it off.
+                call, such as an export that holds credentials. Combined with
+                `tool_options=`, it raises `DefinitionError`.
+            timeout: The request timeout, in seconds or as an `httpx2.Timeout`.
+                The default uses the client's, and `None` turns it off.
             raise_for_status: Whether a 4xx or 5xx response raises
-                `httpx2.HTTPStatusError`; `None` uses the client's setting.
+                `StatusError`. `None` uses the client's setting.
             retry: The endpoint's own retry policy, in place of the client's
                 `retry=`, or `False` for no retries. It works without a
                 policy on the client.
-            dump_options: How the endpoint's parameter values are dumped; see
-                `DumpOptions`.
+            dump_options: How the endpoint's values are dumped, passed to
+                Pydantic's `model_dump` for each one; see `DumpOptions`.
+                Parameters are fields too, so with `exclude_unset` a
+                parameter the caller didn't pass isn't sent, even with a
+                default. A path parameter with a default, combined with
+                `exclude_unset` or `exclude_defaults`, raises
+                `DefinitionError`.
             error_model: The type a 4xx or 5xx response's JSON body is
                 decoded into, as `StatusError.body`, such as a model or a
                 union of models. `None` uses the resource's, else the
-                client's; `False` uses none, leaving `body` as `None`.
+                client's; `False` uses none, leaving `body` as `None`. With
+                `raise_for_status=False`, it raises `DefinitionError`.
         """
         path = _checked_path(self.method, path)
 
