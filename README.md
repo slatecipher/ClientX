@@ -23,7 +23,7 @@ ClientX makes HTTP API clients easier to write and maintain, and keeps their con
 
 - **Client authors** declare typed endpoints, and ClientX builds and sends the `httpx2` requests.
 - **Developers calling the client** get the API's contract and guard rails in the client itself, so mistakes fail early.
-- **AI agents** get the same endpoints as tools, described by your docstrings and type hints.
+- **AI agents** get the same endpoints as tools, described by your docstrings and type hints. Serve them as an MCP server in a few lines with FastMCP, or hand them to any model API.
 
 ## Install
 
