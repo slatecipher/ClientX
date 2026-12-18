@@ -35,8 +35,31 @@ class PostsAPI(ClientX):
     ) -> Response: ...
 ```
 
-- `list_posts(7, tag="news")` sends `GET /users/7/posts?page=1&tag=news`. `page`'s default is sent, and `tag` is left out when it's `None`.
-- `create_post(NewPost(title="Hi", body="First post"), "r-1")` sends `POST /posts` with the JSON body `{"title":"Hi","body":"First post"}` and the header `request-id: r-1`.
+Calling `list_posts` sends `page`'s default, and leaves `tag` out when it's `None`:
+
+```python no-check
+api.list_posts(7, tag="news")
+```
+
+```http
+GET /users/7/posts?page=1&tag=news
+```
+
+Calling `create_post` sends the model as the JSON body, and `request_id` as a header:
+
+```python no-check
+api.create_post(NewPost(title="Hi", body="First post"), "r-1")
+```
+
+```http
+POST /posts
+request-id: r-1
+
+{
+  "title": "Hi",
+  "body": "First post"
+}
+```
 
 A parameter's name has no meaning of its own: one named `json` or `headers` follows the same rules as any other.
 
@@ -58,7 +81,12 @@ A path, query, header or form value must be a plain value: one Pydantic dumps to
 
 - **A built-in type,** a `Literal` of them, or a `NewType` of one:
   - `str`, `int`, `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`, `Decimal`, `bytes`.
-- **A type of your own, with a serializer:** `Annotated[Point, PlainSerializer(str, return_type=str), Query()]` sends `str(point)`. ClientX reads what a type dumps to from Pydantic's serialization schema.
+- **A type of your own, with a serializer.** ClientX reads what a type dumps to from Pydantic's serialization schema. This one sends `str(point)`:
+
+  ```python no-check
+  point: Annotated[Point, PlainSerializer(str, return_type=str), Query()]
+  ```
+
 - **`Any`, or no annotation:** the escape hatch. The value is sent in Pydantic's JSON form, so a list or dict becomes one compact JSON text value. An object Pydantic doesn't know is sent as `str(value)`.
 - **To repeat a key,** annotate the parameter as a list: `tags: Annotated[list[str], Query()]`.
 
@@ -80,7 +108,11 @@ The helpers are built on `pydantic.Field` and take its arguments. These matter m
 
 - **A default goes after `=`,** as for any parameter: `page: Annotated[int, Query()] = 1`.
 - **Not inside the helper:** `Query(default=1)` or `Query(1)` raises `DefinitionError`, since type checkers don't see it there.
-- **A `default_factory` goes inside the helper,** with `= None` after it, so type checkers see the argument as optional. `tags: Annotated[list[str] | None, Json(default_factory=list)] = None` sends `[]` when the caller leaves it out.
+- **A `default_factory` goes inside the helper,** with `= None` after it, so type checkers see the argument as optional. This one sends `[]` when the caller leaves it out:
+
+  ```python no-check
+  tags: Annotated[list[str] | None, Json(default_factory=list)] = None
+  ```
 
 ## Path parameters
 
@@ -96,7 +128,13 @@ class ReposAPI(ClientX):
     def get_file(self, owner: str, repo: str, file_path: str) -> Response: ...
 ```
 
-`get_file("ada", "notes", "docs/intro.md")` sends `GET /repos/ada/notes/contents/docs/intro.md`.
+```python no-check
+api.get_file("ada", "notes", "docs/intro.md")
+```
+
+```http
+GET /repos/ada/notes/contents/docs/intro.md
+```
 
 A value becomes text, as a query value does (see [Values as text](#values-as-text)), and is then percent-encoded. So a value such as `"a/b"` or `"../admin"` stays one path segment, and can't add a query string. `{name:path}` keeps the slashes, and still encodes each segment.
 
@@ -149,7 +187,14 @@ class ItemsAPI(ClientX):
     ) -> Response: ...
 ```
 
-`list_items("book", Sort.OLDEST, tags=["new", "used"], request_id="r-1")` sends `GET /items?type=book&sort=oldest&tags=new&tags=used` with the header `request-id: r-1`.
+```python no-check
+api.list_items("book", Sort.OLDEST, tags=["new", "used"], request_id="r-1")
+```
+
+```http
+GET /items?type=book&sort=oldest&tags=new&tags=used
+request-id: r-1
+```
 
 ### Rules for both
 
@@ -226,12 +271,23 @@ class WeatherAPI(ClientX, base_url="https://api.weather.example"):
     ) -> list[Alert]: ...
 ```
 
-`api.alerts(area=["KS", "MO"], fields=["id", "headline"])` sends `GET /alerts?area=KS%2CMO` with `X-Fields: id,headline`.
+```python no-check
+api.alerts(area=["KS", "MO"], fields=["id", "headline"])
+```
+
+```http
+GET /alerts?area=KS%2CMO
+X-Fields: id,headline
+```
 
 - **The caller passes a list,** validated as `list[str]`, and a [tool](tools.md)'s schema shows a list too. Only the value sent is joined.
 - **The comma in a query value is percent-encoded,** as `%2C`, as httpx2 encodes every query value. Most servers decode it before splitting on commas, as api.weather.gov does.
 - **An empty list is sent as an empty value,** `area=`, since it dumps to `""`. Make the parameter optional, as above, and pass `None` to leave it out.
-- **Other items or separators:** join them in the serializer. `PlainSerializer(lambda v: "|".join(map(str, v)), return_type=str)` joins a `list[int]` with `|`.
+- **Other items or separators:** join them in the serializer. This one joins a `list[int]` with `|`:
+
+  ```python no-check
+  PlainSerializer(lambda v: "|".join(map(str, v)), return_type=str)
+  ```
 
 ## Bodies
 
@@ -265,7 +321,12 @@ class UsersAPI(ClientX):
 **The whole body or a field:**
 
 - **One parameter that isn't a plain value, or is typed `Any`, is the whole body.** `post: Annotated[NewPost, Json()]` sends the model's JSON, and `items: Annotated[list[Item], Json()]` sends the list.
-  - To send it under its name instead, add [`Send(embed=True)`](#send): `ids: Annotated[list[str], Json(), Send(embed=True)]` sends `{"ids": [...]}`.
+  - To send it under its name instead, add [`Send(embed=True)`](#send). This one sends `{"ids": [...]}`:
+
+    ```python no-check
+    ids: Annotated[list[str], Json(), Send(embed=True)]
+    ```
+
   - A second `Json()` parameter moves the first under its name, as in FastAPI. `Send(embed=True)` keeps the body's shape fixed if you might add one later.
 - **Otherwise, each JSON parameter is a field** of a JSON object, under its alias or name.
 
@@ -284,7 +345,11 @@ class UsersAPI(ClientX):
 `Body()` sends the body as it is. It takes:
 
 - **A `str` or `bytes`.**
-- **A stream of `bytes`:** an iterable on a sync client, and an async iterable on an async one. A stream needs Pydantic's `SkipValidation`, as in `Annotated[Iterator[bytes], Body(), SkipValidation]`. Pydantic can't validate one, so it's passed on as it is (see [Validating arguments](#validating-arguments)).
+- **A stream of `bytes`:** an iterable on a sync client, and an async iterable on an async one. Pydantic can't validate a stream, so it needs Pydantic's `SkipValidation`, which passes it on as it is (see [Validating arguments](#validating-arguments)):
+
+  ```python no-check
+  chunks: Annotated[Iterator[bytes], Body(), SkipValidation]
+  ```
 
 Anything else, or a stream of the other kind, raises `DefinitionError` when the class is defined. An endpoint takes at most one `Body()` parameter.
 
@@ -327,7 +392,11 @@ class ProfilesAPI(ClientX):
     ) -> Response: ...
 ```
 
-`upload_avatar(("me.png", data, "image/png"))` sends a multipart form with the file `image` and the field `caption`.
+This call sends a multipart form with the file `image` and the field `caption`:
+
+```python no-check
+api.upload_avatar(("me.png", data, "image/png"))
+```
 
 A file is one of:
 
@@ -339,7 +408,12 @@ A few rules:
 
 - **A list of files** sends each under the same field, and leaves out a `None` in it. A tuple is one file, so a list of files is a `list`, not a tuple. Several `File()` parameters can share a field with an alias, too.
 - **A `str` isn't a file:** httpx2 would send the text itself as the file's content. Open the file yourself, or pass text as `bytes`. Any other type raises `DefinitionError` when the class is defined.
-- **A binary file needs Pydantic's `SkipValidation`,** as in `Annotated[BinaryIO, File(), SkipValidation]`, and so does a tuple holding one. Pydantic can't validate a binary file, so it's passed on as it is. `bytes`, and tuples and lists of `str` and `bytes`, are validated and need none.
+- **A binary file needs Pydantic's `SkipValidation`,** and so does a tuple holding one. Pydantic can't validate a binary file, so it's passed on as it is. `bytes`, and tuples and lists of `str` and `bytes`, are validated and need none:
+
+  ```python no-check
+  report: Annotated[BinaryIO, File(), SkipValidation]
+  ```
+
 - **The encoding can change from call to call.** Without a file or a JSON part, the form is sent URL-encoded. So with an optional `File()` parameter, or an optional JSON part, the encoding depends on whether one is sent.
 
 Some APIs take a JSON document as one part of a multipart form, next to the files. Add [`Send(json_part=True)`](#send) to a `Form()` parameter:
@@ -366,7 +440,11 @@ class MessagesAPI(ClientX):
     ) -> Response: ...
 ```
 
-`send_message(7, Message(content="Hi"), [("a.png", data)])` sends a multipart form with a `payload_json` part holding `{"content":"Hi"}`, and the file under `attachments`.
+This call sends a multipart form with a `payload_json` part holding `{"content":"Hi"}`, and the file under `attachments`:
+
+```python no-check
+api.send_message(7, Message(content="Hi"), [("a.png", data)])
+```
 
 - **Its value can be anything** Pydantic can serialize.
 - **It's sent as a part of its own,** as JSON with the `application/json` content type.
@@ -396,7 +474,13 @@ class IssuesAPI(ClientX):
     def search(self, filters: Annotated[Filters, Query()]) -> Response: ...
 ```
 
-`search(Filters(labels=["bug", "ui"]))` sends `GET /issues?state=open&labels=bug&labels=ui`.
+```python no-check
+api.search(Filters(labels=["bug", "ui"]))
+```
+
+```http
+GET /issues?state=open&labels=bug&labels=ui
+```
 
 - **Each field follows the part's rules,** as a parameter would, so a header's underscores become hyphens. It must be a plain value or, except in a header, a list of them. A field that doesn't fit raises `DefinitionError` when the class is defined.
 - **A field that's `None` is left out.** Every other field is sent, defaults included. To leave a field out, give it `Field(exclude_if=...)` in the model.
@@ -438,9 +522,26 @@ class HostsAPI(ClientX):
     ) -> Response: ...
 ```
 
-`contain("contain", ["host-1", "host-2"])` sends `POST /devices/actions?action_name=contain` with the JSON body `{"ids":["host-1","host-2"]}`.
+```python no-check
+api.contain("contain", ["host-1", "host-2"])
+```
 
-To send it under another name, give its helper an alias: `ids: Annotated[list[str], Json(alias="deviceIds"), Send(embed=True)]` sends `{"deviceIds": [...]}`. ClientX reads the name only from its own helpers, so a plain `pydantic.Field(alias=...)` doesn't change it.
+```http
+POST /devices/actions?action_name=contain
+
+{
+  "ids": [
+    "host-1",
+    "host-2"
+  ]
+}
+```
+
+To send it under another name, set `alias=` on its helper. This one sends `{"deviceIds": [...]}`:
+
+```python no-check
+ids: Annotated[list[str], Json(alias="deviceIds"), Send(embed=True)]
+```
 
 ### Rules for `Send`
 
@@ -492,8 +593,43 @@ class AccountAPI(ClientX):
     def create_event(self, event: Annotated[Event, Json()]) -> Response: ...
 ```
 
-- `update_profile(ProfileUpdate(bio="Hi"))` sends `PATCH /me` with the JSON body `{"bio":"Hi"}`. Without the option, it would be `{"display_name":null,"bio":"Hi"}`.
-- `create_event(Event(name="Launch", day=datetime.date(2026, 12, 4)))` sends `POST /events` with the JSON body `{"name":"Launch","day":"04/12/2026"}`.
+`exclude_unset` sends only the field the caller set:
+
+```python no-check
+api.update_profile(ProfileUpdate(bio="Hi"))
+```
+
+```http
+PATCH /me
+
+{
+  "bio": "Hi"
+}
+```
+
+Without the option, it would send every field:
+
+```json
+{
+  "display_name": null,
+  "bio": "Hi"
+}
+```
+
+`context` reaches the model's serializer, which formats the date:
+
+```python no-check
+api.create_event(Event(name="Launch", day=datetime.date(2026, 12, 4)))
+```
+
+```http
+POST /events
+
+{
+  "name": "Launch",
+  "day": "04/12/2026"
+}
+```
 
 The endpoint's parameters are fields too, so the `exclude_*` options leave out parameters as well as a model's fields:
 
@@ -502,7 +638,11 @@ The endpoint's parameters are fields too, so the `exclude_*` options leave out p
 
 ### Leaving out one value
 
-To leave out one value, rather than every value that matches, use Pydantic's `exclude_if` on the helper, which takes `pydantic.Field`'s arguments. `note: Annotated[str | None, Json(exclude_if=lambda v: v is None)] = None` leaves `note` out when it's `None`.
+To leave out one value, rather than every value that matches, use Pydantic's `exclude_if` on the helper, which takes `pydantic.Field`'s arguments. This one leaves `note` out when it's `None`:
+
+```python no-check
+note: Annotated[str | None, Json(exclude_if=lambda v: v is None)] = None
+```
 
 On a model's fields, use `Field(exclude_if=...)`.
 
@@ -584,7 +724,11 @@ An argument that doesn't fit raises [`ArgumentError`](errors.md#argumenterror):
 
 For a union, Pydantic tries each type. The message lists how the value fails as each, under the name Pydantic gives that type: `ref.int: …; ref.str: …` for `ref: int | str`.
 
-For a union of models, give it a discriminator, as in `Annotated[Cat | Dog, Field(discriminator="kind")]`. Pydantic then validates only the model the `kind` names, so the message is only about that one, rather than also saying how a cat fails as a `Dog`.
+For a union of models, give it a discriminator. Pydantic then validates only the model the `kind` names, so the message is only about that one, rather than also saying how a cat fails as a `Dog`:
+
+```python no-check
+pet: Annotated[Cat | Dog, Field(discriminator="kind"), Json()]
+```
 
 ## In a FastAPI app
 

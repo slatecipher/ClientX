@@ -401,7 +401,11 @@ shared.close()
 - **A long-lived client,** such as a web app's or a worker's: create it once and reuse it, so its connections are pooled. Close it at shutdown. A client per request would open new connections each time.
 - **An `AsyncClientX`:** use `async with`, or `await client.aclose()`.
 
-A closed client can't be reused. A call raises `RuntimeError: Cannot send a request, as the client has been closed.`
+A closed client can't be reused. A call on it raises:
+
+```text
+RuntimeError: Cannot send a request, as the client has been closed.
+```
 
 `with` is optional. A client that's never closed still works, and its connections stay open until the process exits or the client is garbage-collected.
 
@@ -418,7 +422,11 @@ INFO:httpx2:HTTP Request: GET https://api.example.com/users/42 "HTTP/1.1 200 OK"
 - Neither logger shows at `INFO` until you turn it on, such as with `logging.basicConfig(level=logging.INFO)`.
 
 > [!NOTE]
-> httpx2's message holds the full URL, query string included, so values in `params=` reach your logs whenever its logger is on. To hide its records, use `logging.getLogger("httpx2").setLevel(logging.WARNING)`.
+> httpx2's message holds the full URL, query string included, so values in `params=` reach your logs whenever its logger is on. To hide its records, raise its level:
+>
+> ```python no-check
+> logging.getLogger("httpx2").setLevel(logging.WARNING)
+> ```
 
 ### Logging requests your own way
 
