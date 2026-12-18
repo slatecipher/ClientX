@@ -13,20 +13,37 @@ class ExampleAPI(ClientX): ...
 api = ExampleAPI("https://api.example.com", user_agent="my-app/1.0", timeout=5.0)
 ```
 
-- `base_url`: the API's base URL, which every endpoint's path is relative to. It's required unless the class sets one (see [Class defaults](#class-defaults)), and it wins over the class's. A client has one base URL, so an API served from two hosts needs a client class for each, and work that combines them goes in your own function.
-- `user_agent`: your app's product, such as `my-app/1.0`, sent first in the `User-Agent`, before the class's and ClientX's (see [User-Agent](#user-agent)). A `User-Agent` in `headers=` goes first the same way.
-- `raise_for_status`: whether a 4xx or 5xx response raises `clientx.StatusError`, a subclass of `httpx2.HTTPStatusError`. It's on by default; see [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses).
-- Any other `httpx2.Client` option, such as `timeout`, `headers`, `params`, `auth` (see [Authentication](#authentication)), `transport`, `proxy` or `follow_redirects`.
+- **`base_url`:** the URL every endpoint's path is relative to. It's required unless the class sets one (see [Class defaults](#class-defaults)).
+- **`user_agent`:** your app's product, such as `my-app/1.0`, sent first in the `User-Agent` (see [User-Agent](#user-agent)).
+- **`raise_for_status`:** whether a 4xx or 5xx response raises `clientx.StatusError`. It's on by default (see [Errors for 4xx and 5xx responses](responses.md#errors-for-4xx-and-5xx-responses)).
+- **Any other `httpx2.Client` option,** which works as httpx2 documents it, such as:
+  - `timeout`, `headers`, `params`, `auth` (see [Authentication](#authentication)), `transport`, `proxy`, `follow_redirects`.
 
-A `ClientX` is an `httpx2.Client`, so those options, and everything else httpx2 documents for a client, work as they do there. That includes changing `headers`, `params`, `auth` or `timeout` on a client after it's created: the change applies to every endpoint. Each client has its own connections, settings and credentials, so clients for production and staging, or one per account, can be used side by side.
+A `ClientX` is an `httpx2.Client`, so everything httpx2 documents for a client works here too. That includes changing `headers`, `params`, `auth` or `timeout` after creating a client: the change applies to every endpoint.
 
-A client's `repr` shows its class, its base URL, its `User-Agent`, and the names of its class's `headers=` but not their values, with any username and password in the base URL replaced by `[redacted]`: `ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')`.
+An `AsyncClientX` takes the same arguments (see [Async clients](async.md)).
 
-For `async def` endpoints, `AsyncClientX` takes the same arguments and class arguments (see [Async clients](async.md)).
+### Clients side by side
+
+Each client has its own connections, settings and credentials. Clients for production and staging, or one per account, work side by side.
+
+A client has one base URL, so an API served from two hosts needs a client class for each. See [Several hosts or regions](patterns.md#several-hosts-or-regions).
+
+### Printing a client
+
+A client's `repr` shows its class, base URL and `User-Agent`:
+
+```
+ExampleAPI(base_url='https://api.example.com', user_agent='my-app/1.0 ClientX/<version>')
+```
+
+It leaves out secrets:
+- A username and password in the base URL show as `[redacted]`.
+- It names the class's `headers=` but leaves out their values.
 
 ## Class defaults
 
-A client class can set the base URL its clients use, its own product in their `User-Agent`, and headers they send on every request, as class arguments:
+A client class can set its clients' base URL, and its own product in their `User-Agent`, as class arguments:
 
 <!-- docs_src/configuration/class_defaults.py -->
 ```python
@@ -40,12 +57,22 @@ api = ExampleAPI()  # https://api.example.com, User-Agent: example-api/1.0
 staging = ExampleAPI("https://staging.example.com")
 ```
 
-A subclass keeps its parent's class arguments unless it sets its own. A `base_url` given when creating a client wins over the class's, and a `user_agent` goes in front of it (see [User-Agent](#user-agent)).
+- A subclass keeps its parent's class arguments unless it sets its own.
+- A `base_url` given when creating a client wins over the class's.
+- A `user_agent` given when creating a client goes in front of the class's (see [User-Agent](#user-agent)).
 
-- A client needs a base URL from one or the other. Without either, creating it raises `TypeError`, as a missing argument does. Type checkers can't see whether a class sets one, so they don't catch this.
-- A base URL must be absolute, with a scheme and a host, such as `https://api.example.com`, since httpx2 would take `api.example.com` alone as a relative path and fail only on the first request. A class's raises `DefinitionError` when the class is defined, and one passed when creating a client raises `ValueError`.
+### A missing or relative base URL
 
-`headers=` sets headers a client sends on every request, such as the API version an API asks for:
+ClientX checks the base URL early, rather than at the first request:
+
+- **No base URL,** in the class or when creating the client, raises `TypeError` as the client is created, as a missing argument does. Type checkers can't see whether a class sets one, so they don't catch this.
+- **A base URL without a scheme and host,** such as `api.example.com`, raises an error. httpx2 would take it as a relative path and fail only on the first request.
+  - In the class: `DefinitionError`, when the class is defined.
+  - When creating a client: `ValueError`.
+
+### Headers on every request
+
+`headers=` on the class sets headers each client sends on every request, such as the API version an API asks for:
 
 <!-- docs_src/configuration/class_headers.py -->
 ```python
@@ -59,16 +86,37 @@ api = ExampleAPI()  # sends X-API-Version: 2026-01-01 on every request
 pinned = ExampleAPI(headers={"X-API-Version": "2025-06-01"})  # the caller's wins
 ```
 
-- A subclass's headers are merged over its parent's, name by name, whatever the case of each name.
-- Headers in `headers=` when creating a client win over the class's, name by name.
-- A resource's or an endpoint's `headers=` win over both for that endpoint's requests, and a [`Header()`](requests.md#headers) argument passed on a call wins over all of them. One that isn't passed, or is `None`, is left out, so the next header in that order is sent (see [Headers](resources.md#headers)).
-- A class can't set the `User-Agent`, which its `user_agent=` goes in (see [User-Agent](#user-agent)), or credentials: `Authorization` and `Proxy-Authorization` go in each client's `auth=` (see [Authentication](#authentication)). It can't set `Cookie` either, which would replace the cookies httpx2 sends from the client's cookie jar: pass cookies with `cookies=` when creating the client. Those, and a name or value that isn't ASCII, raise `DefinitionError` when the class is defined.
+Each of these wins over the ones before it, name by name, whatever the case of each name:
 
-`base_url`, `user_agent`, `headers` and `error_model` (see [Error bodies](responses.md#error-bodies)) are the only class arguments. Pass every other option when creating the client: Python rejects any other keyword in the class statement, a misspelling included, with `TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments`.
+1. The class's `headers=`, then a subclass's.
+2. `headers=` when creating the client.
+3. A resource's or an endpoint's `headers=`, for that endpoint's requests (see [Headers](resources.md#headers)).
+4. A [`Header()`](requests.md#headers) argument passed on a call. One that isn't passed, or is `None`, is left out, so the one before it is sent.
+
+A class's `headers=` can't set these, which raise `DefinitionError` when the class is defined:
+
+- **`User-Agent`:** use the class's `user_agent=` (see [User-Agent](#user-agent)).
+- **`Authorization` and `Proxy-Authorization`:** credentials go in each client's `auth=` (see [Authentication](#authentication)).
+- **`Cookie`,** which would replace the cookies httpx2 sends from the client's cookie jar: pass `cookies=` when creating the client.
+- **A name or value that isn't ASCII.**
+
+### The class arguments
+
+A client class takes five class arguments:
+
+- `base_url`, `user_agent` and `headers`, above.
+- `error_model` (see [Error bodies](responses.md#error-bodies)).
+- `retry` (see [Retries](#retries)).
+
+Pass every other option when creating the client. Python rejects any other keyword in the class statement, a misspelling included:
+
+```
+TypeError: ExampleAPI.__init_subclass__() takes no keyword arguments
+```
 
 ## Constructors of your own
 
-To create clients in a way of your own, such as for one of an API's regions, each served from its own host, add a classmethod that creates the client. `ExampleAPI(url)` keeps working, and `**options: Unpack[ClientXOptions]` takes every other option a client does, type-checked:
+To create clients your own way, such as one for each region an API serves, add a classmethod. `**options: Unpack[ClientXOptions]` passes on every other option a client takes, type-checked:
 
 <!-- docs_src/configuration/constructors.py -->
 ```python
@@ -94,18 +142,22 @@ class ExampleAPI(ClientX, base_url=REGIONS["us"]):
 api = ExampleAPI.for_region("eu", user_agent="my-app/1.0", timeout=5.0)
 ```
 
+`ExampleAPI(url)` keeps working.
+
 - For an `AsyncClientX`, use `AsyncClientXOptions`, whose transports and event hooks are async.
-- When the constructor picks the base URL, pick it from a fixed set, as `REGIONS` does here, rather than building it from a string the caller passes: the client sends its credentials to that host.
+- Pick the base URL from a fixed set, as `REGIONS` does here, rather than building it from a string the caller passes. The client sends its credentials to that host.
 
 ## User-Agent
 
 A client's `User-Agent` lists up to three products, most significant first, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-10.1.5) describes:
 
-1. The app's, from `user_agent=` or a `User-Agent` in `headers=` when the client is created, such as `my-app/1.0 (me@example.com)`.
-2. The client class's, from its `user_agent=` class argument, such as `example-client/0.1`.
-3. ClientX's own, `ClientX/<version>`.
+1. **The app's,** from `user_agent=` or a `User-Agent` in `headers=` when the client is created, such as `my-app/1.0 (me@example.com)`.
+2. **The client class's,** from its `user_agent=` class argument, such as `example-client/0.1`.
+3. **ClientX's own,** `ClientX/<version>`.
 
-A product that isn't set is left out. If you publish a client package, set its name and version as the class's `user_agent=`: the API can then tell which package and version sent a request, whatever your users pass. To send one exact `User-Agent` instead, set it on the client after creating it, as for any `httpx2.Client` header:
+A product that isn't set is left out.
+
+If you publish a client package, set its name and version as the class's `user_agent=`. The API can then tell which package sent a request, whatever your users pass. To send one exact `User-Agent` instead, set it on the client after creating it:
 
 <!-- docs_src/configuration/user_agent.py -->
 ```python
@@ -328,26 +380,49 @@ Retries work with httpx2's transport options, such as `verify`, `proxy` and `mou
 
 Close a client when you're done with it, to release its connections:
 
-- For a script or one batch of calls, use a `with` block. It closes the client when the block ends, even if an exception is raised.
-- For a long-lived client, such as one in a web app or a worker, create it once, reuse it for every request so its connections are pooled, and call `close()` at shutdown. Don't create a client for each request.
-- A closed client can't be reused: a call raises `RuntimeError: Cannot send a request, as the client has been closed.` Create a new one.
-- An `AsyncClientX` closes the same way, with `async with` or `await client.aclose()`.
-- `with` is optional. A client that's never closed still works; its connections stay open until the process exits or the client is garbage-collected.
+<!-- docs_src/configuration/closing.py -->
+```python
+from clientx import ClientX
+
+
+class ExampleAPI(ClientX, base_url="https://api.example.com"): ...
+
+
+# A script: the block closes the client, even after an exception.
+with ExampleAPI() as api:
+    print(api.base_url)
+
+# A long-lived client, such as a web app's: create it once, close it at shutdown.
+shared = ExampleAPI()
+shared.close()
+```
+
+- **A script or a batch of calls:** use a `with` block. It closes the client when the block ends, even after an exception.
+- **A long-lived client,** such as a web app's or a worker's: create it once and reuse it, so its connections are pooled. Close it at shutdown. A client per request would open new connections each time.
+- **An `AsyncClientX`:** use `async with`, or `await client.aclose()`.
+
+A closed client can't be reused. A call raises `RuntimeError: Cannot send a request, as the client has been closed.`
+
+`with` is optional. A client that's never closed still works, and its connections stay open until the process exits or the client is garbage-collected.
 
 ## Logging and event hooks
 
-httpx2 logs every request at `INFO` level on the `httpx2` logger, and ClientX logs each [retry](#retries) at `INFO` on the `clientx` logger:
+httpx2 logs every request at `INFO` on the `httpx2` logger. ClientX logs each [retry](#retries) at `INFO` on the `clientx` logger:
 
 ```
 INFO:clientx:Retry 1 of GET https://api.example.com/users/42 after 503, in 0.0s
 INFO:httpx2:HTTP Request: GET https://api.example.com/users/42 "HTTP/1.1 200 OK"
 ```
 
-ClientX logs nothing else, and leaves the query and credentials out of the URLs it logs. Neither logger shows at `INFO` until you turn it on, as with `logging.basicConfig(level=logging.INFO)`.
+- ClientX logs nothing else, and leaves the query and credentials out of the URLs it logs.
+- Neither logger shows at `INFO` until you turn it on, such as with `logging.basicConfig(level=logging.INFO)`.
 
-The message includes the full URL, query string included, so values in `params=` appear in your logs whenever that logger is on. That's one more reason to keep credentials in `auth=`. To hide these records, use `logging.getLogger("httpx2").setLevel(logging.WARNING)`.
+> [!NOTE]
+> httpx2's message holds the full URL, query string included, so values in `params=` reach your logs whenever its logger is on. To hide its records, use `logging.getLogger("httpx2").setLevel(logging.WARNING)`.
 
-To log requests in your own format, or with your own logger, use httpx2's event hooks, which a client takes as `event_hooks=`:
+### Logging requests your own way
+
+To log requests in your own format, or on your own logger, pass httpx2's event hooks as `event_hooks=`:
 
 <!-- docs_src/configuration/event_hooks.py -->
 ```python
@@ -376,14 +451,19 @@ api = ExampleAPI(
 )
 ```
 
-- Request hooks receive the `httpx2.Request` just before it's sent. A request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]` (see [Metrics and tracing by endpoint](#metrics-and-tracing-by-endpoint)). Response hooks receive the `httpx2.Response` once its headers arrive, before the body is read.
-- Hooks run for every request, including streamed ones. Don't read the body in a response hook: for a streaming endpoint, that would load the whole stream.
-- Hooks see everything, including header values and query strings, so redact anything sensitive yourself.
-- An `AsyncClientX`'s hooks must be `async` functions. See httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) documentation for more.
+- **A request hook** receives the `httpx2.Request` just before it's sent. An endpoint's request carries its method and path template in `request.extensions["clientx.endpoint"]` (see [Metrics and tracing by endpoint](#metrics-and-tracing-by-endpoint)).
+- **A response hook** receives the `httpx2.Response` once its headers arrive, before the body is read. Don't read the body there: for a streaming endpoint, that would load the whole stream.
+- **Hooks run for every request,** streamed ones included.
+- **Hooks see everything,** header values and query strings included, so redact anything sensitive yourself.
+- **An `AsyncClientX`'s hooks** must be `async` functions.
+
+See httpx2's [Event Hooks](https://pydantic.dev/docs/httpx2/advanced/event-hooks/) for more.
 
 ## Metrics and tracing by endpoint
 
-Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Use it to report requests by endpoint rather than by URL: a metrics backend needs a small, fixed set of labels, and each user ID in a URL would add one. This hook logs each request's endpoint, status and time until the response's headers arrived:
+Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. Report requests by that label rather than by URL: a metrics backend needs a small, fixed set of labels, and each user ID in a URL would add one.
+
+This hook logs each request's endpoint, status, and time until the response's headers arrived:
 
 <!-- docs_src/configuration/endpoint_metrics.py -->
 ```python
@@ -417,7 +497,7 @@ api = ExampleAPI(
 )
 ```
 
-- The label holds the path template, never the values in it, the query string or the headers, so it's safe to send to a metrics or tracing backend.
-- A request you send yourself, such as `api.get(url)`, isn't an endpoint's and has no label.
-- For OpenTelemetry, the label suits a span name, and the template after the method suits the `url.template` attribute of its [HTTP client conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
-- A [transport](https://pydantic.dev/docs/httpx2/advanced/transports/) can read it too, for example to keep a rate limit per endpoint, or to answer by endpoint in a test's `MockTransport`.
+- **It's safe to send anywhere.** The label holds the path template, never the values in it, the query string or the headers.
+- **A request you send yourself,** such as `api.get(url)`, isn't an endpoint's and has no label.
+- **For OpenTelemetry,** the label suits a span name, and the template after the method suits the `url.template` attribute of its [HTTP client conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/).
+- **A [transport](https://pydantic.dev/docs/httpx2/advanced/transports/) can read it too,** for example to keep a rate limit per endpoint, or to answer by endpoint in a test's `MockTransport`.
