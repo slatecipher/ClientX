@@ -1,11 +1,6 @@
 # API Reference
 
-Everything public in ClientX is on this page. Import each name from `clientx`, unless the table names a submodule:
-
-```py
-from clientx import ClientX, Json, method
-from clientx.paging import Cursor
-```
+Everything public in ClientX is on this page. Import each name from `clientx`, unless the table names a submodule.
 
 The verb decorators are used through `method`, as in `@method.get(...)`.
 
