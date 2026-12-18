@@ -24,7 +24,7 @@ Anything else is internal and can change in any release: modules whose names sta
 | [`ClientXOptions`, `AsyncClientXOptions`](#clientx) | The keyword arguments a client takes after its base URL, for typing a constructor of your own. |
 | [`Retry`, `RetryTransport`, `AsyncRetryTransport`](#retry) | Retrying a request that failed for a reason that may pass, by a policy inspired by urllib3's `Retry`. |
 | [`ClientXError`, `DefinitionError`, `ArgumentError`, `PagingError`, `StatusError`](#errors) | The errors ClientX raises. |
-| [`raise_for_status`](#errors) | Raise `StatusError` for a response no endpoint raised for. |
+| [`raise_for_status`](#raise_for_status) | Raise `StatusError` for a response no endpoint raised for. |
 | [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`list_tools`, `Tool`, `ToolError`, `ToolOptions`, `tool`, `ToolSet`, `AsyncToolSet`](#clientxtools) | From `clientx.tools`: a client's endpoints, and its `@tool` methods, as tools a model can call, the hints an endpoint sets for its tool, and the classes for tools that use several clients. |
 | [`Cursor`, `NextUrl`, `LinkHeader`, `PageNumber`, `Offset`](#clientxpaging) | From `clientx.paging`: the `paginate=` strategies, one for each way an API points to the next page. |
@@ -174,10 +174,6 @@ The `**kwargs` are [`httpx2.AsyncClient`'s options](https://pydantic.dev/docs/ht
 
 <!-- api: clientx.Resource -->
 
-```py
-Resource()
-```
-
 Base class for a group of endpoints under a path prefix.
 
 Declare endpoints as on a `ClientX`, and mount an instance as a class
@@ -240,10 +236,6 @@ More on some of them:
 ## `AsyncResource`
 
 <!-- api: clientx.AsyncResource -->
-
-```py
-AsyncResource()
-```
 
 Base class for a group of `async def` endpoints, like `Resource`.
 
@@ -687,24 +679,145 @@ A client's `retry=` wraps each of its transports in one. Closing it closes
 
 ## Errors
 
+Each error but `StatusError` is a `ClientXError`, so `except ClientXError` catches anything ClientX rejects. Each also keeps a built-in base, so an `except TypeError` still catches a `DefinitionError`.
+
 | Error | Bases | Raised for |
 |---|---|---|
-| `ClientXError` | `Exception` | The base of the errors below but `StatusError`, so `except ClientXError` catches anything ClientX rejects. |
-| `DefinitionError` | `ClientXError`, `TypeError` | A client, resource or endpoint written in a way ClientX can't use. Almost always raised when the class is defined, so the mistake fails when its module is imported. |
-| `ArgumentError` | `ClientXError`, `ValueError` | An argument that doesn't fit its annotation, or whose value can't be sent, raised before anything is sent. Its `parameter` attribute names the endpoint parameter. |
-| `PagingError` | `ClientXError`, `RuntimeError` | A paginated endpoint's page that asks for a page already fetched, so the pages would never end, or for one on another server. See [`clientx.paging`](#clientxpaging). |
-| `ToolError` | `ClientXError` | A tool call that failed, from [`clientx.tools`](#clientxtools). Its message is written for a model, and its `tool` attribute names the tool. |
-| `StatusError` | `httpx2.HTTPStatusError` | A 4xx or 5xx response, unless `raise_for_status` is off, or any status but 2xx given to `raise_for_status()`. Its `body` attribute holds the body decoded into the endpoint's `error_model`, or `None`. See [Error bodies](responses.md#error-bodies). |
+| `ClientXError` | `Exception` | Any error below, but `StatusError`. |
+| [`DefinitionError`](#definitionerror) | `ClientXError`, `TypeError` | A client, resource or endpoint ClientX can't use. |
+| [`ArgumentError`](#argumenterror) | `ClientXError`, `ValueError` | An argument that can't be sent. |
+| [`PagingError`](#pagingerror) | `ClientXError`, `RuntimeError` | A next page that can't be followed. |
+| [`ToolError`](#toolerror) | `ClientXError` | A tool call that failed. |
+| [`StatusError`](#statuserror) | `httpx2.HTTPStatusError` | A 4xx or 5xx response. |
+
+A failed request raises httpx2's `RequestError`, such as a connection error or a timeout. See [Errors](errors.md).
+
+### `DefinitionError`
+
+<!-- api: clientx.DefinitionError -->
+
+Raised for a client, resource or endpoint ClientX can't use as written.
+
+Almost all are raised when the class is defined, so a mistake fails when
+its module is imported. The message names the class or endpoint, and the
+fix. A few are raised when an endpoint is called:
+
+- An endpoint declared outside a client or resource class.
+- An endpoint of a resource that isn't mounted on a client.
+- An endpoint called on an object that isn't a client.
+
+<!-- /api -->
+
+### `ArgumentError`
+
+<!-- api: clientx.ArgumentError -->
 
 ```py
 ArgumentError(message: str, *, parameter: str)
-ToolError(message: str, *, tool: str)
-StatusError(message: str, *, request: httpx2.Request, response: httpx2.Response, body: Any = None)
 ```
 
-`raise_for_status(response, *, error_model=None)` returns the response, or raises `StatusError` wherever httpx2's `response.raise_for_status()` would, for any status but 2xx, with the same message and the body decoded into `error_model`, for a response no endpoint raised for, such as an auth flow's login. `error_model` takes what a verb's does but `False`, and a type Pydantic can't validate raises `DefinitionError`. Decoding needs the body read, or it raises httpx2's `ResponseNotRead`. See [Errors outside an endpoint](responses.md#errors-outside-an-endpoint).
+Raised before a request is sent, for an argument that can't be sent.
 
-A failed request raises httpx2's `httpx2.RequestError`, such as a connection error or a timeout. See [Errors](errors.md).
+- An argument that doesn't fit its annotation. The `ValidationError` is
+  the `__cause__`.
+- A value the request can't carry, such as `""` for a path placeholder.
+  `/users/{user_id}` would call `/users/`, a different path.
+
+| Attribute | Description |
+|---|---|
+| `parameter` | The endpoint parameter the value was passed for. |
+
+<!-- /api -->
+
+### `PagingError`
+
+<!-- api: clientx.PagingError -->
+
+Raised when a paginated endpoint's next page can't be followed.
+
+- A page already fetched. The pages would never end.
+- A page on another server than the first. The client's credentials
+  would go there too.
+
+<!-- /api -->
+
+See [`clientx.paging`](#clientxpaging).
+
+### `ToolError`
+
+<!-- api: clientx.tools.ToolError -->
+
+```py
+ToolError(message: str, *, tool: str)
+```
+
+Raised when a tool call fails, with a message written for a model.
+
+- Arguments that don't fit.
+- A request that couldn't be sent, or that failed.
+- A response that doesn't fit the endpoint's annotation.
+
+The message leaves out the host and the query, which can hold credentials.
+The original error is its `__cause__`, for logs.
+
+| Attribute | Description |
+|---|---|
+| `tool` | The name of the tool that failed, such as `"users_create"`. |
+
+<!-- /api -->
+
+Import it from `clientx.tools`. See [`clientx.tools`](#clientxtools).
+
+### `StatusError`
+
+<!-- api: clientx.StatusError -->
+
+```py
+StatusError(message: str, *, request: Request, response: Response, body: Any = None)
+```
+
+Raised for a 4xx or 5xx response, unless `raise_for_status` is off.
+
+It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError`
+catches it too. Its response's body is already read, even with
+`stream=True`.
+
+| Attribute | Description |
+|---|---|
+| `body` | The body decoded into the endpoint's `error_model`. It's `None` without one, or when the body doesn't fit, such as a proxy's HTML page. The `ValidationError` is then the `__cause__`. |
+
+<!-- /api -->
+
+See [Error bodies](responses.md#error-bodies).
+
+## `raise_for_status`
+
+<!-- api: clientx.raise_for_status -->
+
+```py
+raise_for_status(response: Response, *, error_model: Any = None) -> Response
+```
+
+Return `response`, or raise `StatusError` if its status isn't 2xx.
+
+It's for a response no endpoint raised for, such as an `httpx2.Auth`
+flow's login. It raises what an endpoint would, with the message of
+httpx2's `response.raise_for_status()`.
+
+| Argument | Description |
+|---|---|
+| `response` | The response to check. To decode its body, read it first. |
+| `error_model` | The type the JSON body is decoded into, as the error's `body`, such as a model or a union of models. A body that doesn't fit leaves `body` as `None`. |
+
+| Error | Raised |
+|---|---|
+| `StatusError` | If the status isn't 2xx, 1xx and 3xx included. |
+| `DefinitionError` | If Pydantic can't validate `error_model`. |
+| `httpx2.ResponseNotRead` | If the status isn't 2xx, `error_model` is given, and the body isn't read. In an auth flow, set `requires_response_body = True`. |
+
+<!-- /api -->
+
+See [Errors outside an endpoint](responses.md#errors-outside-an-endpoint).
 
 ## `clientx.paging`
 

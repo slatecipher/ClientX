@@ -195,21 +195,23 @@ _ASYNC_STREAM_DECODERS: tuple[tuple[type, Decoder], ...] = (
 
 # --- Errors for 4xx and 5xx ---------------------------------------------------
 def raise_for_status(response: Response, *, error_model: Any = None) -> Response:
-    """Return `response`, or raise `StatusError` if it failed.
+    """Return `response`, or raise `StatusError` if its status isn't 2xx.
 
-    For a response no endpoint raised for, such as an `httpx2.Auth` flow's
-    login, so it raises what an endpoint would. It raises wherever
-    httpx2's `response.raise_for_status()` does, for any status but 2xx, with
-    the same message. `error_model`, as for an endpoint's `error_model=`,
-    such as a model or a union of models, decodes the JSON body into the
-    error's `body`. A body that doesn't fit leaves `body` as `None`, with
-    the `ValidationError` as the error's `__cause__`.
+    It's for a response no endpoint raised for, such as an `httpx2.Auth`
+    flow's login. It raises what an endpoint would, with the message of
+    httpx2's `response.raise_for_status()`.
+
+    Args:
+        response: The response to check. To decode its body, read it first.
+        error_model: The type the JSON body is decoded into, as the error's
+            `body`, such as a model or a union of models. A body that doesn't
+            fit leaves `body` as `None`.
 
     Raises:
-        StatusError: If the status isn't 2xx.
+        StatusError: If the status isn't 2xx, 1xx and 3xx included.
         DefinitionError: If Pydantic can't validate `error_model`.
         httpx2.ResponseNotRead: If the status isn't 2xx, `error_model` is
-            given and the body isn't read, as in an auth flow without
+            given, and the body isn't read. In an auth flow, set
             `requires_response_body = True`.
     """
     adapter = _cached_error_adapter(error_model)
