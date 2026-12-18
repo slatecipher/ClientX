@@ -172,46 +172,51 @@ class Method:
 
         Args:
             path: The path template, such as `"/users/{user_id}"`, relative to
-                the client's base URL. A resource joins its prefix onto it.
-            decoder: Turns the `httpx2.Response` into the return value, in
-                place of the decoding the return annotation implies. A generator
-                decoder streams, for an endpoint annotated `-> Iterator[...]`
-                (an async generator for `-> AsyncIterator[...]`).
-            stream: Return the open, unread response, which the caller reads and
-                closes. Only with `-> Response` and no `decoder=`.
-            paginate: How to find each next page, a strategy from
-                `clientx.paging`, as in `paginate=Cursor()` after `from
-                clientx.paging import Cursor`, for a `GET` endpoint annotated
-                `-> Iterator[Item]` (`AsyncIterator` for `async def`): a
-                call returns a lazy iterator of the items on every page.
+                the client's base URL. Each `{name}` takes the parameter of
+                that name. A resource's prefix goes in front.
+            decoder: Turns the response into the return value, in place of the
+                decoding the return annotation implies. A generator decoder
+                streams.
+            stream: Return the open, unread response, for the caller to read
+                and close.
+            paginate: A strategy from `clientx.paging`, such as `Cursor()`. A
+                call then returns a lazy iterator of the items on every page.
             deprecated: The message of a `DeprecationWarning` each call emits.
-            tags: Labels that group endpoints, each kept once. A resource's tags
-                go in front. ClientX doesn't use them itself yet.
-            headers: Headers sent with each request, merged over the
-                resource's and the client's, under a `Header()` argument
-                passed on the call. The `User-Agent`, `Authorization`,
-                `Proxy-Authorization`, `Cookie`, or a name or value that
-                isn't ASCII, raises `DefinitionError`.
-            tool_options: Hints about what the endpoint does, for its tool. Each
-                one set is used as it is, and each left out comes from the HTTP
-                method; see `ToolOptions`.
-            include_in_tools: `False` keeps the endpoint out of
-                `list_tools`, whatever its types, for one only code should
-                call, such as an export that holds credentials. It can't be
-                combined with `tool_options=`.
-            timeout: The request timeout, as httpx2 takes it: the default uses
-                the client's, and `None` turns it off.
+            tags: Labels that group endpoints, each kept once. AI tools carry
+                them, as `Tool.tags`.
+            headers: Headers sent with each request, over the resource's and
+                the client's. A `Header()` argument goes over them.
+            tool_options: Hints about what the endpoint does, for its tool.
+                Each hint left out comes from the HTTP method.
+            include_in_tools: `False` keeps the endpoint out of `list_tools`.
+            timeout: The request timeout, in seconds or as an `httpx2.Timeout`.
+                The default is the client's, and `None` turns it off.
             raise_for_status: Whether a 4xx or 5xx response raises
-                `httpx2.HTTPStatusError`; `None` uses the client's setting.
-            retry: The endpoint's own retry policy, in place of the client's
-                `retry=`, or `False` for no retries. It works without a
-                policy on the client.
-            dump_options: How the endpoint's parameter values are dumped; see
-                `DumpOptions`.
-            error_model: The type a 4xx or 5xx response's JSON body is
-                decoded into, as `StatusError.body`, such as a model or a
-                union of models. `None` uses the resource's, else the
-                client's; `False` uses none, leaving `body` as `None`.
+                `StatusError`. `None` uses the client's setting.
+            retry: A `Retry` policy in place of the client's, or `False` for
+                none. It works without one on the client.
+            dump_options: How the endpoint's values are dumped, as
+                `DumpOptions` describes.
+            error_model: The type a 4xx or 5xx response's JSON body is decoded
+                into, as `StatusError.body`. `None` uses the resource's, else
+                the client's, and `False` none.
+
+        Raises:
+            DefinitionError: If `stream=True` is on an endpoint not annotated
+                `-> Response`, or one with `decoder=`.
+            DefinitionError: If `paginate=` is on an endpoint that isn't a
+                `GET` annotated `-> Iterator[Item]`, or `AsyncIterator` for
+                `async def`.
+            DefinitionError: If `paginate=` is combined with `stream=`,
+                `decoder=` or `raise_for_status=False`.
+            DefinitionError: If `headers=` holds a header a client class's
+                `headers=` refuses.
+            DefinitionError: If `include_in_tools=False` is combined with
+                `tool_options=`.
+            DefinitionError: If `error_model=` is combined with
+                `raise_for_status=False`.
+            DefinitionError: If a path parameter has a default, and
+                `dump_options=` sets `exclude_unset` or `exclude_defaults`.
         """
         path = _checked_path(self.method, path)
 

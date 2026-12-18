@@ -29,7 +29,7 @@ Other useful commands:
 make lint                                     # format and fix with ruff, then make docs
 make typecheck                                # pyright, and mypy on the typing contract
 make test                                     # the tests, with a coverage report
-make docs                                     # copy the samples in docs_src/ into the docs
+make docs                                     # copy the samples into the docs, and fill the API reference
 uv run pytest test/test_paths.py::test_name   # one test
 ```
 
@@ -78,6 +78,9 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
 ### When to write one
 
 - **Public modules, classes and complex functions:** always.
+- **Names in the [API reference](docs/reference.md):** always, with every argument in `Args:` and every attribute in `Attributes:`. The page shows the docstring, so it follows [Sentences and lists](#sentences-and-lists) too:
+  - Keep each entry to a sentence or two: what it is, and its default.
+  - Give each way it fails its own `Raises:` entry, rather than a sentence in an argument.
 - **Simple public functions:** one line only, such as `"""Do X."""`. Leave out `Args:`, `Returns:` and `Raises:` when the signature makes them obvious.
 - **Private helpers, such as `_helper`:** none, unless the logic is tricky or has side effects.
 - **Standard dunder methods, such as `__str__`, `__repr__` and `__eq__`:** none. Ruff's D105 is off for this.
@@ -88,7 +91,7 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
 
 - Don't repeat type hints, such as `(int)` or `(str)`, in `Args:` or `Returns:`.
 - Leave out filler, such as `user_id: The user ID.`
-- Leave out `Args:` when every parameter is self-explanatory. When only one needs explaining, do it in the description: Ruff's D417 wants every parameter once there's an `Args:` section.
+- Leave out `Args:` when every parameter is self-explanatory, except on a name in the API reference. When only one needs explaining, do it in the description: Ruff's D417 wants every parameter once there's an `Args:` section.
 - Use the description for:
   - Why, and edge cases.
   - Units, such as seconds or milliseconds.
@@ -102,6 +105,7 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
 - Write section headers exactly as below. Indent their content 4 spaces, with a hanging indent for wrapped lines.
   - `Args:`, `Returns:`, `Yields:`, `Raises:`, `Attributes:`.
 - Leave out `Returns:` for a function that returns `None`.
+- Leave out links to pages. Editors show docstrings too, where a link to `resources.md` goes nowhere, so the API reference puts them after the docstring.
 - Mark code with single backticks, as in `` `name` ``. That's Markdown, which a model reads as meant; reStructuredText's double backticks reach it raw.
 - A private helper that checks something names its exception in the summary, not in `Raises:`:
   - `` """Raise `DefinitionError` if there's no return annotation.""" ``
@@ -113,6 +117,8 @@ The guide in `docs/` follows the shape of [httpx2's docs](https://github.com/pyd
 ### Pages
 
 - A guide page shows the common case of each task. Every option, limit and detail of how it works goes in the [API reference](docs/reference.md), which the page links to.
+- The API reference is written by hand, except each block between `<!-- api: clientx.Name -->` and `<!-- /api -->`. `make docs` writes those from the docstrings, so change the docstring, not the block.
+- Generate only what a docstring says well: signatures, and a short entry for each argument, attribute and error. Write comparisons, tasks and edge cases on the page, by the rules below.
 - The README shows each feature once, in a few lines, and links to its page.
 
 ### Sections

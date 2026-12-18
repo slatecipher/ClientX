@@ -2,11 +2,11 @@ CODE := src test docs_src scripts
 
 .PHONY: lint lint-ci typecheck typecheck-tests test test-ci docs check release-pr
 
-# Formats and fixes, then copies the formatted samples into the docs.
+# Formats and fixes, then updates the docs from the formatted code.
 lint:
 	uv run ruff format $(CODE)
 	uv run ruff check --fix $(CODE)
-	uv run python scripts/sync_docs.py
+	$(MAKE) docs
 
 lint-ci:
 	uv run ruff format --check $(CODE)
@@ -33,9 +33,11 @@ test:
 test-ci:
 	uv run pytest --cov=clientx --cov-report=term-missing --cov-fail-under=95
 
-# Copies each sample in docs_src/ into the code block that shows it in the docs.
+# Copies each sample in docs_src/ into the code block that shows it in the docs,
+# and fills docs/reference.md's generated blocks from the docstrings.
 docs:
 	uv run python scripts/sync_docs.py
+	uv run python scripts/api_reference.py
 
 check: lint typecheck test
 
