@@ -182,9 +182,8 @@ Each value is sent as text:
 
 ### Query parameters
 
-- **A list repeats the key:** `tags=new&tags=used`, and so does a list of form fields. A tuple or set repeats it too, but a set's order can change from run to run, and the URL with it. Use a list for a fixed order.
+- **A list repeats the key:** `tags=new&tags=used`, and so does a list of form fields. A tuple or set repeats it too, but a set's order can change from run to run, and the URL with it. Use a list for a fixed order. For one comma-joined value, `tags=new,used`, see [Comma-separated lists](#comma-separated-lists).
 - **A `str` or a list.** A parameter typed `str | list[str]` takes either, decided by the value at the call. A `str` passed for a `Sequence[str]` is one value, not one per character.
-- **Other list styles,** such as `tags=new,used`: see [Comma-separated lists](#comma-separated-lists).
 
 ### Headers
 
