@@ -1,8 +1,7 @@
 from typing import Annotated
 
 import httpx2
-import pytest
-from clientx import ClientX, Query, StatusError, method
+from clientx import ClientX, Query, method
 from pydantic import BaseModel
 
 
@@ -33,16 +32,3 @@ def test_get_user_sends_the_request_and_decodes_the_user() -> None:
     assert request.url.path == "/users/42"
     assert request.url.params["fields"] == "name"
     assert request.headers["User-Agent"].startswith("users-client/1.0")
-
-
-def test_an_unknown_user_raises() -> None:
-    def not_found(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(404, json={"detail": "Not found"})
-
-    client = UsersAPI("https://api.example.com", transport=httpx2.MockTransport(not_found))
-
-    with pytest.raises(StatusError) as raised:
-        client.get_user(7)
-
-    assert raised.value.response.status_code == 404
-    assert raised.value.response.json() == {"detail": "Not found"}

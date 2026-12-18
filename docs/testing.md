@@ -1,14 +1,23 @@
 # Testing
 
-Test a client without the network by passing an [`httpx2.MockTransport`](https://pydantic.dev/docs/httpx2/advanced/transports/#mock-transports) when you create it. The transport calls your handler with each `httpx2.Request` the client sends, and returns the `httpx2.Response` the handler builds, so a test can check what was sent and choose what comes back:
+Test a client without the network by passing an [`httpx2.MockTransport`](https://pydantic.dev/docs/httpx2/advanced/transports/#mock-transports) when you create it. The transport calls your handler with each request the client sends, and returns the response the handler builds.
+
+- **`transport=` is an httpx2 client option,** so it works with any ClientX client.
+- **An `AsyncClientX` takes the same handler.** See [Testing](async.md#testing) on the async page.
+
+> [!TIP]
+> An endpoint's mistakes raise `DefinitionError` when its class is defined. So any test that imports your client module catches them.
+
+## Checking what a call sends
+
+Record each request in the handler, then check it after the call. The client builds the request exactly as it would for the real API:
 
 <!-- docs_src/testing/mock_transport.py -->
 ```python
 from typing import Annotated
 
 import httpx2
-import pytest
-from clientx import ClientX, Query, StatusError, method
+from clientx import ClientX, Query, method
 from pydantic import BaseModel
 
 
@@ -39,6 +48,32 @@ def test_get_user_sends_the_request_and_decodes_the_user() -> None:
     assert request.url.path == "/users/42"
     assert request.url.params["fields"] == "name"
     assert request.headers["User-Agent"].startswith("users-client/1.0")
+```
+
+- **Everything the API would get is there to check:** the method, path, query string, headers and body.
+- **A JSON body is in `request.content`.** Read it with `json.loads(request.content)`. A form's fields are there too, URL-encoded.
+- **Annotate the handler with types,** so the test type-checks in strict mode.
+
+## Choosing what comes back
+
+Return the response the API would send. Decoding and the 4xx and 5xx check run on it, as on a real response:
+
+<!-- docs_src/testing/error_response.py -->
+```python
+import httpx2
+import pytest
+from clientx import ClientX, StatusError, method
+from pydantic import BaseModel
+
+
+class User(BaseModel):
+    id: int
+    name: str
+
+
+class UsersAPI(ClientX):
+    @method.get("/users/{user_id}")
+    def get_user(self, user_id: int) -> User: ...
 
 
 def test_an_unknown_user_raises() -> None:
@@ -54,17 +89,23 @@ def test_an_unknown_user_raises() -> None:
     assert raised.value.response.json() == {"detail": "Not found"}
 ```
 
-- `transport=` is an `httpx2.Client` option, so it works with any client. The client builds requests exactly as it would for the real API: the path, query string, headers and body are all there to check.
-- Build responses with `httpx2.Response(status, json=...)`, `text=`, `content=` and `headers=`. Decoding and the 4xx and 5xx check run on them as on real responses.
-- To test what a JSON body contains, read `json.loads(request.content)`. Form fields are URL-encoded in `request.content`.
-- To test a streaming endpoint, give the response an iterator of bytes, such as `content=iter([b"one\n", b"two\n"])`. A `bytes` body is read at once, so it doesn't stream.
-- An endpoint's mistakes raise `DefinitionError` when its class is defined, so a test that imports your client module catches them.
-- Annotate the handler with types, so the test type-checks in strict mode.
-- `httpx2.MockTransport` serves an `AsyncClientX` too, with the same handler: see [Testing](async.md#testing) on the async page.
+Build a response with `httpx2.Response(status, ...)`, and these arguments:
+
+- `json=`, `text=`, `content=`, `headers=`.
+
+### Streaming a response
+
+To test a streaming endpoint, give the response an iterator of bytes. A `bytes` body is read at once, so it doesn't stream:
+
+```python no-check
+return httpx2.Response(200, content=iter([b"one\n", b"two\n"]))
+```
 
 ## Answering by endpoint
 
-Each request an endpoint sends carries the endpoint's method and path template, such as `GET /users/{user_id}`, in `request.extensions["clientx.endpoint"]`. A handler for a test that calls several endpoints can answer by that label, without parsing paths or depending on the IDs in them:
+Each request an endpoint sends carries a label: the endpoint's method and path template, such as `GET /users/{user_id}`. It's in `request.extensions["clientx.endpoint"]`.
+
+A handler for a test that calls several endpoints can answer by the label. It needn't parse paths, or depend on the IDs in them:
 
 <!-- docs_src/testing/by_endpoint.py -->
 ```python
@@ -106,6 +147,8 @@ def test_a_user_can_be_fetched_then_deleted() -> None:
     client.users.delete(42)
 ```
 
-- Build a new `httpx2.Response` for each request, rather than returning one kept from before: a response belongs to one request, and a streamed body can be read only once.
-- Raising for a label the handler doesn't expect makes the test fail on a request it didn't mean to send.
-- A request you send yourself, such as `client.get(url)`, isn't an endpoint's and has no label. See [Metrics and tracing by endpoint](configuration.md#metrics-and-tracing-by-endpoint) for other uses of it.
+- **Build a new response for each request,** rather than return one kept from before. A response belongs to one request, and a streamed body can be read only once.
+- **Raise for a label you don't expect,** so the test fails on a request it didn't mean to send.
+- **A request you send yourself,** such as with `client.get(url)`, has no label, since it isn't an endpoint's.
+
+The label has other uses too: see [Metrics and tracing by endpoint](configuration.md#metrics-and-tracing-by-endpoint).
