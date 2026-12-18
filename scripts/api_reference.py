@@ -12,7 +12,8 @@ its text as Markdown, and its `Args:`, `Attributes:` and `Raises:` sections
 as tables. griffe reads the source without importing it.
 
 - **A class** shows its `__init__`'s signature, then the class's docstring,
-  then the sections of `__init__`'s.
+  then the sections of `__init__`'s. A class without its own `__init__` shows
+  no signature.
 - **A `TypedDict`** shows its class body, then its docstring, then each key's
   docstring in a table.
 - **An instance of a class with `__call__`,** such as `method.get`, shows
@@ -100,7 +101,8 @@ def render(package: griffe.Module, path: str) -> str:
     if isinstance(obj, griffe.Class):
         init = obj.members.get("__init__")
         if not isinstance(init, griffe.Function):
-            return join(signature(package, obj.name, []), sections(obj.docstring))
+            # Its parent's, such as an exception's `*args`, isn't worth showing.
+            return sections(obj.docstring)
         own = sections(init.docstring, text=False)
         return join(signature(package, obj.name, [init]), sections(obj.docstring), own)
     if isinstance(obj, griffe.Function) and obj.name == "__init_subclass__" and obj.parent:
