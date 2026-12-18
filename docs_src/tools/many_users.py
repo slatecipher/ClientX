@@ -1,8 +1,7 @@
 from collections.abc import Generator
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 
-import httpx2
-from clientx import AsyncClientX, method
+from clientx import AsyncClientX, Auth, Request, Response, method
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import list_tools
 from fastmcp import FastMCP
@@ -28,10 +27,10 @@ class ShopAPI(AsyncClientX, base_url="https://api.shop.example.com"):
 upstream_tokens: dict[str, str] = {}
 
 
-class CurrentUserAuth(httpx2.Auth):
+class CurrentUserAuth(Auth):
     """Send the upstream token of the user whose tool call is running."""
 
-    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
+    def auth_flow(self, request: Request) -> Generator[Request, Response]:
         # The token the user's app sent your server, which its auth validated.
         caller = get_access_token()
         if caller is None or caller.subject is None:

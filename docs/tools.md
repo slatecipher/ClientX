@@ -550,7 +550,7 @@ Each tool ends up with these hints:
 
 ## Tools that aren't endpoints
 
-A model calls one tool at a time, so a task that takes several requests takes it several turns, and it has to piece the answers together itself. Do that work for it in a method of your own, and make the method a tool with `@tool`:
+A model calls one tool at a time, so a task that takes several requests takes it several turns. Do that work for it in a method of your own, and make the method a tool with `@tool`:
 
 <!-- docs_src/tools/tool_methods.py -->
 ```python
@@ -596,20 +596,59 @@ api = ShopAPI()
 print([each.name for each in list_tools(api)])  # ['order', 'product', 'order_products']
 ```
 
-`list_tools` lists `order_products` with the endpoints, and a model calls it the same way. As for an endpoint, it's named by its attribute path, described by its docstring, and its schemas come from its signature. With one call, the model gets each product in the order, instead of calling `order`, then `product` once per product.
+`list_tools` lists `order_products` with the endpoints, and a model calls it the same way. With one call, the model gets each product in the order, instead of calling `order`, then `product` once per product.
 
-- **It needs a docstring:** that's the tool's description, and there's no method and path to fall back on. It needs a return annotation too, which can't be `bytes`.
-- **Its parameters follow an endpoint's naming rule,** as its arguments are validated with a pydantic model of them: none can be named `model_config`, start with `_`, or have the name of a `BaseModel` attribute, such as `json`, or `@tool` raises `DefinitionError`.
-- **Each argument and the result need a JSON form:** a tool method without one raises `DefinitionError` when you list the tools, rather than being left out, since you made it a tool on purpose.
-- **Its hints are `False` unless you set them,** as there's no HTTP method to take them from: `@tool(read_only=True)` is read-only, but neither destructive nor idempotent. They mean what they do for an endpoint (see [Hints](#hints)). Tag it with `@tool(tags=[...])`: a resource's tags go in front, as for an endpoint.
-- **It's the kind of its class,** as an endpoint is: `def` on a `ClientX` or `Resource`, and `async def` on an `AsyncClientX` or `AsyncResource`.
-- **A request it sends that fails raises `ToolError`,** as for an endpoint (see [Errors](#errors)). The message names the endpoint that sent the failing request, as in `to GET /products/{product_id}`, or only the HTTP method, as in `to a GET request`, for a request sent without an endpoint, such as `self.get(...)`. Other exceptions pass through.
-- **An endpoint is a tool already:** `@tool` on one raises `DefinitionError`. Set its hints with `tool_options=` instead.
-- **Its name can't be private:** `@tool` on a method whose name starts with `_` raises `DefinitionError`, since `list_tools` would leave it out.
+A tool method is named, described and given schemas as an endpoint is.
+
+### What a tool method needs
+
+`@tool` checks a method when it's decorated, and raises `DefinitionError` if it lacks one of these:
+
+- **A docstring.** It's the tool's description, and there's no method and path to fall back on.
+- **A return annotation,** which can't be `bytes`. Use `-> None` for a method that returns nothing.
+- **A public name.** `list_tools` leaves out a private one, such as `_check`.
+- **Parameter names a Pydantic model can hold,** since the arguments are validated with one.
+  - Not allowed: `model_config`, names that start with `_`, and `BaseModel` attributes such as `json`.
+
+Two more are checked later, and raise `DefinitionError` too:
+
+- **The kind of its class,** when the class is defined. A `def` method goes on a `ClientX` or `Resource`, and an `async def` method on an `AsyncClientX` or `AsyncResource`.
+- **A JSON form for each argument and the result,** when you list the tools. `list_tools` raises rather than leave the method out, since you made it a tool on purpose.
+
+> [!NOTE]
+> An endpoint is a tool already, so `@tool` on one raises `DefinitionError`. Set an endpoint's hints with its verb's `tool_options=` instead.
+
+### Setting a tool method's hints
+
+A tool method has no HTTP method to take hints from, so each hint is `False` unless you set it. Set them, and any tags, in `@tool`:
+
+```python no-check
+@tool(read_only=True, idempotent=True, tags=["ai"])
+```
+
+- **A hint you leave out is `False`.** `@tool(read_only=True)` is read-only, but neither destructive nor idempotent.
+- **The hints mean what they do for an endpoint.** See [Hints](#hints).
+- **A resource's tags go in front** of the method's own, as for an endpoint.
+
+### When a tool method's request fails
+
+A failed request in a tool method raises `ToolError`, as for an endpoint. The message names the endpoint that sent the request, by its path template:
+
+```text
+order_products: the API answered 404 Not Found to GET /products/{product_id}: {"detail":"no such product"}
+```
+
+A request sent without an endpoint, such as one from `self.get()`, is named by its HTTP method only:
+
+```text
+order_products: the API answered 500 Internal Server Error to a GET request: ...
+```
+
+An `ArgumentError` the method raises becomes a `ToolError` too, as in [Guarding an endpoint](#guarding-an-endpoint). Any other exception passes through unchanged.
 
 ### Guarding an endpoint
 
-Sometimes a request mustn't be sent until something is checked, and the check needs a request of its own. An endpoint's body never runs, so the check can't go there. Put it in a tool method, and give the endpoint it guards a private name, which `list_tools` leaves out:
+Sometimes a request mustn't be sent until something is checked, and the check needs a request of its own. An endpoint's body never runs, so put the check in a tool method. Give the endpoint it guards a private name, which `list_tools` leaves out:
 
 <!-- docs_src/tools/guard.py -->
 ```python
@@ -654,11 +693,17 @@ api = TeamAPI()
 print([each.name for each in list_tools(api)])  # ['groups_retrieve', 'groups_delete']
 ```
 
-A model gets `groups_delete`, the tool method, and never `_delete`, so it can't go around the check. A Python caller calls `api.groups.delete()` and gets the check too. The `ArgumentError` the check raises becomes a `ToolError` whose message the model sees (see [Errors](#errors)), and a Python caller gets the `ArgumentError` itself.
+- **A model gets `groups_delete`,** the tool method, and never `_delete`. So it can't go around the check.
+- **A Python caller** calls `api.groups.delete()`, and gets the check too.
+- **The `ArgumentError` the check raises** reaches a Python caller as it is. A model gets it as a `ToolError`:
+
+  ```text
+  groups_delete couldn't send its request: Refused to delete 'default': it's the default group.
+  ```
 
 ### Tools that use several clients
 
-A tool method on a client gets that client as `self`. For a tool that uses two or more APIs, or two or more instances of one, such as a primary and a replica, write its `@tool` methods on a `ToolSet` instead: a class of your own that holds the clients, wherever they were created, and isn't a client itself. `list_tools` lists its tools as it lists a client's:
+A tool method on a client gets that client as `self`. For a tool that uses several clients, such as two APIs, or a primary and a replica of one, write it on a `ToolSet`. A tool set is a class of your own that holds the clients, and isn't a client itself:
 
 <!-- docs_src/tools/tool_set.py -->
 ```python
@@ -717,32 +762,25 @@ tools = list_tools(shop) + list_tools(delivery)
 print([each.name for each in tools])  # ['order', 'track_order']
 ```
 
-- **Its tools follow the rules above:** each is named, described, checked and called as a client's `@tool` method is, and its HTTP errors name the endpoint that failed, as in `to GET /parcels/{tracking_number}`.
-- **Its `__init__` is yours:** take the clients, or whatever else the tools use. ClientX doesn't open or close them.
-- **It has no endpoints or resources:** they'd have no client to send through, so one in its body raises `DefinitionError` when the class is defined. Declare them on a client, and call them from the tool set.
-- **Its tools are `def` methods:** for `async def` ones, which call `AsyncClientX` clients, subclass `AsyncToolSet`. A tool of the other kind raises `DefinitionError` when the class is defined.
-- **`list_tools` lists only its `@tool` methods:** add each client's tools that a model should have too, as the sample adds the shop's.
+`list_tools` lists only a tool set's `@tool` methods. Add each client's tools that a model should have too, as the sample adds the shop's.
+
+- **Its tools follow the rules above.** Each is named, described, checked and called as a client's `@tool` method is.
+- **Its `__init__` is yours.** Take the clients, or whatever else the tools use. ClientX doesn't open or close them.
+- **For `async def` tools,** which call `AsyncClientX` clients, subclass `AsyncToolSet`.
+
+> [!NOTE]
+> A tool set has no endpoints or resources, since they'd have no client to send through. One in its body raises `DefinitionError` when the class is defined. So does a tool of the other kind, such as an `async def` tool on a `ToolSet`.
 
 ## Serving many users
 
-A tool calls the API through its client, with the client's `auth=`, so one client sends one user's credentials. A server that calls an API for many users, such as a public MCP server, can still use one client: give it an `httpx2.Auth` that sends the credentials of the user whose tool call is running.
-
-Here's a hypothetical flow. You host a public MCP server for a shop's API with [FastMCP](#serving-tools-with-fastmcp), and run your ClientX client behind it:
-
-1. **A user connects** their AI app, such as Claude, to your MCP server.
-2. **They sign in through your server's OAuth flow.** Their app gets a token issued for your server. The server's `auth=` validates it on each request, so the server knows who's calling.
-3. **They authorize your server with the shop's API.** Your server is an OAuth client of that API, so it gets that user's upstream token, and stores it.
-4. **On each tool call, the client's `httpx2.Auth` looks up that user's upstream token,** by the validated token's subject, and the shared client sends it.
-
-Never send the shop's API the token the user's app sent you. It was issued for your server, and the MCP specification forbids [passing it through](https://modelcontextprotocol.io/specification/latest/basic/security_best_practices#token-passthrough): your server's token and the upstream token stay separate. In the sample, that's `caller.token`: use only its `subject`, to find the user's upstream token.
+A tool sends its client's `auth=`, so one client sends one user's credentials. A server that calls an API for many users, such as a public MCP server, can still share one client. Give the client an `Auth` that sends the credentials of the user whose tool call is running:
 
 <!-- docs_src/tools/many_users.py -->
 ```python
 from collections.abc import Generator
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 
-import httpx2
-from clientx import AsyncClientX, method
+from clientx import AsyncClientX, Auth, Request, Response, method
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import list_tools
 from fastmcp import FastMCP
@@ -768,10 +806,10 @@ class ShopAPI(AsyncClientX, base_url="https://api.shop.example.com"):
 upstream_tokens: dict[str, str] = {}
 
 
-class CurrentUserAuth(httpx2.Auth):
+class CurrentUserAuth(Auth):
     """Send the upstream token of the user whose tool call is running."""
 
-    def auth_flow(self, request: httpx2.Request) -> Generator[httpx2.Request, httpx2.Response, None]:
+    def auth_flow(self, request: Request) -> Generator[Request, Response]:
         # The token the user's app sent your server, which its auth validated.
         caller = get_access_token()
         if caller is None or caller.subject is None:
@@ -799,11 +837,37 @@ if __name__ == "__main__":
     server.run(transport="http")
 ```
 
-- **Keep no cookies.** A client has one cookie jar: it stores the cookies an API's responses set, such as a session cookie, and sends them with every later request, whichever user it's for. Give a shared client a jar that refuses them all, as in the sample. If the API needs cookies, such as a session it starts at sign-in, it needs a client per user.
-- **Concurrent calls don't mix users.** FastMCP keeps each request's validated token in that request's context, so `get_access_token()` returns the caller of the tool call that's running. Two users calling at once each send their own token, through the same client and its connection pool.
-- **Prefer an `AsyncClientX`.** Its calls run on the server's event loop. A sync client works too: `fastmcp_tool` runs its calls in worker threads that keep the request's context.
-- **Choose how the server checks tokens in FastMCP.** `JWTVerifier` checks tokens from an identity provider you already use. FastMCP's [docs](https://gofastmcp.com) cover its other ways, such as running the OAuth flow itself.
-- **Refresh a token in `auth_flow`.** An `httpx2.Auth` can read the response and send the request again: on a 401, refresh the user's token and retry (see httpx2's [Authentication](https://pydantic.dev/docs/httpx2/advanced/authentication/) documentation). If the refresh fails, the `ToolError`, such as `the API answered 401 Unauthorized`, tells the model to ask the user to connect again.
-- **The model never sees a token.** It's only in the request's headers, and a `ToolError` message holds neither headers nor the query string.
+The sample is an MCP server for a shop's API, served with [FastMCP](#serving-tools-with-fastmcp). `CurrentUserAuth` finds the user by the token their app sent, then sends that user's own token for the shop's API.
 
-Users who differ in more than credentials, such as a base URL per tenant, need separate clients, and each client's `list_tools()` describes its tools again.
+### How a user's token reaches the API
+
+Your server stores a token per user for the shop's API, and finds it by the token the user's app sends:
+
+1. **A user connects** their AI app, such as Claude, to your MCP server.
+2. **They sign in through your server's OAuth flow.** Their app gets a token issued for your server. The server's `auth=` validates it on each request, so the server knows who's calling.
+3. **They authorize your server with the shop's API.** Your server is an OAuth client of that API, so it gets the user's upstream token, and stores it.
+4. **On each tool call, `CurrentUserAuth` looks up the user's upstream token** by the validated token's subject. The shared client sends it.
+
+Send the shop's API only the upstream token. The token the user's app sent was issued for your server, and the MCP specification forbids [passing it through](https://modelcontextprotocol.io/specification/latest/basic/security_best_practices#token-passthrough). In the sample, that's `caller.token`: use only its `subject`.
+
+The sample's `JWTVerifier` checks tokens from an identity provider you already use. FastMCP's [docs](https://gofastmcp.com) cover its other ways, such as running the OAuth flow itself.
+
+### Keeping users apart
+
+One client serves every user, so nothing one user's call leaves behind may reach another's:
+
+- **Keep no cookies.** A client sends the cookies an API sets, such as a session cookie, with every later request, whichever user it's for. So give a shared client a jar that refuses them all, as the sample does. An API that needs cookies needs a client per user.
+- **Concurrent calls don't mix users.** FastMCP keeps each request's validated token in that request's context. So `get_access_token()` returns the user of the call that's running, and two users calling at once each send their own token.
+- **The model never sees a token.** It's only in the request's headers, and a `ToolError` message holds no headers.
+- **Users who differ in more than credentials,** such as a base URL per tenant, need a client each. Each client's `list_tools()` describes its tools again.
+
+> [!NOTE]
+> A sync client works too, though an `AsyncClientX` suits a server best. `fastmcp_tool` runs a sync tool in a worker thread, which keeps the request's context.
+
+### Refreshing a token
+
+An `Auth` can read a response and send the request again. So on a 401, refresh the user's token in `auth_flow`, and retry: see httpx2's [Authentication](https://pydantic.dev/docs/httpx2/advanced/authentication/) docs. If the refresh fails, the model gets the 401 as a `ToolError`, so it can ask the user to connect again:
+
+```text
+retrieve_order: the API answered 401 Unauthorized to GET /orders/{order_id}: ...
+```
