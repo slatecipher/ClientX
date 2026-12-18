@@ -25,9 +25,9 @@ dump isn't sent at all.
 - Query, headers, form: `None` is left out, and so is an empty collection
   and a `None` item in one. A list repeats the key, but in a header, which
   takes one value. A spread model or dataclass sends each field under its
-  routed key; what a spread mapping, or a model with its own model serializer,
-  dumps is sent under its own keys. A key known only at the call can't equal
-  another key of the same part, a header's ignoring case, whatever the
+  routed key; what a spread mapping, or a type whose serializer decides its
+  keys, dumps is sent under its own keys. A key known only at the call can't
+  equal another key of the same part, a header's ignoring case, whatever the
   parameters' order, nor one of the endpoint's fixed headers, which only a
   declared `Header()` overrides. A header's name and value must be ASCII, as
   httpx2 sends them, and a header name known only at the call can't be one
@@ -284,8 +284,8 @@ def _text_values(route: FieldRoute, value: object) -> dict[str, str | list[str]]
     """Return a query, header or form route's values as text, by key.
 
     A plain route sends its value under its key; a spread one, each field of
-    its dumped value under the key routed for it, or, for a mapping or a model
-    with its own model serializer, the dumped keys as they are.
+    its dumped value under the key routed for it, or, for a mapping or a type
+    whose serializer decides its keys, the dumped keys as they are.
 
     Raises:
         ArgumentError: If a serializer that doesn't say what it returns dumps
@@ -334,7 +334,7 @@ def _add_texts(
 
     The rules checked each key known when the class was defined, so a clash
     here involves a key known only at the call, from a spread mapping or a
-    model with its own model serializer: one value would be lost, and which
+    type whose serializer decides its keys: one value would be lost, and which
     one would hang on the parameters' order. Such a key can't replace a fixed
     header either, which only a declared `Header()` overrides.
     """

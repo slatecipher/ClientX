@@ -10,8 +10,8 @@ each call without reading annotations:
   key the rules checked: its alias, or else its name, a header's `_` sent as
   `-`.
 - A spread model, dataclass or mapping sends each field under its own key
-  instead; a mapping, or a model with its own model serializer, sends the keys
-  it dumps.
+  instead; a mapping, or a type whose serializer decides its keys, sends the
+  keys it dumps.
 - The lone `Json()` parameter is the whole JSON body, unless it has
   `Send(embed=True)` or dumps to a plain value, which is sent under its
   name, as FastAPI does. `Any`, and a type whose dump can't be known, aren't
@@ -42,8 +42,8 @@ class FieldRoute:
         argument: The `build_request` argument it goes to.
         send: Its `Send` options; an empty `Send` if it has none.
         spread_keys: For a spread field, each field of its type as
-            `(attribute, key)`; empty for a mapping or a model with its own
-            model serializer, which send the keys they dump. `None` if the
+            `(attribute, key)`; empty for a mapping or a type whose serializer
+            decides its keys, which send the keys they dump. `None` if the
             field isn't spread.
         whole_body: Whether it's the lone `Json()` parameter, sent as the
             whole JSON body rather than under `key`.

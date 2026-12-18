@@ -51,8 +51,9 @@ builds its error next to it.
   only one, but files, which repeat the field. Header names compare
   case-insensitively, and must be ASCII. A key is the alias, or else the
   name, a header's `_` sent as `-`; a spread model or dataclass sends each
-  field under its own. A spread mapping's keys, and those of a model with its
-  own model serializer, exist only at the call, so the builder checks them.
+  field under its own. A spread mapping's keys, and those of a type whose
+  serializer decides its keys, exist only at the call, so the builder checks
+  them.
 
 The rules read each field's serialization schema, from `request_schema`, and
 its keys through the helpers in `_request_schema`, which the routes share.
@@ -73,7 +74,6 @@ from clientx._annotations import (
     contains_metadata,
     contains_secret,
     fields_of,
-    has_model_serializer,
     holds_only_text_and_bytes,
     is_content,
     is_file,
@@ -85,6 +85,7 @@ from clientx._annotations import (
 from clientx._arguments import get_httpx_argument
 from clientx._paths import PathPlaceholder, parse_path
 from clientx._request_schema import (
+    dumps_own_keys,
     has_unknown_schema,
     is_plain_or_list_schema,
     is_plain_schema,
@@ -404,12 +405,12 @@ def _find_spread_field_error(
 
     Each field of a spread model or dataclass, computed fields included, or
     each value of a mapping, is sent under its own key, so it must fit as a
-    parameter would. A model with its own model serializer decides its keys at
+    parameter would. A type whose serializer decides its keys has them only at
     the call, so it isn't checked. A model with `extra="allow"` raises: its
     extra fields would be dropped.
     """
     cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
-    if has_model_serializer(cls):
+    if dumps_own_keys(field_info):
         return None
     if issubclass(cls, BaseModel) and cls.model_config.get("extra") == "allow":
         return DefinitionError(
@@ -628,7 +629,7 @@ def _sent_keys(
     """Return each key a parameter is sent under, with where it comes from.
 
     A spread parameter sends each field of its type under its own key. A spread
-    mapping, or a model with its own model serializer, has its keys only at
+    mapping, or a type whose serializer decides its keys, has its keys only at
     the call, so none are known here.
     """
     if not is_spread(field_info, argument, field_schema):
