@@ -25,7 +25,9 @@ as tables. griffe reads the source without importing it.
 - **A private `type` alias or constant,** such as `Pagination`, is shown as
   its value, since a reader can't import it. A private class, such as
   `HttpxClientOptions`, is left out, and its argument's entry says what it
-  takes.
+  takes. So is a private parameter, such as `Tool`'s `_call`.
+- **An import from outside ClientX renamed with `as`,** such as
+  `FastMCPTool`, shows its real path.
 
 A block can name several objects, as `<!-- api: clientx.Url clientx.Query -->`
 does. It shows them as a table of their docstrings, such as the request
