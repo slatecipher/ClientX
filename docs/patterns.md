@@ -577,7 +577,7 @@ if __name__ == "__main__":
         devices = api.devices()
 ```
 
-- Never put credentials in `headers=` or an endpoint parameter: a fixed value can't refresh, and every caller would pass it.
+- Credentials go in `auth=`, not in `headers=` or an endpoint parameter, even when the API reads them from a header: a fixed value can't refresh, and every caller would pass a parameter. See [Keys in headers](configuration.md#keys-in-headers).
 - The login URL comes from each request, so the client's base URL is the only place the host is set.
 - A failed login raises the `StatusError` an endpoint raises, with [`raise_for_status`](responses.md#errors-outside-an-endpoint), so `except StatusError` catches both. Pass it the API's `error_model=` to decode the body too.
 - [gravitywell](https://github.com/slatecipher/gravitywell)'s `PiHoleAuth` is a complete version: concurrent requests share one login, the login keeps the client's `User-Agent`, and the client logs out when it closes.
@@ -774,6 +774,6 @@ Each of these was considered and declined. The alternative is the recommended wa
 | A type variable in an endpoint, `-> T` | ClientX builds and checks the endpoint before any caller picks `T` | A union, or a generic plain method ([Polymorphic endpoints](#polymorphic-endpoints)) |
 | Endpoint templates, factories and generic base resources | Every resource would share one docstring, and so one tool description, and inherited endpoints keep the parent's path | Write each out, or generate them ([Many resources](#many-resources-with-the-same-endpoints)) |
 | One definition for sync and async | It would change how endpoints are written, and methods with real bodies would still be written twice | Write both, or generate one from the other, as httpx2 does |
-| Credentials in `headers=` or endpoint parameters | A fixed value can't refresh a token or retry after a 401, and a parameter makes every caller pass it. `headers=` rejects `Authorization` | `auth=` ([Sessions and tokens](#sessions-and-tokens)) |
+| Credentials in `headers=` or endpoint parameters | A fixed value can't refresh a token or retry after a 401, and a parameter makes every caller pass it. `headers=` rejects `Authorization` | `auth=`, with an `httpx2.Auth` that sets the header the API reads ([Keys in headers](configuration.md#keys-in-headers), [Sessions and tokens](#sessions-and-tokens)) |
 | A status mapped to a return value on the endpoint, such as `None` for a 404 | A 404 from a wrong URL or route would look like a missing resource, silently | A plain method that catches `StatusError` ([Resources that may not exist](#resources-that-may-not-exist)) |
 | Pre-encoded path values | ClientX encodes every path value, so `%` would be encoded again | Pass the raw value ([Path parameters](requests.md#path-parameters)) |
