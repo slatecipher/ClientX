@@ -31,7 +31,7 @@ The result is less scaffolding and more focus on outcomes: authors, human or AI,
 pip install clientx
 ```
 
-Using an AI coding assistant? Point it at [llms.txt](https://github.com/slatecipher/ClientX/blob/mainline/llms.txt), a compact guide to ClientX's patterns and pitfalls.
+Using an AI coding assistant? Point it at [llms.txt](https://github.com/slatecipher/ClientX/blob/mainline/llms.txt), ClientX's rules, a complete example, and links to every page of the guide.
 
 ## Quickstart
 
