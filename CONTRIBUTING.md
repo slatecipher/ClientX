@@ -120,6 +120,7 @@ The guide in `docs/` follows the shape of [httpx2's docs](https://github.com/pyd
 - The API reference is written by hand, except each block between `<!-- api: clientx.Name -->` and `<!-- /api -->`. `make docs` writes those from the docstrings, so change the docstring, not the block.
 - Generate only what a docstring says well: signatures, and a short entry for each argument, attribute and error. Write comparisons, tasks and edge cases on the page, by the rules below.
 - The README shows each feature once, in a few lines, and links to its page.
+- `llms.txt` links every page in `docs/`, but the guide's index. `make docs` joins it and those pages into `llms-full.txt`, so add a new page to `llms.txt`, and don't edit `llms-full.txt`.
 
 ### Sections
 

@@ -15,6 +15,10 @@ docs/reference.md shows each public name's signature and docstring in a block
 that `make docs` (scripts/api_reference.py) writes from the source, so its
 details can't drift from the docstrings.
 
+llms-full.txt is llms.txt and the pages it lists, joined by `make docs`
+(scripts/llms_full.py). Every page in docs/ but the guide's index is listed, so
+a new page reaches it too.
+
 The `Send` table in docs/requests.md lists the helpers each option works
 with, and must match what the code allows.
 """
@@ -35,6 +39,7 @@ ROOT = Path(__file__).parent.parent
 SAMPLES = sorted((ROOT / "docs_src").rglob("*.py"))
 SYNC: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "sync_docs.py"))
 REFERENCE: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "api_reference.py"))
+LLMS_FULL: dict[str, Any] = runpy.run_path(str(ROOT / "scripts" / "llms_full.py"))
 
 
 def test_each_page_shows_its_samples_as_they_are() -> None:
@@ -47,6 +52,18 @@ def test_the_reference_shows_the_docstrings_as_they_are() -> None:
     assert REFERENCE["generated"](page.read_text()) == page.read_text(), (
         "Run `make docs` to write docs/reference.md's generated blocks from the docstrings."
     )
+
+
+def test_llms_full_holds_the_pages_as_they_are() -> None:
+    full: Path = LLMS_FULL["FULL"]
+    assert full.read_text() == LLMS_FULL["generated"](), (
+        "Run `make docs` to join llms.txt and the pages it lists into llms-full.txt."
+    )
+
+
+def test_llms_txt_lists_every_page() -> None:
+    listed = set(LLMS_FULL["pages"]((ROOT / "llms.txt").read_text()))
+    assert listed == set((ROOT / "docs").glob("*.md")) - {ROOT / "docs" / "README.md"}
 
 
 def test_each_python_block_shows_a_sample_and_each_sample_is_shown() -> None:
