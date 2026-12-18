@@ -78,7 +78,9 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
 ### When to write one
 
 - **Public modules, classes and complex functions:** always.
-- **Names in the [API reference](docs/reference.md):** always, with every argument in `Args:` and every attribute in `Attributes:`. The page shows the docstring, so it is the reference.
+- **Names in the [API reference](docs/reference.md):** always, with every argument in `Args:` and every attribute in `Attributes:`. The page shows the docstring, so it follows [Sentences and lists](#sentences-and-lists) too:
+  - Keep each entry to a sentence or two: what it is, and its default.
+  - Give each way it fails its own `Raises:` entry, rather than a sentence in an argument.
 - **Simple public functions:** one line only, such as `"""Do X."""`. Leave out `Args:`, `Returns:` and `Raises:` when the signature makes them obvious.
 - **Private helpers, such as `_helper`:** none, unless the logic is tricky or has side effects.
 - **Standard dunder methods, such as `__str__`, `__repr__` and `__eq__`:** none. Ruff's D105 is off for this.
@@ -116,6 +118,7 @@ The guide in `docs/` follows the shape of [httpx2's docs](https://github.com/pyd
 
 - A guide page shows the common case of each task. Every option, limit and detail of how it works goes in the [API reference](docs/reference.md), which the page links to.
 - The API reference is written by hand, except each block between `<!-- api: clientx.Name -->` and `<!-- /api -->`. `make docs` writes those from the docstrings, so change the docstring, not the block.
+- Generate only what a docstring says well: signatures, and a short entry for each argument, attribute and error. Write comparisons, tasks and edge cases on the page, by the rules below.
 - The README shows each feature once, in a few lines, and links to its page.
 
 ### Sections

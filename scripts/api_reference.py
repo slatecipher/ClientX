@@ -192,7 +192,7 @@ def sections(docstring: griffe.Docstring | None, *, text: bool = True) -> str:
         elif isinstance(section, griffe.DocstringSectionAttributes):
             out.append(table(("Attribute", "Description"), [(f"`{a.name}`", a.description) for a in section.value]))
         elif isinstance(section, griffe.DocstringSectionRaises):
-            out.append(table(("Error", "Raised when"), [(f"`{r.annotation}`", r.description) for r in section.value]))
+            out.append(table(("Error", "Raised"), [(f"`{r.annotation}`", r.description) for r in section.value]))
         elif isinstance(section, griffe.DocstringSectionReturns):
             out += [f"Returns {item.description[:1].lower()}{item.description[1:]}" for item in section.value]
     return join(*out)
