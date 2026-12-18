@@ -112,7 +112,7 @@ print([each.name for each in list_tools(api)])  # ['status']
 |---|---|
 | `name` | The endpoint's attribute path from the client, joined with `_`: `api.users.create` is `users_create`. |
 | `description` | The endpoint's docstring, up to its first section, such as `Args:`. Without a docstring, the method and path: `GET /users/{user_id}`. |
-| `input_schema` | The JSON Schema of the arguments: an object with one property per parameter, named as in the method. |
+| `input_schema` | The JSON Schema of the arguments: an object with one property per parameter, named as in the method, and `additionalProperties: false`, since a call rejects an argument the method doesn't have. |
 | `output_schema` | The JSON Schema of the result, from the return annotation, or `None` for `-> None`. |
 | `read_only`, `destructive`, `idempotent` | Hints about what it does: it changes nothing; it can delete or overwrite what's there; calling it again has no further effect. Each is set on its own: an endpoint's comes from its `tool_options=`, or else its HTTP method, and a tool method's from `@tool`, or else it's `False`. See [Hints](#hints). |
 | `tags` | The endpoint's tags, its resource's first (see [Tags](resources.md#tags)), to choose which tools to register by. |
@@ -232,7 +232,7 @@ Each framework registers tools its own way, but asks for the same things:
 
 MCP's `outputSchema` must describe an object, so a tool whose result isn't one, such as a list, needs it wrapped, as `{"result": ...}`, if you give it one.
 
-Strict modes, which constrain the model's arguments to the schema exactly, have rules of their own: OpenAI's needs every property listed in `required`, with optional ones made nullable, and Anthropic's needs `additionalProperties: false` and a `required` list. ClientX doesn't change its schemas for either, so adjust a schema before you turn a strict mode on.
+Strict modes, which constrain the model's arguments to the schema exactly, have rules of their own: OpenAI's needs every property listed in `required`, with optional ones made nullable, and Anthropic's needs `additionalProperties: false`, which ClientX's schemas already have, and a `required` list. ClientX doesn't change its schemas for either, so adjust a schema before you turn a strict mode on.
 
 For an MCP server, `clientx.fastmcp` does all of this for [FastMCP](#serving-tools-with-fastmcp).
 
