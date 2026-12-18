@@ -137,6 +137,7 @@ The guide in `docs/` follows the shape of [httpx2's docs](https://github.com/pyd
 
 - Recommend with the reason and the trade-off, rather than "Don't ...". Keep hard rules for what fails, such as what raises `DefinitionError`.
 - Write "ClientX", not "we": "What ClientX doesn't support".
+- Keep inline code to a name or a short value, such as `Json()` or `tags=new`. Put a declaration, a call or an error message in a block after the sentence that introduces it.
 
 ### Samples
 
@@ -153,6 +154,27 @@ The guide in `docs/` follows the shape of [httpx2's docs](https://github.com/pyd
   - A ```` ```python ```` block has no file.
 - Fence a block that's deliberately incomplete as ```` ```python no-check ````.
 - Keep a sample to what its section shows. Give a variation its own small sample, rather than a comment in a larger one.
+- Show what a call sends as the call, then an ```` ```http ```` block. Give the request line, the headers the section is about, a blank line, and the JSON body indented two spaces:
+
+  ````markdown
+  ```python no-check
+  api.contain("contain", ["host-1", "host-2"])
+  ```
+
+  ```http
+  POST /devices/actions?action_name=contain
+
+  {
+    "ids": [
+      "host-1",
+      "host-2"
+    ]
+  }
+  ```
+  ````
+
+- Keep a body with one key inline, such as `{"bio":"Hi"}`, and a shape with `...`, such as `{"ids": [...]}`.
+- The tests don't run a ```` ```python no-check ```` fragment, so check what it sends against a mock transport before you write it down.
 
 ## Pull requests
 
