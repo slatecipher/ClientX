@@ -1,6 +1,6 @@
 # Grouping Endpoints with Resources
 
-For larger APIs, group related endpoints into `Resource` classes, much like FastAPI's `APIRouter`. Mount an instance on your client, and its endpoints send through the client's connection and settings, so there's no second client to create or pass around. For `async def` endpoints, subclass `AsyncResource` and mount it on an `AsyncClientX` (see [Async clients](async.md)):
+For a larger API, group related endpoints into `Resource` classes, much like FastAPI's `APIRouter`. Mount an instance on your client, and its endpoints send through the client's connection and settings:
 
 <!-- docs_src/resources/mounting.py -->
 ```python
@@ -35,33 +35,108 @@ with ExampleAPI("https://api.example.com") as api:
     user = api.users.retrieve(42)  # GET /users/42
 ```
 
-Type checkers see `api.users` as `Users`, and its endpoints keep their signatures.
+- **There's no second client** to create or pass around.
+- **Type checkers see `api.users` as `Users`,** and its endpoints keep their signatures.
+- **For `async def` endpoints,** subclass `AsyncResource` and mount it on an `AsyncClientX` (see [Async clients](async.md)).
 
 ## Prefixes
 
-`prefix` is joined to the path of each endpoint in the class's body when the class is defined, with one slash between them, so `@method.post()` above is `POST /users`. A path that starts with `:`, a custom method in the style of Google's [AIP-136](https://google.aip.dev/136), is joined without the slash: `@method.post(":batchDelete")` in that resource is `POST /users:batchDelete`. It's absolute: a resource's paths don't depend on where it's mounted. Put a prefix shared by the whole API, such as `/v1`, in the client's base URL instead.
+A resource's `prefix=` goes in front of each of its endpoints' paths, with one slash between them. So `@method.post()` above sends `POST /users`.
 
-Placeholders in a prefix are filled from the endpoint's parameters like any other: with `prefix="/repos/{owner}/{repo}"`, each endpoint needs `owner` and `repo` parameters, or the class raises `DefinitionError` when it's defined.
+- **It's absolute.** A resource's paths don't depend on where it's mounted.
+- **A prefix the whole API shares,** such as `/v1`, goes in the client's base URL instead.
+- **Placeholders in a prefix** are filled from the endpoint's parameters like any other. With `prefix="/repos/{owner}/{repo}"`, each endpoint needs `owner` and `repo` parameters, or the class raises `DefinitionError`.
+
+### Custom methods, such as `:batchDelete`
+
+For a custom method in the style of Google's [AIP-136](https://google.aip.dev/136), start the path with `:`. It's joined to the prefix without the slash:
+
+<!-- docs_src/resources/custom_method.py -->
+```python
+from typing import Annotated
+
+from clientx import ClientX, Json, Resource, Send, method
+
+
+class Users(Resource, prefix="/users"):
+    @method.post(":batchDelete")
+    def batch_delete(self, names: Annotated[list[str], Json(), Send(embed=True)]) -> None: ...
+
+
+class ExampleAPI(ClientX):
+    users = Users()
+
+
+with ExampleAPI("https://api.example.com") as api:
+    api.users.batch_delete(["ada", "lin"])
+```
+
+```http
+POST /users:batchDelete
+
+{
+  "names": [
+    "ada",
+    "lin"
+  ]
+}
+```
 
 ### Subclassing a resource
 
-A resource subclass inherits its parent's `prefix` unless it sets its own. Either way, the prefix applies only to the endpoints defined in the subclass's body: inherited endpoints keep the parent's paths.
+A resource subclass inherits its parent's `prefix=` unless it sets its own. Either way, the prefix applies only to the endpoints in the subclass's own body. Inherited endpoints keep the parent's paths:
 
-With `class Admins(Users, prefix="/admins")`, a new endpoint `@method.get("/{admin_id}")` in `Admins` is `GET /admins/{admin_id}`, but the inherited `retrieve` is still `GET /users/{user_id}`.
+<!-- docs_src/resources/subclassing.py -->
+```python
+from clientx import ClientX, Resource, method
+from pydantic import BaseModel
+
+
+class User(BaseModel):
+    id: int
+    name: str
+
+
+class Users(Resource, prefix="/users"):
+    @method.get("/{user_id}")
+    def retrieve(self, user_id: int) -> User: ...
+
+
+class Admins(Users, prefix="/admins"):
+    @method.get("/{admin_id}")
+    def retrieve_admin(self, admin_id: int) -> User: ...
+
+
+class ExampleAPI(ClientX):
+    admins = Admins()
+
+
+with ExampleAPI("https://api.example.com") as api:
+    admin = api.admins.retrieve_admin(1)  # GET /admins/1
+    user = api.admins.retrieve(42)  # GET /users/42: inherited, so the parent's path
+```
 
 ### Many resources with the same endpoints
 
-Some APIs have dozens of resources with the same endpoints, such as `retrieve`, `page` and `list` on each, differing only in prefix and model. Write each resource out, by hand or with a script that generates the modules, even though the code repeats.
+Some APIs have dozens of resources with the same endpoints, differing only in prefix and model. Write each resource out, by hand or with a script that generates the modules, even though the code repeats. The repetition buys two things:
 
-The repetition buys two things. Each endpoint's docstring is its [tool](tools.md) description, so it can name what that resource holds: "Get one berry by ID or name", with a sample name such as `cheri`. And each class reads as the API's documentation, with every request's path, parameters and return type in front of you.
+- **Each tool gets its own description.** An endpoint's docstring is its [tool](tools.md) description, so it can name what that resource holds, as in "Get one berry by ID or name".
+- **Each class reads as the API's documentation,** with every request's path, parameters and return type in front of you.
 
-You can share the endpoints instead, with a factory function that takes a prefix and a model and builds each resource class. That's less code, but the shared endpoints have one docstring, so a model sees the same description on every resource's tool, and a reader has to work out each endpoint's types from the factory. Weigh that against the repetition for your API. A generic base class won't do it: as [Subclassing a resource](#subclassing-a-resource) says, inherited endpoints keep the parent's paths.
+A factory function that builds each resource class from a prefix and a model is less code. But the shared endpoints have one docstring, so a model sees the same description on every resource's tool. A reader also has to work out each endpoint's types from the factory.
 
-If you generate the modules, start each with a line such as `Generated by scripts/generate_resources.py: edit the generator, not this file.`, so a change to every resource stays one edit, made in the generator.
+A generic base class won't share them, since inherited endpoints keep the parent's paths (see [Subclassing a resource](#subclassing-a-resource)).
+
+> [!TIP]
+> If you generate the modules, start each with a line that says so. A change to every resource then stays one edit, made in the generator:
+>
+> ```python no-check
+> # Generated by scripts/generate_resources.py: edit the generator, not this file.
+> ```
 
 ## Tags
 
-`tags=` labels a resource's endpoints, to group them:
+To group a resource's endpoints, such as to choose which become AI tools, label them with `tags=`:
 
 <!-- docs_src/resources/tags.py -->
 ```python
@@ -78,13 +153,14 @@ class Admins(Users, tags=["admin"]):
     def promote(self, user_id: int) -> None: ...
 ```
 
-`retrieve` is tagged `["users", "read"]`: a resource's tags go before each endpoint's own, and each tag is kept once, in order. A subclass's tags are added to its parent's, so `promote` is tagged `["users", "admin", "write"]`, and a subclass without `tags` keeps its parent's. Like a prefix, tags are fixed when the class is defined, so they don't depend on where the resource is mounted.
-
-Each AI tool carries its endpoint's tags, so you can choose which tools to give a model by tag (see [Choosing tools](tools.md#choosing-tools)).
+- **A resource's tags go before each endpoint's own,** and each tag is kept once, in order. So `retrieve` is tagged `["users", "read"]`.
+- **A subclass's tags are added to its parent's,** so `promote` is tagged `["users", "admin", "write"]`. A subclass without `tags=` keeps its parent's.
+- **Tags are fixed when the class is defined,** like a prefix, so they don't depend on where the resource is mounted.
+- **Each AI tool carries its endpoint's tags,** so you can choose which tools to give a model by tag (see [Choosing tools](tools.md#choosing-tools)).
 
 ## Headers
 
-`headers=` on a resource, or on an endpoint's decorator, sets headers that only those endpoints send, such as an API version for one group of endpoints, or the media type of an export:
+For headers that only some endpoints send, such as an API version for one group of endpoints, set `headers=` on a resource or on an endpoint's decorator:
 
 <!-- docs_src/resources/headers.py -->
 ```python
@@ -110,35 +186,70 @@ csv = api.reports.export(7)  # X-API-Version: 2, Accept: text/csv
 tsv = api.reports.export(7, accept="text/tab-separated-values")  # the argument wins
 ```
 
-Each request takes its headers from four places, and the most specific wins, name by name, whatever the case of each name:
+Each request takes its headers from four places. The most specific wins, name by name, whatever the case of each name:
 
 1. The client's: its class's `headers=`, and the `headers=` it's created with (see [Class defaults](configuration.md#class-defaults)).
 2. The resource's `headers=`.
 3. The decorator's `headers=`.
-4. A [`Header()`](requests.md#headers) argument passed on the call. One that isn't passed, or is `None`, is left out, so the fixed header is sent. A key of a spread mapping can't replace a resource's or decorator's header: it raises `ArgumentError`, since the caller chooses it.
+4. A [`Header()`](requests.md#headers) argument passed on the call. One that isn't passed, or is `None`, is left out, so the fixed header is sent.
 
-- A resource's and an endpoint's headers are added to each request when it's built, not set on the client, so they win over the client's, including the `headers=` it's created with.
-- Like tags, a subclass's headers are merged over its parent's, and they're fixed when the class is defined: a resource mounted on another doesn't get its headers.
-- They're checked like a client class's when the class or decorator is defined: the `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`, or a name or value that isn't ASCII, raises `DefinitionError`.
-- They aren't arguments, so they're not in an endpoint's AI tool.
+- **A resource's and an endpoint's headers are added as each request is built,** not set on the client. So they win over the client's, including the `headers=` it's created with.
+- **A spread mapping's key can't replace them.** It raises `ArgumentError`, since the caller chooses the key.
+- **A subclass's headers are merged over its parent's,** like tags. They're fixed when the class is defined, so a resource mounted on another doesn't get its headers.
+- **They aren't arguments,** so they're not in an endpoint's AI tool.
+
+> [!NOTE]
+> They're checked when the class or decorator is defined, as a client class's are. These raise `DefinitionError`:
+>
+> - `User-Agent`, `Authorization`, `Proxy-Authorization`, `Cookie`.
+> - A name or value that isn't ASCII.
 
 ## Mounting and nesting
 
-Mount an instance (`users = Users()`), not the class: `users = Users` raises `DefinitionError` when the class is defined. Calling an endpoint on a resource that isn't mounted on a client, such as `Users().retrieve(42)`, raises `DefinitionError` too.
+Mount an instance of a resource, as in `users = Users()`, not the class. To nest resources, mount them on other resources:
 
-Mount resources on other resources to nest them, for example `api.repos.issues.retrieve(...)`. Each keeps its own prefix: prefixes don't add up through nesting.
+<!-- docs_src/resources/nesting.py -->
+```python
+from clientx import ClientX, Resource, method
+from pydantic import BaseModel
 
-A `Resource` mounts on a `ClientX` or another `Resource`, and an `AsyncResource` on an `AsyncClientX` or another `AsyncResource`. Mounting one on the other kind raises `DefinitionError` when the class is defined.
 
-A resource doesn't refer to the client class, so resources can live in their own modules. To use the client's other resources from one, see [Using the client's other resources](#using-the-clients-other-resources).
+class Issue(BaseModel):
+    number: int
+    title: str
 
-Names that a client reserves, such as `get` or `headers`, are free for endpoints on a resource (see [Endpoint names](endpoints.md#endpoint-names)).
+
+class Issues(Resource, prefix="/repos/{owner}/{repo}/issues"):
+    @method.get("/{number}")
+    def retrieve(self, owner: str, repo: str, number: int) -> Issue: ...
+
+
+class Repos(Resource, prefix="/repos"):
+    issues = Issues()
+
+
+class GitHub(ClientX):
+    repos = Repos()
+
+
+with GitHub("https://api.github.com") as api:
+    issue = api.repos.issues.retrieve("octo-org", "hello", 1)  # GET /repos/octo-org/hello/issues/1
+```
+
+- **Each resource keeps its own prefix.** Prefixes don't add up through nesting, so `Issues` spells out its whole path.
+- **Mounting the class,** as in `users = Users`, raises `DefinitionError` when the class is defined.
+- **A resource that isn't mounted can't send.** Calling `Users().retrieve(42)` raises `DefinitionError`.
+- **A `Resource` mounts on a `ClientX` or another `Resource`,** and an `AsyncResource` on an `AsyncClientX` or another `AsyncResource`. Mounting one on the other kind raises `DefinitionError`.
+- **A resource doesn't refer to the client class,** so resources can live in their own modules. To use the client's other resources from one, see [Using the client's other resources](#using-the-clients-other-resources).
+- **Names that a client reserves,** such as `get` or `headers`, are free for endpoints on a resource (see [Endpoint names](endpoints.md#endpoint-names)).
 
 ## Loading a resource on first use
 
-Importing a client imports every resource it mounts, and every model those resources use, and ClientX sets up each endpoint then. That takes about a millisecond per endpoint, which a hand-written client doesn't notice. A client with hundreds of resources, such as one generated from a large API's spec, can take seconds to import, even for a script that calls one endpoint.
+Importing a client imports every resource it mounts, and every model they use. ClientX sets up each endpoint then, at about a millisecond each. A hand-written client doesn't notice.
 
-`lazy_resource`, from `clientx.lazy`, mounts a resource that's imported the first time it's used. It's in its own module, rather than in `clientx`, because using it is a trade-off to choose deliberately. Name it as `"package.module:ClassName"`, and annotate the mount with its class, imported only for type checkers:
+A client with hundreds of resources, such as one generated from a large API's spec, can take seconds to import, even for a script that calls one endpoint.
+
+To defer a resource's import to its first use, mount it with `lazy_resource` from `clientx.lazy`. Name it as `"package.module:ClassName"`, and annotate the mount with its class, imported only for type checkers:
 
 ```python no-check
 from typing import TYPE_CHECKING
@@ -154,31 +265,48 @@ class GitHub(ClientX, base_url="https://api.github.com"):
     repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
 ```
 
-`import my_api` then leaves `my_api._resources.repos` alone. The first `api.repos` imports it and mounts it on the client class as `repos = Repos()` would have been, so later uses cost nothing more. Type checkers see `api.repos` as a `Repos`.
+- **`import my_api` leaves `my_api._resources.repos` alone.** The first `api.repos` imports it, and mounts it on the client class as `repos = Repos()` would have. Later uses cost nothing more.
+- **Type checkers see `api.repos` as a `Repos`.**
+- **It's in its own module,** rather than in `clientx`, because it's a trade-off to choose deliberately.
 
-On Python 3.15 or later, a [lazy import](https://peps.python.org/pep-0810/), `lazy from my_api._resources.repos import Repos`, can replace the `TYPE_CHECKING` block: ClientX doesn't evaluate a client's annotations, so the import stays lazy. A lazy import alone doesn't defer a mount: `repos = Repos()` uses the class when the client is defined, which imports it.
+### With Python 3.15's lazy imports
 
-What you give up is when a mistake shows. The checks a mount runs when the class is defined run on first use instead, so these raise `DefinitionError` then, naming the mount:
+On Python 3.15 or later, a [lazy import](https://peps.python.org/pep-0810/) can replace the `TYPE_CHECKING` block. ClientX doesn't evaluate a client's annotations, so the import stays lazy:
+
+```python no-check
+lazy from my_api._resources.repos import Repos
+```
+
+A lazy import alone doesn't defer a mount. `repos = Repos()` uses the class when the client is defined, which imports it.
+
+### Mistakes that show on first use
+
+A lazy mount moves the checks a mount runs when the class is defined to its first use. These then raise `DefinitionError`, naming the mount:
 
 - A path that can't be imported, or that doesn't name a resource class.
 - A resource of the other kind, such as an `AsyncResource` on a `ClientX`.
 - A resource the lazy one [declares](#using-the-clients-other-resources) that the client doesn't mount.
 
-The endpoints themselves are checked when their module is imported, as always. A path without a `:` raises `DefinitionError` right away.
+The endpoints themselves are still checked when their module is imported. A path without a `:` raises `DefinitionError` right away. Mount resources the usual way unless import time matters, so every mistake shows on import.
 
-A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients. A resource that another one declares is loaded when the client class is defined, to check its class, but that costs nothing extra: the declaring resource imports its class anyway. Mount resources the usual way unless import time matters, so every mistake shows on import.
+> [!NOTE]
+> A lazy mount goes on a client, not on another resource, since a resource class can be mounted on several clients.
+>
+> A resource that another one declares is loaded when the client class is defined, to check its class. That costs nothing extra, since the declaring resource imports its class anyway.
 
 ### Keeping models lazy
 
-A lazy mount defers one import, the resource's module, and with it whatever only that module imports. Models load lazily only if nothing else imports them first, and they're often most of the time: in a client generated from GitHub's spec, about two thirds of it.
+A lazy mount defers one import: the resource's module, and whatever only it imports. Models load lazily only if nothing else imports them first. They're often most of the import time: about two thirds in a client generated from GitHub's spec.
 
-- Keep each resource's models in a module that only it imports, such as `models/_repos.py`, as the [package layout for many models](package-layout.md#large-many-resources-and-models) does.
-- If `models/__init__.py` re-exports them, so callers write `from my_api.models import Repo`, it imports every model the first time any resource imports one. Make it import each model on first use instead: on Python 3.15 or later with lazy imports (`lazy from ._repos import Repo`), and before that with a module [`__getattr__`](https://peps.python.org/pep-0562/).
-- Don't import `models` or a resource module from `my_api/__init__.py` or the client's module, except under `TYPE_CHECKING` or as a lazy import.
+- **Keep each resource's models in a module that only it imports,** such as `models/_repos.py`, as the [package layout for many models](package-layout.md#large-many-resources-and-models) does.
+- **A `models/__init__.py` that re-exports them** imports every model the first time any resource imports one. Make it import each model on first use instead:
+  - On Python 3.15 or later, with a lazy import, as in `lazy from ._repos import Repo`.
+  - Before that, with a module [`__getattr__`](https://peps.python.org/pep-0562/).
+- **Import `models` or a resource module from `my_api/__init__.py` or the client's module** only under `TYPE_CHECKING`, or as a lazy import. Any other import there loads them on `import my_api`.
 
 ### Testing a client with lazy mounts
 
-Two tests cover what lazy mounts change. The first finds the mistakes they'd show on first use, by loading every lazy mount on the client class, as each one's first use would:
+Two tests cover what lazy mounts change. The first loads every lazy mount on the client class, as each one's first use would, to find the mistakes they'd show then:
 
 ```python no-check
 from clientx.lazy import load_lazy_resources
@@ -190,7 +318,7 @@ def test_resources_load() -> None:
     load_lazy_resources(GitHub)
 ```
 
-The second checks that importing the package still loads no resource or model module, so an eager import added later doesn't quietly undo the saving. It runs in a new interpreter, as the test run has imported them already. Set `PACKAGE` to your package's name, and change the module prefixes in `lazy` if its layout differs from the [recommended one](package-layout.md#large-many-resources-and-models):
+The second checks that importing the package still loads no resource or model module, so an eager import added later can't quietly undo the saving. It runs in a new interpreter, since the test run has imported them already:
 
 ```python no-check
 import subprocess
@@ -218,11 +346,14 @@ def test_import_loads_no_resources() -> None:
     assert result.returncode == 0, result.stderr
 ```
 
-The check exits with a message rather than using `assert`, which `PYTHONOPTIMIZE` would switch off in the new interpreter. Ruff's `S603` flags any `subprocess` call; here the command is fixed, so the `noqa` is safe.
+- **Set `PACKAGE`** to your package's name.
+- **Change the module prefixes in `lazy`** if your layout differs from the [recommended one](package-layout.md#large-many-resources-and-models).
+- **The check exits with a message** rather than using `assert`, which `PYTHONOPTIMIZE` would switch off in the new interpreter.
+- **Ruff's `S603`** flags any `subprocess` call. Here the command is fixed, so the `noqa` is safe.
 
 ## Using the client's other resources
 
-A resource can use the resources its client mounts. It's an advanced pattern, for work that combines several of them, such as a [plain method](#plain-methods) or a [`@tool` method](tools.md) that gathers several endpoints in one call. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
+For a [plain method](#plain-methods) or a [`@tool` method](tools.md) that combines several of the client's resources, a resource can use them. Declare each one with an annotation and no value, under the name the client mounts it at, and use it through `self`:
 
 <!-- docs_src/resources/declared.py -->
 ```python
@@ -288,17 +419,28 @@ with PokeAPI("https://pokeapi.co/api/v2") as api:
     entry = api.pokedex.entry("pikachu")
 ```
 
-`self.pokemon` on `api.pokedex` is `api.pokemon`, and type checkers see it as a `PokemonResource`. The resource still imports only the resources, never the client class, so it can live in its own module.
+`self.pokemon` on `api.pokedex` is `api.pokemon`, and type checkers see it as a `PokemonResource`. The resource imports only the resources, never the client class, so it can live in its own module.
 
-- When a client class is defined, each resource mounted on it, nested ones included, is checked: the client must mount each resource it declares under the same name, as an instance of that class or a subclass. One that doesn't raises `DefinitionError`, which names the declaration and the mount to add.
-- Only an annotation that's a resource class declares one. Others, such as `title: str = "Pokédex"`, are left alone. The annotations are evaluated when the class is defined, so import the types they name at runtime, not only under `TYPE_CHECKING`, and define them before the class: one that can't be evaluated raises `DefinitionError`. If you use Ruff's `TC` rules, which move an import used only in annotations under `TYPE_CHECKING`, add `"clientx.Resource"` and `"clientx.AsyncResource"` to [`runtime-evaluated-base-classes`](https://docs.astral.sh/ruff/settings/#lint_flake8-type-checking_runtime-evaluated-base-classes), next to `"pydantic.BaseModel"` for your models.
-- A declaration can't have a value: `pokemon: PokemonResource = PokemonResource()` raises `DefinitionError`.
-- A `Resource` declares `Resource` classes, and an `AsyncResource` `AsyncResource` classes. A subclass keeps its parent's declarations.
-- A declared resource isn't mounted on this one, so it adds no tools: `list_tools` lists `pokemon_retrieve`, not `pokedex_pokemon_retrieve` too.
+- **The client must mount each resource a resource declares,** under the same name, as an instance of that class or a subclass. It's checked when the client class is defined, nested mounts included. A missing one raises `DefinitionError`, which names the declaration and the mount to add.
+- **Only an annotation that's a resource class declares one.** Others, such as `title: str = "Pokédex"`, are left alone.
+- **A declaration with a value,** such as `= PokemonResource()`, raises `DefinitionError`.
+- **A `Resource` declares `Resource` classes,** and an `AsyncResource` declares `AsyncResource` classes. A subclass keeps its parent's declarations.
+- **A declared resource adds no tools,** since it isn't mounted on this one. `list_tools` lists `pokemon_retrieve`, not `pokedex_pokemon_retrieve` too.
+
+### Importing the declared classes
+
+The annotations are evaluated when the class is defined. So import the classes they name at runtime, not only under `TYPE_CHECKING`, and define them before the class. One that can't be evaluated raises `DefinitionError`.
+
+Ruff's `TC` rules move an import used only in annotations under `TYPE_CHECKING`. If you use them, mark resources as evaluated at runtime with [`runtime-evaluated-base-classes`](https://docs.astral.sh/ruff/settings/#lint_flake8-type-checking_runtime-evaluated-base-classes), as for your models:
+
+```toml
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel", "clientx.Resource", "clientx.AsyncResource"]
+```
 
 ## Plain methods
 
-A client or resource can also have ordinary, undecorated methods. They aren't endpoints, but they can call endpoints through `self`. They're the place for logic around requests, such as normalizing an argument or combining calls:
+For logic around requests, such as normalizing an argument or combining calls, add an ordinary method to a client or resource. It isn't an endpoint, but it can call endpoints through `self`:
 
 <!-- docs_src/resources/plain_methods.py -->
 ```python
@@ -349,5 +491,5 @@ with PokeAPI("https://pokeapi.co/api/v2") as api:
     names = api.pokemon.names()
 ```
 
-- `find` lowercases the name before calling `retrieve`. Endpoint bodies never run, and ClientX sends values as they're given, so a plain method is where to change one.
-- `names` collects the names from `listing`, which follows PokéAPI's `next` URLs itself with `paginate=NextUrl()` (see [Pages](responses.md#pages)).
+- **`find` lowercases the name** before calling `retrieve`. Endpoint bodies never run, and ClientX sends values as they're given, so a plain method is where to change one.
+- **`names` collects the names from `listing`,** which follows PokéAPI's `next` URLs with `paginate=NextUrl()` (see [Pages](responses.md#pages)).
