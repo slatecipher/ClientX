@@ -34,10 +34,12 @@ test-ci:
 	uv run pytest --cov=clientx --cov-report=term-missing --cov-fail-under=95
 
 # Copies each sample in docs_src/ into the code block that shows it in the docs,
-# and fills docs/reference.md's generated blocks from the docstrings.
+# fills docs/reference.md's generated blocks from the docstrings, then joins
+# llms.txt and the pages it lists into llms-full.txt.
 docs:
 	uv run python scripts/sync_docs.py
 	uv run python scripts/api_reference.py
+	uv run python scripts/llms_full.py
 
 check: lint typecheck test
 

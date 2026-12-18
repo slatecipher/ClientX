@@ -114,35 +114,38 @@ if __name__ == "__main__":
 
 ## Features
 
-Beyond the example, each explained in one section of the guide:
+Beyond the example, in the order a client is built, each explained in one section of the guide:
 
-- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, with `async def` endpoints
+- [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets): `@method.websocket(...)`, with `pip install 'clientx[ws]'`
 - [Forms and files](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#forms-and-files): `Form()` fields and `File()` uploads
 - [Spreading](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#spreading-a-model-dataclass-or-mapping): a model, dataclass or mapping sent as separate query parameters, headers or form fields
 - [Streaming](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#streaming): `-> Iterator[str]` or `-> Iterator[bytes]`, read as the body arrives
 - [Server-sent events](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#server-sent-events): `-> Iterator[ServerSentEvent]`, for streaming APIs such as LLM APIs
+- [Lazy mounts](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use): resources imported on first use, for clients with hundreds of them
 - [Pages](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#pages): `paginate=` on a `GET`, iterating items across pages
 - [Error bodies](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#error-bodies): `error_model=` decodes a 4xx or 5xx body into `StatusError.body`
 - [Retries](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md#retries): `retry=Retry()` for busy servers and dropped connections
-- [WebSockets](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md#websockets): `@method.websocket(...)`, with `pip install 'clientx[ws]'`
-- [Lazy mounts](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md#loading-a-resource-on-first-use): resources imported on first use, for clients with hundreds of them
+- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, with `async def` endpoints
 - [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): `list_tools(api)` turns endpoints into tools for a model
 - [Serving tools with FastMCP](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md#serving-tools-with-fastmcp): an MCP server, with `pip install "clientx[fastmcp]"`
 
 ## Docs
 
+The pages, in the order a client is built: layout, models, the client class, endpoints, resources, errors, async, tests, then tools.
+
+- [llms-full.txt](https://raw.githubusercontent.com/slatecipher/ClientX/mainline/llms-full.txt): every page below, and the LLM example, in one file
 - [README](https://github.com/slatecipher/ClientX/blob/mainline/README.md): overview, install, and a quickstart
-- [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): the verb decorators and their options, method bodies, deprecation, endpoint names, WebSockets
-- [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): where each parameter goes, the helpers, path and query parameters, headers, bodies, spreading, argument validation
-- [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): return annotations, streaming, server-sent events, pages, your own decoder, errors for 4xx and 5xx
-- [Resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md): prefixes, tags, headers, nesting, lazy mounts, using the client's other resources, plain methods
-- [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating a client, class defaults, constructors of your own, User-Agent, authentication, retries, logging, metrics
-- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, streaming, pages, testing
-- [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): `MockTransport`, checking requests, answering by endpoint
-- [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three layouts by the API's size, and an MCP server behind an extra
-- [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): `list_tools`, descriptions, calling tools, frameworks and FastMCP, choosing tools, hints, `@tool` methods, serving many users
+- [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three layouts by the API's size, and an MCP server or a command line behind an extra
 - [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): the principles, patterns for modelling and structuring a client, and what ClientX doesn't support
+- [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating a client, class defaults, constructors of your own, User-Agent, authentication, retries, closing a client, logging and event hooks, metrics and tracing
+- [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): the verb decorators and their options, method bodies, deprecation, endpoint names, WebSockets, requests without an endpoint
+- [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): the helpers, path and query parameters, headers, bodies, spreading, `Send`, dump options, argument validation, telling the helpers apart from FastAPI's
+- [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): return annotations, streaming and server-sent events, pages, the open response, your own decoder, errors for 4xx and 5xx, error bodies
+- [Resources](https://github.com/slatecipher/ClientX/blob/mainline/docs/resources.md): prefixes, tags, headers, nesting, lazy mounts, using the client's other resources, plain methods
 - [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): every error ClientX raises, and when
+- [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, keeping sync and async parts apart, transports, hooks and auth, streaming, pages, testing
+- [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): `MockTransport`, checking what a call sends, choosing what comes back, answering by endpoint
+- [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): which endpoints become tools, descriptions, calling tools, errors, frameworks and FastMCP, choosing tools, hints, `@tool` methods, serving many users
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, its signature, arguments and defaults
 - [CHANGELOG](https://github.com/slatecipher/ClientX/blob/mainline/CHANGELOG.md): changes in each release; before 1.0, the API may change between minor versions
 
