@@ -104,27 +104,23 @@ if TYPE_CHECKING:
 
 # --- Entry point --------------------------------------------------------------
 def list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[Tool]:
-    """Return a tool for each endpoint a model can call, and each `@tool`.
+    """Return a tool for each endpoint a model can use, and each `@tool`.
 
-    Every endpoint on the client and the resources mounted on it is a tool,
-    named by its attribute path (`users_create`), and so is every method
-    there that `@tool` marks. A `ToolSet`'s tools are its `@tool`
-    methods. An endpoint is left out if a model can't use it well:
+    It lists the endpoints and `@tool` methods on the client and the
+    resources mounted on it, or a `ToolSet`'s `@tool` methods. These are left
+    out:
 
-    - one that streams, annotated `-> Iterator[...]` or with
-      `stream=True`;
-    - one that returns the raw `Response`: annotate what the API returns
-      instead, such as a model or `dict[str, Any]`;
-    - one that returns `bytes`, which a model can't read: annotate text as
-      `str`;
-    - one with an argument that has no JSON form, such as a binary file.
+    - An endpoint that streams, or returns the raw `Response` or `bytes`.
+    - An endpoint with an argument that has no JSON form, such as a binary
+      file.
+    - An endpoint with `include_in_tools=False`.
+    - A private name, which starts with `_`, and everything on a resource
+      mounted under one.
 
-    An endpoint with `include_in_tools=False` is left out too. Private
-    names, which start with `_`, are left out, with everything on a
-    resource mounted under one, so a `@tool` method can guard a private
-    endpoint. An endpoint's or tool method's second name in its class is
-    listed once.
-    A deprecated endpoint is listed too: `Tool.deprecated` holds its message.
+    A second name for the same endpoint or method is left out too.
+
+    Args:
+        client: The client or tool set whose tools to list.
 
     Raises:
         DefinitionError: If a `@tool` method's arguments or result have no
@@ -164,17 +160,18 @@ def _collect(owner: object, prefix: str, tools: list[Tool], seen: set[int]) -> N
 class Tool:
     """An endpoint or `@tool` method described for a model, and called.
 
-    Each hint, `read_only`, `destructive` or `idempotent`, is worked out
-    on its own: an endpoint's is its `tool_options=` setting, or else what its
-    HTTP method implies, and a tool method's is its `@tool` setting, or else
-    `False`. ClientX doesn't act on them: they're for choosing tools, and for
+    `list_tools` makes them. ClientX doesn't act on the hints, `read_only`,
+    `destructive` and `idempotent`. They're for choosing tools, and for
     frameworks that show them to a model.
 
     Attributes:
-        name: The attribute path from the client, joined with `_`.
-        description: What it does, from its docstring.
-        input_schema: The JSON Schema of the arguments: an object with one
-            property per parameter, named as in the method.
+        name: The attribute path from the client, joined with `_`, such as
+            `users_create`.
+        description: Its docstring up to the first section, or else its
+            method and path.
+        input_schema: The JSON Schema of the arguments, one property per
+            parameter, named as in the method. Each is described by its
+            helper's `description=`, or by its `Args:` entry.
         output_schema: The JSON Schema of the result, or `None` for
             `-> None`.
         read_only: Calling it changes nothing.
@@ -182,13 +179,10 @@ class Tool:
             it only adds.
         idempotent: Calling it again with the same arguments has no further
             effect.
-        tags: Its tags, its resource's first, to choose which tools to
-            register by.
-        kind: `"endpoint"`, or `"method"` for a `@tool` method, to
-            choose which tools to register by.
+        tags: Its tags, its resource's first, to choose tools by.
+        kind: `"endpoint"`, or `"method"` for a `@tool` method.
         deprecated: The endpoint's `deprecated=` message, or `None`. The
-            description starts with it too, so a model given the tool, or a
-            client that shows only its first line, sees the replacement.
+            description starts with it too, so a model sees the replacement.
         is_async: It's `async def`, so it's called with `acall()`.
     """
 
@@ -206,12 +200,19 @@ class Tool:
     _call: _Call = field(repr=False, compare=False)
 
     def call(self, arguments: Mapping[str, Any] | None = None) -> Any:
-        """Call it with a model's arguments; return JSON-ready data.
+        """Call it with a model's arguments, and return JSON-ready data.
+
+        It validates the arguments leniently, and passes only those the model
+        gave.
+
+        Args:
+            arguments: The model's arguments, by parameter name.
 
         Raises:
-            ToolError: If the arguments don't fit, a request can't be sent or
-                fails, or a response doesn't fit its endpoint's annotation.
-            TypeError: If it's `async def`: use `acall()`.
+            ToolError: If the arguments don't fit.
+            ToolError: If a request can't be sent, or fails.
+            ToolError: If a response doesn't fit the endpoint's annotation.
+            TypeError: If it's `async def`. Use `acall()`.
         """
         if self.is_async:
             raise TypeError(f"Tool {self.name!r} is an async def endpoint: call it with acall().")
@@ -221,11 +222,14 @@ class Tool:
         return self._call.dump(result)
 
     async def acall(self, arguments: Mapping[str, Any] | None = None) -> Any:
-        """Call the `async def` endpoint or method with a model's arguments.
+        """Call an `async def` tool with a model's arguments, as `call()` does.
+
+        Args:
+            arguments: The model's arguments, by parameter name.
 
         Raises:
             ToolError: As for `call()`.
-            TypeError: If it's a plain `def`: use `call()`.
+            TypeError: If it's a plain `def`. Use `call()`.
         """
         if not self.is_async:
             raise TypeError(f"Tool {self.name!r} is a def endpoint: call it with call().")
@@ -439,25 +443,31 @@ def tool[F: Callable[..., Any]](
 
     For a tool that isn't one endpoint, such as one that calls several and
     returns what a model needs in one call. `list_tools` lists it as it lists
-    an endpoint: named by its attribute path, described by its docstring, with
-    schemas from its signature. The method itself is returned unchanged.
+    an endpoint. The method itself is returned unchanged.
 
-    The hints mean what `ToolOptions` says. They're `False` unless set, as
-    there's no HTTP method to take them from. A resource's tags go in front of
-    `tags`. An endpoint is a tool already: set its hints with its verb's
-    `tool_options=`.
+    Its hints are `False` unless set, as there's no HTTP method to take them
+    from. It's `def` on a `ClientX`, `Resource` or `ToolSet`, and `async def`
+    on their async kinds.
 
-    Like an endpoint, a tool method is `def` on a `ClientX` or
-    `Resource`, and `async def` on an `AsyncClientX` or
-    `AsyncResource`, which its class checks when it's defined. On a
-    `ToolSet` it's `def`, and on an `AsyncToolSet` `async def`.
+    Args:
+        read_only: Calling it changes nothing.
+        destructive: It can delete or overwrite what's there.
+        idempotent: Calling it again with the same arguments has no further
+            effect.
+        tags: Labels to choose tools by. A resource's tags go in front.
 
     Raises:
-        DefinitionError: If the method is an endpoint, has a private name, has
-            no docstring or no return annotation, returns `bytes`, has no
-            positional first parameter, takes `*args` or `**kwargs`, is
-            read-only and destructive, has a type variable in an annotation, or
-            has a parameter name a pydantic model can't hold, such as `json`.
+        DefinitionError: If the method is an endpoint. Set an endpoint's hints
+            with its verb's `tool_options=`.
+        DefinitionError: If it has a private name.
+        DefinitionError: If it has no docstring, or no return annotation.
+        DefinitionError: If it returns `bytes`.
+        DefinitionError: If it has no positional first parameter, or takes
+            `*args` or `**kwargs`.
+        DefinitionError: If it's read-only and destructive.
+        DefinitionError: If an annotation holds a type variable.
+        DefinitionError: If a parameter has a name a Pydantic model can't
+            hold, such as `json`.
     """
 
     def decorator(func: F) -> F:
@@ -541,19 +551,17 @@ def _check_tool_method(tool_method: ToolMethod) -> None:
 class ToolSet:
     """A class of `@tool` methods that isn't a client.
 
-    For tools that use more than one client, such as two or more APIs, or two
-    or more instances of one, created separately. Write its `__init__` to
-    take what the tools use, and give the tool set to `list_tools`, which
-    lists its `@tool` methods as it lists a client's.
-
-    Its tools are `def` methods: subclass `AsyncToolSet` for `async def`
-    ones. It has no endpoints or resources, which would have no client to send
-    through.
+    For tools that use several clients, such as two APIs, or two instances of
+    one. Write its `__init__` to take the clients, and give the tool set to
+    `list_tools`. Its tools are `def` methods.
 
     Raises:
-        DefinitionError: When a subclass is defined, if its body has an
-            endpoint or an `async def` tool, or it subclasses
-            `AsyncToolSet`, a client or a resource too.
+        DefinitionError: If its body has an endpoint or a resource. There's no
+            client to send through.
+        DefinitionError: If it has an `async def` tool. Subclass
+            `AsyncToolSet` for those.
+        DefinitionError: If it subclasses `AsyncToolSet`, a client or a
+            resource too.
     """
 
     # Not `__clientx_is_async__`, which marks clients and resources.
@@ -570,9 +578,10 @@ class AsyncToolSet:
     `ToolSet`'s async kind, for tools that use `AsyncClientX` clients.
 
     Raises:
-        DefinitionError: When a subclass is defined, if its body has an
-            endpoint or a plain `def` tool, or it subclasses `ToolSet`,
-            a client or a resource too.
+        DefinitionError: If its body has an endpoint or a resource.
+        DefinitionError: If it has a plain `def` tool.
+        DefinitionError: If it subclasses `ToolSet`, a client or a resource
+            too.
     """
 
     __clientx_tool_set_is_async__ = True
