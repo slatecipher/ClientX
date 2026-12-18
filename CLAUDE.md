@@ -69,4 +69,4 @@ Rules that span modules:
 
 ## Conventions and releasing
 
-@CONTRIBUTING.md is the source of truth for commit messages, branch names, pull request descriptions, labels, docstrings, and the release steps. Follow it for every commit and pull request, and its Docstrings section for every docstring you write or change. Keep this section, and the `@CONTRIBUTING.md` import in it, when rewriting this file.
+@CONTRIBUTING.md is the source of truth for commit messages, branch names, pull request descriptions, labels, docstrings, and the release steps. Follow it for every commit and pull request, its Docstrings section for every docstring you write or change, and its Writing docs section for every page you write or change in `docs/` and the README. Keep this section, and the `@CONTRIBUTING.md` import in it, when rewriting this file.

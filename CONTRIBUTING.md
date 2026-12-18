@@ -38,7 +38,7 @@ When you change code:
 - Add tests for new behavior and for bug fixes. `make test` prints a coverage report.
 - In tests that send requests, take the `mock_transport` fixture from `test/conftest.py` as a parameter: it records what's sent and answers without a network. pytest runs in its recommended `importlib` import mode, where test modules can't import helper modules, so share test helpers as fixtures in `conftest.py`. It also runs in strict mode: an unregistered marker or a duplicate parametrize ID is an error.
 - Ruff formats and lints the code with a 120-character line limit, and checks that docstrings and comments wrap at 80 (W505). `make lint` fixes most issues for you, but not W505: rewrap those lines yourself.
-- Write docstrings by the rules in [Docstrings](#docstrings).
+- Write docstrings by the rules in [Docstrings](#docstrings), and pages in `docs/` and the README by [Writing docs](#writing-docs).
 - Log only on the `clientx` logger, `logging.getLogger("clientx")`, so users configure one name: never `__name__`, which would expose private module names. Log at `INFO` what the user configured and ClientX did as expected, such as a retry, and at `WARNING` only what the user should act on that doesn't also raise. Never log a URL's query or credentials, or header values, which can hold secrets.
 - The code samples in the docs live in `docs_src/`, one module per sample, so ruff and pyright check them like any other code, and `test/test_docs.py` runs each one up to its first request. A page shows a copy of each sample, after a comment naming its file, such as `<!-- docs_src/requests/overview.py -->`. Edit the file, not the copy, then run `make docs`, which `make lint` and `make check` run too: the tests fail while a copy is out of date, or while a ```` ```python ```` block has no file. Fence a block that's deliberately incomplete as ```` ```python no-check ````.
 
@@ -63,6 +63,43 @@ Docstrings follow the [Google Python Style Guide](https://google.github.io/style
   - Leave out `Returns:` for a function that returns `None`.
   - Mark code with single backticks, as in `` `name` ``. It's Markdown, which a model reads as meant; reStructuredText's double backticks reach it raw.
   - A private helper that checks something names its exception in the summary, such as `` """Raise `DefinitionError` if there's no return annotation.""" ``, rather than in a `Raises:` section.
+
+## Writing docs
+
+The guide in `docs/` follows the shape of [httpx2's docs](https://github.com/pydantic/httpx2/tree/main/docs): short sections, each a task with an example. [Retries](docs/configuration.md#retries) follows every rule below, so compare a draft with it.
+
+### Pages
+
+- A guide page shows the common case of each task. Every option, limit and detail of how it works goes in the [API reference](docs/reference.md), which the page links to.
+- The README shows each feature once, in a few lines, and links to its page.
+
+### Sections
+
+- Name a section for the reader's task, such as "Retrying a `POST`", not for the option, `allowed_methods`.
+- Open with one sentence that says when you'd want it and what to use, then show the example.
+- Give each variation its own sentence and example, under its own heading if it's a task of its own.
+- Keep a section to about 100 words of prose. A longer one usually holds two tasks.
+- Put edge cases last, in a GitHub alert (`> [!NOTE]` or `> [!TIP]`), or move them to the reference.
+
+### Sentences and lists
+
+- Write one fact per sentence, and one point per bullet. Most sentences fit in 15 words.
+- Give the reason in a clause, not a paragraph: "The server never saw the request, so any method is retried."
+- Open a bullet that names a case with the case in bold, then explain it.
+- Put a list of names, such as errors, methods or options, in a sub-bullet under its point, never in parentheses or mid-sentence:
+
+  ```markdown
+  - **It couldn't connect.** The server never saw the request, so any method is retried.
+    - Errors: `ConnectError`, `ConnectTimeout`.
+  ```
+
+- Recommend with the reason and the trade-off, rather than "Don't ...". Keep hard rules for what fails, such as what raises `DefinitionError`.
+- Write "ClientX", not "we": "What ClientX doesn't support".
+
+### Samples
+
+- Show each example as a sample in `docs_src/`, which the tests run (see [Development setup](#development-setup)).
+- Keep a sample to what its section shows. Give a variation its own small sample, rather than a comment in a larger one.
 
 ## Pull requests
 
