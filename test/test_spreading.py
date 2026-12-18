@@ -437,7 +437,8 @@ def test_a_spread_model_that_doesnt_dump_to_a_mapping_raises_before_sending(mock
         def find(self, tags: Annotated[AnyTags, Query()]) -> None: ...
 
     sent: list[httpx2.Request] = []
-    with pytest.raises(ArgumentError, match=re.escape("Can't spread 'tags': it dumps to list, not a mapping")):
+    message = "it dumps to list, not a mapping of keys to values. To send it as one value, give its serializer a "
+    with pytest.raises(ArgumentError, match=re.escape(message + "return type: return_type=list, or -> list.")):
         API(BASE_URL, transport=mock_transport(sent)).find(AnyTags())
     assert sent == []
 
