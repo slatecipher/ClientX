@@ -76,8 +76,8 @@ def plan_routes(model: type[BaseModel], path_template: str, schema: JsonSchemaVa
         # The rules checked that every field outside the path has a helper.
         argument = cast("HttpxArgument", get_httpx_argument(field_info))
         key = sent_key(name, field_info.serialization_alias, argument)
-        keys = (spread_keys(field_info, argument) or ()) if is_spread(field_info, argument) else None
         field_schema = resolve_refs(schema["properties"][name], defs)
+        keys = (spread_keys(field_info, argument) or ()) if is_spread(field_info, argument, field_schema) else None
         whole_body = json_fields == [name] and _is_whole_json_body(field_info, field_schema, send)
         routes.append(FieldRoute(name, key, argument, send, spread_keys=keys, whole_body=whole_body))
     return tuple(routes)

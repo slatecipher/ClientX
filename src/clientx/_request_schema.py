@@ -10,8 +10,10 @@ when the class is defined:
   definition, and `is_plain_schema` tells a plain value: a string, number,
   integer or boolean.
 - A model, dataclass or mapping marked `Query()`, `Header()` or `Form()`
-  is spread, a key per field (`is_spread`, `spread_keys`). A value's key is
-  its alias, or else its name, a header's `_` sent as `-` (`sent_key`).
+  is spread, a key per field (`is_spread`, `spread_keys`), unless its schema
+  says it dumps to something else, as a serializer to a string does. Then
+  it's judged as one value. A value's key is its alias, or else its name, a
+  header's `_` sent as `-` (`sent_key`).
 """
 
 from collections.abc import Mapping
@@ -168,17 +170,30 @@ def spread_keys(field_info: FieldInfo, argument: HttpxArgument) -> tuple[tuple[s
     return tuple((attribute, sent_key(attribute, alias, argument)) for attribute, (_, alias) in fields_of(cls).items())
 
 
-def is_spread(field_info: FieldInfo, argument: HttpxArgument) -> bool:
+def is_spread(field_info: FieldInfo, argument: HttpxArgument, field_schema: JsonSchemaValue) -> bool:
     """Return whether a parameter is spread, a key per field of its type.
 
     That's a lone model, dataclass or mapping marked `Query()`, `Header()`
     or `Form()`, unless it's a form's JSON part. The last `Send` wins.
+    `field_schema` is the parameter's, with its `$ref` resolved: a type that
+    a serializer dumps to a string, say, is sent as one value.
     """
     send = next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
     if argument not in _SPREAD_ARGUMENTS or send.json_part:
         return False
     arms = union_arms(field_info.annotation)
-    return len(arms) == 1 and has_fields(arms[0])
+    return len(arms) == 1 and has_fields(arms[0]) and _may_dump_to_object(field_schema)
+
+
+def _may_dump_to_object(schema: JsonSchemaValue) -> bool:
+    """Return whether each arm but `null` is an object, or unconstrained.
+
+    An unconstrained arm, as for a model serializer that returns `Any`, says
+    nothing of its keys, so it's spread as before. An unknown one isn't: it's
+    judged, and raises.
+    """
+    arms = [arm for arm in _union_arms(schema, [schema]) if arm.get("type") != "null"]
+    return all(arm.get("type") == "object" or not {"type", "enum", "const", _UNKNOWN} & arm.keys() for arm in arms)
 
 
 def sent_key(name: str, alias: str | None, argument: HttpxArgument) -> str:
