@@ -708,47 +708,227 @@ A failed request raises httpx2's `httpx2.RequestError`, such as a connection err
 
 ## `clientx.paging`
 
-```py
-from clientx.paging import Cursor, LinkHeader, NextUrl, Offset, PageNumber
+The strategies a verb's `paginate=` takes. Pick one by how the API points to the next page:
 
+| Strategy | The next page is |
+|---|---|
+| [`Cursor`](#cursor) | A cursor in the body, sent back as a query parameter. |
+| [`NextUrl`](#nexturl) | A URL in the body. |
+| [`LinkHeader`](#linkheader) | A `rel="next"` URL in the `Link` header. |
+| [`PageNumber`](#pagenumber) | The next `?page=N`. |
+| [`Offset`](#offset) | `?offset=N`, past the items already fetched. |
+
+See [Pages](responses.md#pages).
+
+### How a paged call works
+
+- **It returns a lazy iterator.** The first request goes when the first item is asked for.
+- **Each page's items are validated** as `list[Item]`, by the endpoint's `-> Iterator[Item]`.
+- **Each next request is the first one, with only its URL changed.** It keeps the endpoint's headers, timeout and retry policy.
+- **A path, such as `next` or `items`, is a key into the JSON body.** Dots separate nested keys, as in `"meta.next_cursor"`.
+- **The endpoint may declare the strategy's `param`,** so a caller can start from a saved cursor, page or offset.
+
+On an `async def` endpoint, await the call, then iterate:
+
+```py
+async for item in await api.items():
+    ...
+```
+
+### When a page fails
+
+- **A 4xx or 5xx page** raises `StatusError`.
+- **A page already fetched** raises [`PagingError`](#errors). The pages would never end.
+- **A page on another scheme, host or port than the first** raises `PagingError`. The client's credentials never go to another server.
+
+### `Cursor`
+
+<!-- api: clientx.paging.Cursor -->
+
+```py
 Cursor(param: str = "cursor", next: str = "next_cursor", items: str | None = "data")
+```
+
+Send a cursor from each page back as a query parameter.
+
+For APIs such as Slack's or Notion's, whose page holds its items and the
+next page's cursor, as in `{"data": [...], "next_cursor": "abc"}`. A
+missing, `null` or empty cursor ends the pages, as does a page with no
+items.
+
+| Attribute | Description |
+|---|---|
+| `param` | The query parameter the cursor is sent as. The endpoint may declare it, so a caller can start from a saved cursor. |
+| `next` | The path to the next page's cursor in the body. |
+| `items` | The path to the page's list of items in the body. `None` when the body is the list. |
+
+<!-- /api -->
+
+### `NextUrl`
+
+<!-- api: clientx.paging.NextUrl -->
+
+```py
 NextUrl(next: str = "next", items: str | None = "results")
+```
+
+Follow the next page's URL, given in each page's body.
+
+For APIs such as Django REST framework's, whose page holds its items and
+the next page's URL, as in `{"results": [...], "next": "https://..."}`.
+A relative URL is resolved against the page's own. A missing, `null` or
+empty URL ends the pages, as does a page with no items.
+
+| Attribute | Description |
+|---|---|
+| `next` | The path to the next page's URL in the body. |
+| `items` | The path to the page's list of items in the body. `None` when the body is the list. |
+
+<!-- /api -->
+
+### `LinkHeader`
+
+<!-- api: clientx.paging.LinkHeader -->
+
+```py
 LinkHeader(items: str | None = None)
+```
+
+Follow the `rel="next"` URL in each page's `Link` header.
+
+For APIs such as GitHub's and GitLab's, which link the next page in the
+header (RFC 8288) and send the items as the body. A page without a next
+link ends the pages, as does a page with no items.
+
+| Attribute | Description |
+|---|---|
+| `items` | The path to the page's list of items in the body. `None` when the body is the list. |
+
+<!-- /api -->
+
+### `PageNumber`
+
+<!-- api: clientx.paging.PageNumber -->
+
+```py
 PageNumber(param: str = "page", start: int = 1, items: str | None = "data")
+```
+
+Ask for the next page by its number, until a page has no items.
+
+For APIs that take `?page=N`. The first request asks for the page the
+call gives, or `start` when it gives none, and each next one for the
+page after. An empty page ends the pages. A short one doesn't, since some
+APIs return fewer items than asked for before the last page.
+
+| Attribute | Description |
+|---|---|
+| `param` | The query parameter the page number is sent as. The endpoint may declare it, so a caller can start from a later page. |
+| `start` | The number of the first page, when the call gives none. |
+| `items` | The path to the page's list of items in the body. `None` when the body is the list. |
+
+<!-- /api -->
+
+### `Offset`
+
+<!-- api: clientx.paging.Offset -->
+
+```py
 Offset(param: str = "offset", items: str | None = "data", total: str | None = None)
 ```
 
-The strategies a verb's `paginate=` takes. Pick one by how the API points to the next page:
+Ask for the items after those already fetched, until a page is empty.
 
-| Strategy | Next page | Ends after |
-|---|---|---|
-| `Cursor` | The cursor at `next` in the body, sent as the `param` query parameter, as in Slack's and Notion's APIs. | A page whose cursor is missing, `null` or empty, or an empty page. |
-| `NextUrl` | The URL at `next` in the body, resolved against the page's own, as in Django REST framework. | A page whose URL is missing, `null` or empty, or an empty page. |
-| `LinkHeader` | The `rel="next"` URL in the `Link` header (RFC 8288), as in GitHub's and GitLab's APIs. | A page without a next link, or an empty page. |
-| `PageNumber` | The `param` query parameter one more than this page's, which is `start` when the call gives none. | An empty page. A short page doesn't end it. |
-| `Offset` | The `param` query parameter this page's offset, 0 when the call gives none, plus the number of items on this page. | An empty page, or one that reaches the integer at `total` in the body, when `total` is set. |
+For APIs that take `?offset=N`, the number of items to skip. Each next
+request's offset is the last one's plus the number of items on its page,
+so it works whatever page size the API picks. An empty page ends the
+pages. So does reaching the total, when `total` names one, which saves a
+request.
 
-A call returns a lazy iterator, which an `async def` endpoint's call is awaited for, as in `async for item in await api.items()`: it sends the first request when the first item is asked for, and validates the list at each page's `items` as `list[Item]`. Paths are keys into the JSON body, separated by dots, such as `"meta.next_cursor"`; `items=None` when the body is the list. Each next request is the first one with only its URL changed, so it keeps the endpoint's headers, timeout and retry policy. The endpoint may declare `param`, so a caller can start from a saved cursor, page or offset.
+| Attribute | Description |
+|---|---|
+| `param` | The query parameter the offset is sent as. The endpoint may declare it, so a caller can start further in. |
+| `items` | The path to the page's list of items in the body. `None` when the body is the list. |
+| `total` | The path to the total number of items in the body, as in `{"data": [...], "totalCount": 450}`. `None` for none. A page without an integer there ends only when it's empty. |
 
-A 4xx or 5xx page raises `StatusError`. A page asking for one already fetched, or for a page on another scheme, host or port than the first, raises [`PagingError`](#errors): the client's credentials never go to another server.
+<!-- /api -->
 
 ## `clientx.lazy`
 
+Mounting a resource that's imported the first time it's used, and a test helper that loads every such mount. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
+
+### `lazy_resource`
+
+<!-- api: clientx.lazy.lazy_resource -->
+
 ```py
-from clientx.lazy import lazy_resource, load_lazy_resources
-
-class GitHub(ClientX, base_url="https://api.github.com"):
-    repos: "Repos" = lazy_resource("my_api._resources.repos:Repos")
-
-
-# In the client's tests:
-def test_resources_load() -> None:
-    load_lazy_resources(GitHub)
+lazy_resource(path: str) -> Any
 ```
 
-`lazy_resource` mounts a resource on a client, imported the first time it's used, named by its path as `"package.module:ClassName"`. Annotate the mount with the class, imported under `TYPE_CHECKING`, for type checkers. A mistake the mount would show when the class is defined, such as a path that can't be imported or a resource of the other kind, raises `DefinitionError` on first use instead. It goes on a `ClientX` or `AsyncClientX`, not on a resource.
+Mount a resource on a client, imported the first time it's used.
 
-`load_lazy_resources(client_class)` is for a client's tests, not for the client itself. Lazy mounts show their mistakes on first use, so a broken one could ship unnoticed. This test finds it first: it loads every lazy mount on the client class, as each one's first use would, and raises `DefinitionError` for the first that fails. Calling it in a program would load every resource up front, undoing what lazy mounts save. See [Loading a resource on first use](resources.md#loading-a-resource-on-first-use).
+A client with many resources then imports only those a program uses.
+Annotate the mount with the resource's class, imported under
+`TYPE_CHECKING`, for type checkers:
+
+```py
+if TYPE_CHECKING:
+    from shop._resources.users import Users
+
+
+class Shop(ClientX):
+    users: "Users" = lazy_resource("shop._resources.users:Users")
+```
+
+On first use, the resource is mounted and checked as a mount is when its
+client is defined. So these raise `DefinitionError` then:
+
+- A `path` that can't be imported.
+- A resource of the other kind, such as an `AsyncResource` on a
+  `ClientX`.
+- A resource it declares that the client doesn't mount.
+
+| Argument | Description |
+|---|---|
+| `path` | The resource class, as `"package.module:ClassName"`. |
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | If `path` isn't `"package.module:ClassName"`. |
+| `DefinitionError` | If it's mounted on a resource, not a client. |
+
+<!-- /api -->
+
+### `load_lazy_resources`
+
+<!-- api: clientx.lazy.load_lazy_resources -->
+
+```py
+load_lazy_resources(client: type[ClientX | AsyncClientX]) -> None
+```
+
+Load every lazy mount on a client class, for the client's tests.
+
+Lazy mounts show their mistakes on first use, so a broken one could ship
+unnoticed. A test that calls this finds it first:
+
+```py
+def test_resources_load() -> None:
+    load_lazy_resources(Shop)
+```
+
+Mounts already loaded are left alone. In the client's own code, it would
+load every resource up front, undoing what lazy mounts save.
+
+| Argument | Description |
+|---|---|
+| `client` | The client class whose lazy mounts to load. |
+
+| Error | Raised |
+|---|---|
+| `DefinitionError` | For the first lazy mount that fails to load. |
+
+<!-- /api -->
 
 ## `clientx.tools`
 
