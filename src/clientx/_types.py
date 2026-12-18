@@ -52,31 +52,22 @@ class HttpxArgument(StrEnum):
 class Send:
     """Options that change how a parameter is sent.
 
-    The helper says where a value goes; `Send` says how. Put it in the
-    parameter's outermost `Annotated`, next to the helper, as in
-    `Annotated[list[str], Json(), Send(embed=True)]`.
+    The helper says where a value goes, and `Send` says how. Put it next to
+    the helper, in the parameter's outermost `Annotated`:
 
-    A `Send` on a path parameter, nested inside the type, or on a model's
-    field raises `DefinitionError` when the class is defined. To leave out a
-    value, use pydantic's `exclude_if` on the helper, as in
-    `Json(exclude_if=lambda v: v is None)`.
+    ```py
+    ids: Annotated[list[str], Json(), Send(embed=True)]
+    ```
 
-    With several `Send` in one `Annotated`, the last one wins whole, as the
-    last helper does, so one on the parameter replaces one from a `type`
-    alias rather than adding to it.
+    With several, the last one wins whole. So one on the parameter replaces
+    one from a `type` alias.
 
     Attributes:
-        embed: Send a lone `Json()` parameter under its alias or name, as a
-            field of a JSON object, instead of as the whole body:
-            `ids: Annotated[list[str], Json(), Send(embed=True)]` sends
-            `{"ids": [...]}` rather than `[...]`. Like FastAPI's
-            `Body(embed=True)`. A parameter that's already keyed, a plain
-            value or one of several `Json()` parameters, is sent the same.
-        json_part: Send a `Form()` parameter's value as its own part of a
-            multipart form, as JSON with the `application/json` content
-            type, as some APIs take a JSON document next to files. The value
-            can be anything pydantic can serialize, and the form becomes
-            multipart.
+        embed: Send a lone `Json()` parameter as a field of a JSON object,
+            under its alias or name, rather than as the whole body. On another
+            parameter it does nothing.
+        json_part: Send a `Form()` parameter's value as a JSON part of a
+            multipart form. On another parameter it does nothing.
     """
 
     embed: bool | None = None
@@ -366,27 +357,22 @@ class AsyncClientXOptions(AsyncHttpxClientOptions, _ClientXOwnOptions, total=Fal
 class DumpOptions(TypedDict, total=False):
     """Options for dumping an endpoint's values, from `BaseModel.model_dump`.
 
-    Only those a caller has a reason to change: ClientX sets `mode`,
-    `include`, `by_alias` and `fallback` itself, as the request needs.
-    The endpoint's parameters are fields too, so the `exclude_*` options
-    leave out parameters as well as the fields of a model value: with
-    `exclude_unset`, a parameter the caller didn't pass isn't sent, even with
-    a default. A path parameter must always be sent, so it can't have a default
-    with `exclude_unset` or `exclude_defaults`. A subclass's extra fields
-    are left out; annotate the parameter `SerializeAsAny[...]` to send them.
+    The endpoint's parameters are fields too, so each option applies to them,
+    as well as to a model value's fields. ClientX sets the other options
+    itself, such as `by_alias`.
     """
 
     exclude_unset: bool
-    """Leave out fields, and parameters, that weren't set explicitly."""
+    """Leave out what the caller didn't set, even if it has a default."""
 
     exclude_none: bool
-    """Leave out fields, and parameters, that are `None`."""
+    """Leave out what's `None`."""
 
     exclude_defaults: bool
-    """Leave out fields, and parameters, equal to their default."""
+    """Leave out what equals its default."""
 
     context: Any | None
-    """Extra context passed to serializers."""
+    """Extra context for Pydantic's serializers."""
 
 
 # --- WebSocket options --------------------------------------------------------
@@ -406,7 +392,7 @@ class WebSocketOptions(TypedDict, total=False):
     """How many received messages to hold before the reader waits."""
 
     keepalive_ping_interval_seconds: float | None
-    """How often to ping the server; `None` turns pings off."""
+    """How often to ping the server. `None` turns pings off."""
 
     keepalive_ping_timeout_seconds: float | None
     """How long to wait for a ping's answer before closing."""

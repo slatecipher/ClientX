@@ -53,11 +53,51 @@ from clientx._arguments import bind_argument
 from clientx._types import DumpOptions, HttpxArgument, Send
 
 Url = bind_argument("Url", HttpxArgument.URL, Field)
+"""Mark a path parameter, for example to describe it.
+
+It's optional: a parameter fills the placeholder of its name without it. It
+takes a plain value.
+"""
+
 Query = bind_argument("Query", HttpxArgument.PARAMS, Field)
+"""Send the value as a query parameter.
+
+It takes a plain value, a list of them, or a model, dataclass or mapping,
+whose fields it spreads.
+"""
+
 Header = bind_argument("Header", HttpxArgument.HEADERS, Field)
+"""Send the value as a header.
+
+It takes a plain value, or a model, dataclass or mapping, whose fields it
+spreads.
+"""
+
 Body = bind_argument("Body", HttpxArgument.CONTENT, Field)
+"""Send the value as the raw body.
+
+It takes `str`, `bytes`, or a stream of `bytes`.
+"""
+
 Form = bind_argument("Form", HttpxArgument.DATA, Field)
+"""Send the value as a form field.
+
+It takes a plain value, a list of them, or a model, dataclass or mapping,
+whose fields it spreads.
+"""
+
 File = bind_argument("File", HttpxArgument.FILES, Field)
+"""Send the value as a file in a multipart form.
+
+It takes `bytes`, a binary file, a `(filename, content)` tuple, or a list of
+them. The tuple can add a content type, then headers.
+"""
+
 Json = bind_argument("Json", HttpxArgument.JSON, Field)
+"""Send the value as the JSON body, or as one of its fields.
+
+A lone `Json()` parameter is the whole body. With several, each is a field.
+It takes anything Pydantic can serialize.
+"""
 
 __all__ = ["Body", "DumpOptions", "File", "Form", "Header", "Json", "Query", "Send", "Url"]
