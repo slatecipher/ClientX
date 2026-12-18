@@ -7,21 +7,21 @@ The verb decorators are used through `method`, as in `@method.get(...)`.
 | Name | What it is |
 |---|---|
 | [`ClientX`](#clientx), [`AsyncClientX`](#asyncclientx) | The base classes for a client. |
+| [`ClientXOptions`, `AsyncClientXOptions`](#typing-a-constructor-of-your-own) | A client's keyword arguments, for typing a constructor of your own. |
 | [`Resource`](#resource), [`AsyncResource`](#asyncresource) | The base classes for a group of endpoints under a path prefix. |
 | [`method`](#method) | The verb decorators: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, and [`websocket`](#methodwebsocket). |
+| [`WebSocketOptions`](#websocketoptions) | A WebSocket endpoint's session options. |
 | [`Url`, `Query`, `Header`, `Json`, `Body`, `Form`, `File`](#request-helpers) | The request helpers, which say where a parameter goes. |
 | [`Send`](#send) | Options that change how a parameter is sent. |
 | [`DumpOptions`](#dumpoptions) | Options for how an endpoint's values are dumped. |
-| [`WebSocketOptions`](#websocketoptions) | A WebSocket endpoint's session options. |
-| [`ClientXOptions`, `AsyncClientXOptions`](#typing-a-constructor-of-your-own) | A client's keyword arguments, for typing a constructor of your own. |
 | [`Retry`](#retry), [`RetryTransport`, `AsyncRetryTransport`](#retrying-through-your-own-transports) | Retrying a request that failed for a reason that may pass. |
 | [`ClientXError`](#errors), [`DefinitionError`](#definitionerror), [`ArgumentError`](#argumenterror), [`PagingError`](#pagingerror), [`StatusError`](#statuserror) | The errors ClientX raises. |
 | [`raise_for_status`](#raise_for_status) | Raise `StatusError` for a response no endpoint raised for. |
-| [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
-| [`list_tools`](#list_tools), [`Tool`](#tool), [`ToolError`](#toolerror), [`ToolOptions`](#tooloptions), [`tool`](#the-tool-decorator), [`ToolSet`](#toolset), [`AsyncToolSet`](#asynctoolset) | From `clientx.tools`: a client's endpoints and `@tool` methods, as tools a model can call. |
 | [`Cursor`](#cursor), [`NextUrl`](#nexturl), [`LinkHeader`](#linkheader), [`PageNumber`](#pagenumber), [`Offset`](#offset) | From `clientx.paging`: the `paginate=` strategies. |
 | [`lazy_resource`](#lazy_resource), [`load_lazy_resources`](#load_lazy_resources) | From `clientx.lazy`: mounting a resource that's imported on first use. |
+| [`list_tools`](#list_tools), [`Tool`](#tool), [`ToolError`](#toolerror), [`ToolOptions`](#tooloptions), [`tool`](#the-tool-decorator), [`ToolSet`](#toolset), [`AsyncToolSet`](#asynctoolset) | From `clientx.tools`: a client's endpoints and `@tool` methods, as tools a model can call. |
 | [`fastmcp_tool`](#fastmcp_tool) | From `clientx.fastmcp`: a ClientX tool as a FastMCP tool. |
+| [`Auth`, `Request`, `Response`, `Timeout`](#from-httpx2) | httpx2's own classes, re-exported. |
 | [`__version__`](#__version__) | The installed version. |
 
 > [!NOTE]
