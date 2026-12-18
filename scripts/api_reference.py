@@ -17,8 +17,12 @@ as tables. griffe reads the source without importing it.
   `__call__`, named as it's used.
 - **Overloads** show each parameter once, with its types from every
   overload, so `decoder` reads `Callable[[Response], D] | None`.
-- **A private `type` alias,** such as `Pagination`, is shown as its value,
-  since a reader can't import it.
+- **`__init_subclass__`** shows as the class statement that takes its class
+  arguments, such as `class Subclass(ClientX, base_url=...)`.
+- **A private `type` alias or constant,** such as `Pagination`, is shown as
+  its value, since a reader can't import it. A private class, such as
+  `HttpxClientOptions`, is left out, and its argument's entry says what it
+  takes.
 """
 
 import re
@@ -34,6 +38,11 @@ BLOCK = re.compile(r"(<!-- api: (?P<path>[\w.]+) -->\n).*?(<!-- /api -->)", re.D
 # httpx2's sentinel class: httpx2 exports its value, `USE_CLIENT_DEFAULT`, which
 # the default shows, but not the class.
 HIDDEN = re.compile(r" \| UseClientDefault\b")
+
+STARS: dict[griffe.ParameterKind | None, str] = {
+    griffe.ParameterKind.var_positional: "*",
+    griffe.ParameterKind.var_keyword: "**",
+}
 
 # The longest signature shown on one line; a longer one gets a line a parameter.
 LINE_LENGTH = 88
@@ -76,6 +85,10 @@ def render(package: griffe.Module, path: str) -> str:
             return join(signature(package, obj.name, []), sections(obj.docstring))
         own = sections(init.docstring, text=False)
         return join(signature(package, obj.name, [init]), sections(obj.docstring), own)
+    if isinstance(obj, griffe.Function) and obj.name == "__init_subclass__" and obj.parent:
+        # A class statement takes no other keyword, so `**kwargs` is left out.
+        statement = signature(package, "class Subclass", [obj], base=obj.parent.name)
+        return join(statement, sections(obj.docstring, text=False, skip={"**kwargs"}, label="Class argument"))
     if isinstance(obj, griffe.Function):
         return join(signature(package, obj.name, [obj], returns=True), sections(obj.docstring))
     if isinstance(obj, griffe.Attribute) and isinstance(obj.value, griffe.ExprCall):
@@ -95,36 +108,30 @@ def join(*parts: str) -> str:
 # --- Signatures -------------------------------------------------------------
 
 
-def signature(package: griffe.Module, name: str, functions: list[griffe.Function], *, returns: bool = False) -> str:
-    """Write a signature from one function or its overloads."""
-    parameters: dict[str, list[griffe.Parameter]] = {}
-    for function in functions:
-        for parameter in function.parameters:
-            if parameter.name not in {"self", "cls"}:
-                parameters.setdefault(parameter.name, []).append(parameter)
-    lines: list[str] = []
-    for index, (parameter_name, versions) in enumerate(parameters.items()):
-        first = versions[0]
-        kind = first.kind
-        if kind is griffe.ParameterKind.keyword_only and not any(
-            other[0].kind in {griffe.ParameterKind.keyword_only, griffe.ParameterKind.var_positional}
-            for other in list(parameters.values())[:index]
+def signature(
+    package: griffe.Module,
+    name: str,
+    functions: list[griffe.Function],
+    *,
+    returns: bool = False,
+    base: str | None = None,
+) -> str:
+    """Write a signature from one function or its overloads.
+
+    With `base`, it's a class statement, `class Subclass(base, ...)`. Its
+    arguments are keywords anyway, so it has no `*,`, and no `**kwargs`.
+    """
+    parameters = merged(functions, statement=base is not None)
+    lines: list[str] = [f"{base},"] if base else []
+    for index, versions in enumerate(parameters.values()):
+        keyword_only = {griffe.ParameterKind.keyword_only, griffe.ParameterKind.var_positional}
+        if (
+            not base
+            and versions[0].kind is griffe.ParameterKind.keyword_only
+            and not any(other[0].kind in keyword_only for other in list(parameters.values())[:index])
         ):
             lines.append("*,")
-        star = (
-            "*"
-            if kind is griffe.ParameterKind.var_positional
-            else "**"
-            if kind is griffe.ParameterKind.var_keyword
-            else ""
-        )
-        line = f"{star}{parameter_name}"
-        annotations = [expression(package, version.annotation) for version in versions if version.annotation]
-        if annotations:
-            line += f": {union(annotations)}"
-        if first.default is not None and not star:
-            line += f" = {expression(package, first.default)}"
-        lines.append(line + ",")
+        lines.append(parameter(package, versions) + ",")
     result = ""
     if returns and functions[0].returns is not None:
         result = f" -> {expression(package, functions[0].returns)}"
@@ -157,6 +164,51 @@ def expression(package: griffe.Module, source: str | griffe.Expr) -> str:
     return quoted(HIDDEN.sub("", "".join(out)))
 
 
+def merged(functions: list[griffe.Function], *, statement: bool) -> dict[str, list[griffe.Parameter]]:
+    """Group the parameters of overloads by name, without `self` or `cls`.
+
+    A class statement's `**kwargs` is left out too.
+    """
+    parameters: dict[str, list[griffe.Parameter]] = {}
+    for function in functions:
+        for each in function.parameters:
+            if each.name in {"self", "cls"} or (statement and each.kind is griffe.ParameterKind.var_keyword):
+                continue
+            parameters.setdefault(each.name, []).append(each)
+    return parameters
+
+
+def parameter(package: griffe.Module, versions: list[griffe.Parameter]) -> str:
+    """Write one parameter, with its types from every overload."""
+    first = versions[0]
+    star = STARS.get(first.kind, "")
+    line = f"{star}{first.name}"
+    annotations = [
+        expression(package, version.annotation)
+        for version in versions
+        if version.annotation and not private_class(package, version.annotation)
+    ]
+    if annotations:
+        line += f": {union(annotations)}"
+    if first.default is not None and not star:
+        line += f" = {expression(package, first.default)}"
+    return line
+
+
+def private_class(package: griffe.Module, source: str | griffe.Expr) -> bool:
+    """Whether `source` names a class a reader can't import."""
+    if isinstance(source, str):
+        return False
+    public = {name for module in [package, *package.modules.values()] for name in map(str, module.exports or [])}
+    return any(
+        isinstance(part, griffe.ExprName)
+        and part.canonical_path.startswith("clientx._")
+        and part.name not in public
+        and isinstance(package.get_member(part.canonical_path.removeprefix("clientx.")), griffe.Class)
+        for part in source.iterate(flat=True)
+    )
+
+
 def union(annotations: list[str]) -> str:
     """Join overloads' types into one union, each member once, `None` last."""
     members: list[str] = []
@@ -185,8 +237,18 @@ def quoted(source: str) -> str:
 # --- Docstrings -------------------------------------------------------------
 
 
-def sections(docstring: griffe.Docstring | None, *, text: bool = True) -> str:
-    """Write a docstring's text as Markdown, and its sections as tables."""
+def sections(
+    docstring: griffe.Docstring | None,
+    *,
+    text: bool = True,
+    skip: frozenset[str] | set[str] = frozenset(),
+    label: str = "Argument",
+) -> str:
+    """Write a docstring's text as Markdown, and its sections as tables.
+
+    `text=False` leaves out the text, and `skip` the arguments it names.
+    `label` heads the arguments' column.
+    """
     if docstring is None:
         return ""
     out: list[str] = []
@@ -195,7 +257,8 @@ def sections(docstring: griffe.Docstring | None, *, text: bool = True) -> str:
             if text:
                 out.append(section.value)
         elif isinstance(section, griffe.DocstringSectionParameters):
-            out.append(table(("Argument", "Description"), [(f"`{p.name}`", p.description) for p in section.value]))
+            rows = [(f"`{p.name}`", p.description) for p in section.value if p.name not in skip]
+            out.append(table((label, "Description"), rows))
         elif isinstance(section, griffe.DocstringSectionAttributes):
             out.append(table(("Attribute", "Description"), [(f"`{a.name}`", a.description) for a in section.value]))
         elif isinstance(section, griffe.DocstringSectionRaises):
