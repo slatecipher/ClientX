@@ -35,6 +35,9 @@ BLOCK = re.compile(r"(<!-- api: (?P<path>[\w.]+) -->\n).*?(<!-- /api -->)", re.D
 # the default shows, but not the class.
 HIDDEN = re.compile(r" \| UseClientDefault\b")
 
+# The longest signature shown on one line; a longer one gets a line a parameter.
+LINE_LENGTH = 88
+
 
 def load() -> griffe.Module:
     """Read clientx's source, leaving httpx2's and Pydantic's unread."""
@@ -116,36 +119,42 @@ def signature(package: griffe.Module, name: str, functions: list[griffe.Function
             else ""
         )
         line = f"{star}{parameter_name}"
-        annotations = [annotation(package, version.annotation) for version in versions if version.annotation]
+        annotations = [expression(package, version.annotation) for version in versions if version.annotation]
         if annotations:
             line += f": {union(annotations)}"
         if first.default is not None and not star:
-            line += f" = {quoted(str(first.default))}"
+            line += f" = {expression(package, first.default)}"
         lines.append(line + ",")
     result = ""
     if returns and functions[0].returns is not None:
-        result = f" -> {annotation(package, functions[0].returns)}"
-    if not lines:
-        return f"```py\n{name}(){result}\n```"
+        result = f" -> {expression(package, functions[0].returns)}"
+    one_line = f"{name}({', '.join(line.removesuffix(',') for line in lines)}){result}"
+    if len(one_line) <= LINE_LENGTH:
+        return f"```py\n{one_line}\n```"
     body = "\n".join(f"    {line}" for line in lines)
     return f"```py\n{name}(\n{body}\n){result}\n```"
 
 
-def annotation(package: griffe.Module, expression: str | griffe.Expr) -> str:
-    """Write a type, with private `type` aliases replaced by their values."""
-    if isinstance(expression, str):
-        return expression
+def expression(package: griffe.Module, source: str | griffe.Expr) -> str:
+    """Write a type or a default, as a reader could write it.
+
+    A private `type` alias, such as `Pagination`, becomes its value, and so
+    does a private constant, such as `DEFAULT_ALLOWED_METHODS`. Strings get
+    double quotes, as Ruff formats code.
+    """
+    if isinstance(source, str):
+        return quoted(source)
     out: list[str] = []
-    for part in expression.iterate(flat=True):
+    for part in source.iterate(flat=True):
         if isinstance(part, griffe.ExprName) and part.canonical_path.startswith("clientx._"):
             # An import, such as httpx2's UseClientDefault, is an Alias here,
-            # and is left as it is: only a `type` statement is expanded.
+            # and is left as it is.
             target = package.get_member(part.canonical_path.removeprefix("clientx."))
-            if isinstance(target, griffe.TypeAlias) and target.value is not None:
-                out.append(annotation(package, target.value))
+            if isinstance(target, griffe.TypeAlias | griffe.Attribute) and target.value is not None:
+                out.append(expression(package, target.value))
                 continue
         out.append(str(part))
-    return HIDDEN.sub("", "".join(out))
+    return quoted(HIDDEN.sub("", "".join(out)))
 
 
 def union(annotations: list[str]) -> str:
@@ -168,11 +177,9 @@ def split_union(text: str) -> list[str]:
     return [*members, text[start:].strip()]
 
 
-def quoted(default: str) -> str:
-    """Show a string default in double quotes, as Ruff formats code."""
-    if re.fullmatch(r"'[^'\"\\]*'", default):
-        return f'"{default[1:-1]}"'
-    return default
+def quoted(source: str) -> str:
+    """Put each plain string in `source` in double quotes, as Ruff does."""
+    return re.sub(r"'([^'\"\\]*)'", r'"\1"', source)
 
 
 # --- Docstrings -------------------------------------------------------------
