@@ -152,8 +152,11 @@ api = ExampleAPI()
 
 `Retry()` retries a request up to 3 times when:
 
-- **It couldn't connect** (`ConnectError`, `ConnectTimeout`). The server never saw the request, so any method is retried.
-- **The connection failed mid-request** (`ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`). Only `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS` and `TRACE` are retried: the server may have acted, and repeating a `POST` could create an order twice.
+- **It couldn't connect.** The server never saw the request, so any method is retried.
+  - Errors: `ConnectError`, `ConnectTimeout`.
+- **The connection failed mid-request.** The server may already have acted on it, so only methods that are safe to repeat are retried. Repeating a `POST` could create an order twice.
+  - Errors: `ReadError`, `ReadTimeout`, `WriteError`, `WriteTimeout`, `RemoteProtocolError`.
+  - Methods: `GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`, `TRACE`.
 - **The server answered 413, 429 or 503 with a `Retry-After` header**, for those same methods.
 
 `Retry` is modeled on urllib3's [`Retry`](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html#urllib3.util.Retry) and keeps its option names. [`Retry`](reference.md#retry) in the reference lists them all. An `AsyncClientX` takes the same `retry=`.
