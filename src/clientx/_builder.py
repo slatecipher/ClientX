@@ -10,9 +10,9 @@ JSON, a key known only at the call that clashes, or a header name or value
 that isn't ASCII.
 
 Values are the model's, so serializers and the model's conversions apply, and
-a model is sent as its annotated type. Each field is dumped on its own, so an
-error names its parameter. A value pydantic's `exclude_if` leaves out of the
-dump isn't sent at all.
+a model is sent as its annotated type. The fields sent as text are dumped
+together, and one by one only if that fails, so the error names its parameter.
+A value pydantic's `exclude_if` leaves out of the dump isn't sent at all.
 
 - Path: each placeholder is filled with percent-encoded text, one segment, or
   several for `{name:path}`. `.` and `..` are encoded too. An empty
@@ -43,7 +43,9 @@ dump isn't sent at all.
 - Body: `Body()` is passed as it is, read from the model; the lone JSON body
   is dumped by alias. `None` means no body, never `null`.
 - NaN and infinity: JSON can't hold them, so one in a JSON field, body or part
-  raises. In text, they're sent as `NaN` and `Infinity`.
+  raises. httpx2 finds one in a field or body when it encodes it, and
+  `check_json` then names the parameter, so a body is encoded only once. In
+  text, they're sent as `NaN` and `Infinity`.
 """
 
 from __future__ import annotations
@@ -55,7 +57,6 @@ from typing import cast
 from urllib.parse import quote
 
 from pydantic import BaseModel
-from pydantic_core import to_jsonable_python
 
 from clientx._headers import call_header_fix
 from clientx._paths import PathPlaceholder
@@ -63,8 +64,8 @@ from clientx._request_routes import FieldRoute
 from clientx._types import BuildRequestKwargs, DumpOptions, HttpxArgument
 from clientx.exceptions import ArgumentError
 
-# The arguments whose values are sent as text under a key.
-_TEXT_ARGUMENTS = frozenset({HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
+# The arguments whose values are sent as text.
+_TEXT_ARGUMENTS = frozenset({HttpxArgument.URL, HttpxArgument.PARAMS, HttpxArgument.HEADERS, HttpxArgument.DATA})
 
 
 # --- Entry point --------------------------------------------------------------
@@ -89,13 +90,11 @@ def build_request(
     Raises:
         ArgumentError: If a path value would change which path is called, a
             value can't become text or JSON, a key known only at the call
-            clashes, or a header name or value isn't ASCII.
+            clashes, or a header name or value isn't ASCII. NaN in a JSON
+            field or body is left for `check_json`.
     """
-    in_path = {
-        route.name: _dump_text(validated, route, dump_options)
-        for route in routes
-        if route.argument is HttpxArgument.URL
-    }
+    dumped = _dump_texts(validated, [route.name for route in routes if _is_text(route)], dump_options)
+    in_path = {route.name: dumped.get(route.name) for route in routes if route.argument is HttpxArgument.URL}
     url = _build_path(path, in_path)
     # Each argument's keyed values: params, headers, data and json. Files are a
     # list of pairs instead, so one field can repeat.
@@ -106,8 +105,10 @@ def build_request(
     files: list[tuple[str, object]] = []
     request_arguments: dict[str, object] = {}
     for route in routes:
-        if route.argument in _TEXT_ARGUMENTS and not route.send.json_part:
-            texts = _text_values(route, _dump_text(validated, route, dump_options))
+        if route.argument is HttpxArgument.URL:
+            continue
+        if _is_text(route):
+            texts = _text_values(route, dumped.get(route.name))
             _add_texts(route, texts, keyed.setdefault(route.argument, {}), senders, fixed)
         elif route.argument is HttpxArgument.JSON:
             _add_json(validated, route, keyed, request_arguments, dump_options)
@@ -149,19 +150,29 @@ def _add_json(
 
 
 # --- Dumping values -----------------------------------------------------------
-def _dump_text(validated: BaseModel, route: FieldRoute, dump_options: DumpOptions) -> object:
-    """Return a text field's value in JSON form, by attribute name.
+def _is_text(route: FieldRoute) -> bool:
+    return route.argument in _TEXT_ARGUMENTS and not route.send.json_part
+
+
+def _dump_texts(validated: BaseModel, names: Collection[str], dump_options: DumpOptions) -> dict[str, object]:
+    """Return the text fields' values in JSON form, by attribute name.
 
     Nested models are dumped by attribute name, which the routes map to keys.
-    An object pydantic doesn't know is its `str`: the `Any` escape hatch.
+    An object pydantic doesn't know is its `str`: the `Any` escape hatch. A
+    value `exclude_if` leaves out isn't there. If the dump fails, each field is
+    dumped alone, to name the one that can't be sent.
 
     Raises:
-        ArgumentError: If the value can't become text, such as `bytes` that
+        ArgumentError: If a value can't become text, such as `bytes` that
             aren't UTF-8.
     """
-    with _guard_argument(route.name):
-        # A value exclude_if leaves out of the dump is None here: left out.
-        return validated.model_dump(mode="json", include={route.name}, fallback=str, **dump_options).get(route.name)
+    try:
+        return validated.model_dump(mode="json", include=set(names), fallback=str, **dump_options)
+    except ValueError:
+        for name in names:
+            with _guard_argument(name):
+                validated.model_dump(mode="json", include={name}, fallback=str, **dump_options)
+        raise
 
 
 # What _dump_json returns for a value exclude_if leaves out of the dump.
@@ -177,23 +188,31 @@ def _dump_json(validated: BaseModel, route: FieldRoute, dump_options: DumpOption
     """Return a JSON field's, body's or part's value as JSON-ready data.
 
     It's `_LEFT_OUT` if `exclude_if` leaves it out. Its models are dumped by
-    alias. httpx2 encodes it when it builds the request; it's encoded once here
-    first, so a value JSON can't hold raises here, naming the parameter.
-    There's no `str` fallback: JSON has no one text form for an object
+    alias. There's no `str` fallback: JSON has no one text form for an object
     pydantic doesn't know.
 
     Raises:
-        ArgumentError: If pydantic can't serialize the value, or it holds NaN
-            or infinity.
+        ArgumentError: If pydantic can't serialize the value.
     """
     with _guard_argument(route.name, "as JSON", hint=_SERIALIZABLE_HINT):
         dumped = validated.model_dump(mode="json", include={route.name}, by_alias=True, **dump_options)
     if not dumped:
         return _LEFT_OUT
     # The one field dumped, under its alias.
-    value = next(iter(dumped.values()))
-    _encode_json(route, value)
-    return value
+    return next(iter(dumped.values()))
+
+
+def check_json(routes: Sequence[FieldRoute], request_arguments: BuildRequestKwargs) -> None:
+    """Raise `ArgumentError` for a JSON field or body httpx2 can't encode.
+
+    It's called when httpx2's `build_request` raised, to name the parameter,
+    and does nothing if the JSON isn't why.
+    """
+    body = request_arguments.get("json")
+    for route in routes:
+        if route.argument is HttpxArgument.JSON:
+            value = body if route.whole_body or body is None else body.get(route.key)
+            _encode_json(route, value)
 
 
 def _encode_json(route: FieldRoute, data: object) -> str:
@@ -411,8 +430,7 @@ def _to_text(value: object) -> str:
     NaN and infinity as `NaN` and `Infinity`, and a list or dict as compact
     JSON text, as in a JSON body.
     """
-    jsonable = to_jsonable_python(value, fallback=str)
-    return jsonable if isinstance(jsonable, str) else _compact_json(jsonable, allow_nan=True)
+    return value if isinstance(value, str) else _compact_json(value, allow_nan=True)
 
 
 # --- Files --------------------------------------------------------------------

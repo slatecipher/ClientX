@@ -147,22 +147,6 @@ class ReturnInfo:
         return get_origin(self.base_type) is (AsyncIterator if is_async else Iterator)
 
 
-@dataclass(frozen=True, slots=True)
-class BoundCall:
-    """A call's arguments, bound to a signature, with defaults filled in.
-
-    Attributes:
-        arguments: Each parameter's value by name, in signature order. A
-            `*args` parameter gets a tuple and a `**kwargs` parameter a
-            dict, empty when the call passes none.
-        passed: The names of the parameters the caller passed a value for, so
-            a `None` passed explicitly can be told from a default `None`.
-    """
-
-    arguments: dict[str, Any]
-    passed: frozenset[str]
-
-
 @dataclass(frozen=True)
 class SignatureInfo:
     """What ClientX needs from a callable's signature, read once.
@@ -191,18 +175,17 @@ class SignatureInfo:
     returns: ReturnInfo
     signature: inspect.Signature = field(repr=False)
 
-    def bind(self, /, *args: Any, **kwargs: Any) -> BoundCall:
-        """Bind a call's arguments to the signature, with defaults filled in.
+    def bind(self, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Return the arguments a call passes, by parameter name, in order.
+
+        Defaults aren't filled in, so a `None` passed explicitly can be told
+        from a default `None`.
 
         Raises:
             TypeError: If the arguments don't fit the signature, as in a normal
                 call.
         """
-        bound = self.signature.bind(*args, **kwargs)
-        # Read before apply_defaults, which adds the parameters not passed.
-        passed = frozenset(bound.arguments)
-        bound.apply_defaults()
-        return BoundCall(bound.arguments, passed)
+        return self.signature.bind(*args, **kwargs).arguments
 
 
 # --- Annotations --------------------------------------------------------------

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Concatenate, Literal, Protocol, cast, ove
 from httpx2 import USE_CLIENT_DEFAULT, Request, Response, Timeout
 from pydantic import TypeAdapter
 
+from clientx._builder import check_json
 from clientx._client import AsyncClientX, AsyncResource, ClientX, EndpointOwner, Resource, client_of
 from clientx._decoding import adecode, araise_status_error, decode, raise_status_error
 from clientx._endpoint import Endpoint, checked_tags
@@ -15,7 +16,15 @@ from clientx._paging import Pagination, aiter_items, iter_items
 from clientx._registry import register_endpoint_function
 from clientx._signature import inspect_definition
 from clientx._transport import Retry
-from clientx._types import Decoder, DumpOptions, MethodType, ToolOptions, UseClientDefault, WebSocketOptions
+from clientx._types import (
+    BuildRequestKwargs,
+    Decoder,
+    DumpOptions,
+    MethodType,
+    ToolOptions,
+    UseClientDefault,
+    WebSocketOptions,
+)
 from clientx.exceptions import DefinitionError
 
 if TYPE_CHECKING:
@@ -243,24 +252,14 @@ class Method:
 
             @wraps(func)
             def wrapper(_self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
-                if endpoint.deprecated is not None:
-                    # `stacklevel=2` names the caller's line. The warning must
-                    # stay in the wrapper's own frame.
-                    warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
-                client = client_of(_self, ClientX)
-                bound = endpoint.bind(_self, *args, **kwargs)
-                url, request_arguments = endpoint.request_arguments(bound)
-                request = client.build_request(endpoint.method, url, **request_arguments)
+                client, url, request_arguments = _prepare(endpoint, ClientX, _self, *args, **kwargs)
+                request = _build_request(endpoint, client, url, request_arguments)
                 return cast(R, _send(endpoint, client, request))
 
             @wraps(func)
             async def async_wrapper(_self: T, /, *args: P.args, **kwargs: P.kwargs) -> object:
-                if endpoint.deprecated is not None:
-                    warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
-                client = client_of(_self, AsyncClientX)
-                bound = endpoint.bind(_self, *args, **kwargs)
-                url, request_arguments = endpoint.request_arguments(bound)
-                request = client.build_request(endpoint.method, url, **request_arguments)
+                client, url, request_arguments = _prepare(endpoint, AsyncClientX, _self, *args, **kwargs)
+                request = _build_request(endpoint, client, url, request_arguments)
                 return await _asend(endpoint, client, request)
 
             endpoint_function = (
@@ -339,11 +338,7 @@ class WebSocketMethod:
             def wrapper(
                 _self: EndpointOwner, /, *args: Any, **kwargs: Any
             ) -> AbstractContextManager["WebSocketSession"]:
-                if endpoint.deprecated is not None:
-                    warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
-                client = client_of(_self, ClientX)
-                bound = endpoint.bind(_self, *args, **kwargs)
-                url, request_arguments = endpoint.request_arguments(bound)
+                client, url, request_arguments = _prepare(endpoint, ClientX, _self, *args, **kwargs)
                 return client.websocket(
                     url,
                     params=request_arguments.get("params"),
@@ -359,11 +354,7 @@ class WebSocketMethod:
             ) -> AbstractAsyncContextManager["AsyncWebSocketSession"]:
                 # A plain `def`: the call returns the context manager, no
                 # coroutine, so it's used as `async with client.room(...)`.
-                if endpoint.deprecated is not None:
-                    warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=2)
-                client = client_of(_self, AsyncClientX)
-                bound = endpoint.bind(_self, *args, **kwargs)
-                url, request_arguments = endpoint.request_arguments(bound)
+                client, url, request_arguments = _prepare(endpoint, AsyncClientX, _self, *args, **kwargs)
                 return client.websocket(
                     url,
                     params=request_arguments.get("params"),
@@ -391,6 +382,37 @@ def _checked_path(method: MethodType, path: str | Callable[..., object]) -> str:
             "endpoint with no path."
         )
     return path
+
+
+def _prepare[C: ClientX | AsyncClientX](
+    endpoint: Endpoint, kind: type[C], owner: object, /, *args: Any, **kwargs: Any
+) -> tuple[C, str, BuildRequestKwargs]:
+    """Return a call's client, its URL path and its other request arguments.
+
+    It emits the endpoint's `DeprecationWarning` first. Call it from the
+    wrapper itself: `stacklevel=3` then names the line that made the call.
+    """
+    if endpoint.deprecated is not None:
+        warnings.warn(endpoint.deprecated, DeprecationWarning, stacklevel=3)
+    client = client_of(owner, kind)
+    url, request_arguments = endpoint.request_arguments(endpoint.bind(owner, *args, **kwargs))
+    return client, url, request_arguments
+
+
+def _build_request(
+    endpoint: Endpoint, client: ClientX | AsyncClientX, url: str, request_arguments: BuildRequestKwargs
+) -> Request:
+    """Return the request httpx2 builds.
+
+    Raises:
+        ArgumentError: If a JSON value holds NaN or infinity. httpx2's own
+            error wouldn't name the parameter.
+    """
+    try:
+        return client.build_request(endpoint.method, url, **request_arguments)
+    except ValueError:
+        check_json(endpoint.request_routes or (), request_arguments)
+        raise
 
 
 def _send(endpoint: Endpoint, client: ClientX, request: Request) -> object:

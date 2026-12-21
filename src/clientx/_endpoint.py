@@ -31,7 +31,7 @@ from clientx._request_model import build_request_model, validate_call
 from clientx._request_routes import FieldRoute, plan_routes
 from clientx._request_rules import check_request_model
 from clientx._request_schema import request_schema
-from clientx._signature import NO_VALUE, BoundCall, ParameterInfo, ParameterKind, SignatureInfo
+from clientx._signature import NO_VALUE, ParameterInfo, ParameterKind, SignatureInfo
 from clientx._transport import RETRY_EXTENSION, Retry
 from clientx._types import (
     BuildRequestKwargs,
@@ -418,8 +418,8 @@ class Endpoint:
         """Whether the decorator gave a type: not `None` or `False`."""
         return self.error_model is not None and self.error_model is not False
 
-    def bind(self, owner: object, /, *args: Any, **kwargs: Any) -> BoundCall:
-        """Return a call's arguments by name, in order, with defaults filled in.
+    def bind(self, owner: object, /, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Return the arguments a call passes, by parameter name, in order.
 
         `owner`, the client or resource the endpoint was called on, fills the
         first parameter and is left out of the result.
@@ -428,10 +428,9 @@ class Endpoint:
             TypeError: If the arguments don't fit the signature, as in a normal
                 call.
         """
-        bound = self.signature.bind(owner, *args, **kwargs)
-        owner_name = self.signature.parameters[0].name
-        del bound.arguments[owner_name]
-        return BoundCall(bound.arguments, bound.passed - {owner_name})
+        passed = self.signature.bind(owner, *args, **kwargs)
+        del passed[self.signature.parameters[0].name]
+        return passed
 
     def parameters(self) -> tuple[ParameterInfo, ...]:
         """Return all parameters but the first: the client or resource."""
@@ -467,7 +466,7 @@ class Endpoint:
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error
 
-    def request_arguments(self, bound: BoundCall) -> tuple[str, BuildRequestKwargs]:
+    def request_arguments(self, passed: Mapping[str, Any]) -> tuple[str, BuildRequestKwargs]:
         """Return a call's URL path and its other `build_request` arguments.
 
         The arguments the caller passed are validated with the request model,
@@ -476,7 +475,7 @@ class Endpoint:
         `timeout`, and its `label` and `retry` in the extensions.
 
         Args:
-            bound: The call's arguments, as `bind` returns them.
+            passed: The arguments the caller passed, as `bind` returns them.
 
         Raises:
             DefinitionError: If the endpoint isn't declared in the body of a
@@ -489,7 +488,6 @@ class Endpoint:
                 f"Endpoint '{self.signature.qualname}' can't be called: it isn't declared in the body of a "
                 "ClientX, AsyncClientX, Resource or AsyncResource subclass."
             )
-        passed = {name: value for name, value in bound.arguments.items() if name in bound.passed}
         validated = validate_call(self.request_model, passed, self.signature.qualname)
         url, request_arguments = build_request(
             self.request_path, self.request_routes, validated, self.dump_options, self.headers.keys()
