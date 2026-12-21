@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- An endpoint's parameter named `owner`, as in `/repos/{owner}/{repo}`, can be passed by keyword: `api.get_repo(owner="octo", repo="hello")`. Before, the call raised `TypeError`, and so did every call of the endpoint's AI tool, since a tool passes its arguments by keyword.
+
 ## [0.18.1] - 2026-12-18
 
 ### Fixed

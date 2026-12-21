@@ -11,6 +11,7 @@ import pytest
 from pydantic import BaseModel, Secret, SecretStr
 
 from clientx import AsyncClientX, ClientX, DefinitionError, Header, Json, Query, Resource, Timeout, method
+from clientx.tools import list_tools
 
 type MockTransport = Callable[..., httpx2.MockTransport]
 
@@ -103,6 +104,22 @@ def test_an_endpoints_timeout_reaches_the_transport(mock_transport: MockTranspor
 
 
 # Parameters
+
+
+@pytest.mark.parametrize("as_tool", [False, True], ids=["call", "tool"])
+def test_a_parameter_named_owner_can_be_passed_by_keyword(as_tool: bool, mock_transport: MockTransport) -> None:
+    class API(ClientX):
+        @method.get("/repos/{owner}/{repo}")
+        def get_repo(self, owner: str, repo: str) -> None: ...
+
+    sent: list[httpx2.Request] = []
+    api = API(BASE_URL, transport=mock_transport(sent))
+    if as_tool:
+        (tool,) = list_tools(api)
+        tool.call({"owner": "octo", "repo": "hello"})
+    else:
+        api.get_repo(owner="octo", repo="hello")
+    assert only_request(sent).url.path == "/repos/octo/hello"
 
 
 def test_positional_only_and_keyword_only_parameters_work(mock_transport: MockTransport) -> None:
