@@ -452,16 +452,18 @@ class Endpoint:
         try:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
             schema = request_schema(self.request_model)
+            self.request_path = parse_path(self.raw_path)
+            placeholders = [part for part in self.request_path if isinstance(part, PathPlaceholder)]
             check_request_model(
                 self.raw_path,
+                placeholders,
                 self.request_model,
                 schema,
                 is_async=self.signature.is_async,
                 dump_options=self.dump_options,
                 is_websocket=self.method == "WEBSOCKET",
             )
-            self.request_routes = plan_routes(self.request_model, self.raw_path, schema)
-            self.request_path = parse_path(self.raw_path)
+            self.request_routes = plan_routes(self.request_model, placeholders, schema)
             self.label = f"{self.method} {self.raw_path or '/'}"
         except DefinitionError as error:
             raise DefinitionError(f"Endpoint '{self.signature.qualname}': {error}") from error

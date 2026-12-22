@@ -26,8 +26,9 @@ from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue, JsonSchema
 from pydantic_core import core_schema
 
 from clientx._annotations import class_of, fields_of, has_fields, has_model_serializer, union_arms
+from clientx._arguments import get_send
 from clientx._signature import unwrap_annotated
-from clientx._types import HttpxArgument, Send
+from clientx._types import HttpxArgument
 
 # The key _MarkUnknown puts in the schema of a type pydantic can't describe.
 _UNKNOWN = "x-clientx-unknown"
@@ -193,8 +194,7 @@ def is_spread(field_info: FieldInfo, argument: HttpxArgument, field_schema: Json
     `field_schema` is the parameter's, with its `$ref` resolved: a type that
     a serializer dumps to a string, say, is sent as one value.
     """
-    send = next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
-    if argument not in _SPREAD_ARGUMENTS or send.json_part:
+    if argument not in _SPREAD_ARGUMENTS or get_send(field_info).json_part:
         return False
     arms = union_arms(field_info.annotation)
     return len(arms) == 1 and has_fields(arms[0]) and _may_dump_to_object(field_schema)
