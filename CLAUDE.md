@@ -8,10 +8,10 @@ ClientX turns typed method declarations into HTTP API clients, the way FastAPI t
 
 ```bash
 uv sync --all-groups --reinstall-package clientx   # install; rerun after changing pyproject.toml (the version comes from metadata)
-make check            # lint + typecheck + test
+make check            # lint + typecheck + typecheck-tests + test
 make lint             # ruff format + ruff check --fix on src, test, docs_src and scripts, then make docs
 make typecheck        # pyright on src, docs_src and scripts (strict) and test/test_typing.py, then mypy on test/test_typing.py; gates CI
-make typecheck-tests  # pyright on test/; advisory in CI
+make typecheck-tests  # pyright on test/; gates CI
 make docs             # copy the samples into the pages, fill docs/reference.md from the docstrings, write llms-full.txt
 make test-ci          # pytest with the 95% coverage gate CI uses (make test: without the gate)
 make release-pr       # maintainer: open the release PR and its draft release (CONTRIBUTING.md's Releasing)

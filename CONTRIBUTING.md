@@ -28,6 +28,7 @@ Other useful commands:
 ```bash
 make lint                                     # format and fix with ruff, then make docs
 make typecheck                                # pyright, and mypy on the typing contract
+make typecheck-tests                          # pyright on the tests
 make test                                     # the tests, with a coverage report
 make docs                                     # copy the samples into the docs, and fill the API reference
 uv run pytest test/test_paths.py::test_name   # one test
