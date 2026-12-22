@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - An endpoint's parameter named `owner`, as in `/repos/{owner}/{repo}`, can be passed by keyword: `api.get_repo(owner="octo", repo="hello")`. Before, the call raised `TypeError`, and so did every call of the endpoint's AI tool, since a tool passes its arguments by keyword.
 - A default in a plain `Field` inside `Annotated`, as in `Annotated[int, Query(), Field(default=1)]`, raises `DefinitionError` when the class is defined, as one inside a helper does. Before, it was ignored, so a call that left the argument out raised `TypeError`.
+- A `default_factory` in a plain `Field`, as in `Annotated[list[str] | None, Query(), Field(default_factory=list)] = None`, raises a `DefinitionError` that says to put it in the helper. Before, it raised Pydantic's `TypeError`, which didn't name the parameter.
 
 ## [0.18.1] - 2026-12-18
 
