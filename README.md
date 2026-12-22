@@ -100,6 +100,8 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 - **Pydantic v2 and httpx2 underneath.** Models go out as bodies and come back as results. A client is an `httpx2.Client` or `httpx2.AsyncClient`, so auth, timeouts, proxies and transports work as httpx2 documents them.
 - **Ready for AI agents.** The same endpoints become tools a model can call. Their errors are written for the model to act on, and the model never sees your credentials.
 
+For the same client written both ways, and when ClientX isn't worth adding, see [ClientX or plain httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md).
+
 ## Features
 
 **Requests**
@@ -150,6 +152,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 
 The [guide](https://github.com/slatecipher/ClientX/blob/mainline/docs/README.md) has a page per topic, and lists each page's sections:
 
+- [ClientX or plain httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md): the same client both ways, and when to use which.
 - [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): declare an endpoint with a verb decorator.
 - [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): turn parameters into the path, query string, headers and body.
 - [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): decode what an endpoint returns, stream it, page through it, and handle errors.

@@ -2,6 +2,11 @@
 
 One page per topic. Start with the [README](../README.md) for an overview, install, and a quickstart.
 
+## Deciding
+
+- **[ClientX or plain httpx2](comparison.md):** the same client written both ways, and when to use which.
+  - Sections: [The same client, both ways](comparison.md#the-same-client-both-ways), [What ClientX changes](comparison.md#what-clientx-changes), [What you'd write next](comparison.md#what-youd-write-next), [When plain httpx2 is the better choice](comparison.md#when-plain-httpx2-is-the-better-choice).
+
 ## Writing a client
 
 - **[Defining endpoints](endpoints.md):** declare an endpoint with a verb decorator.
