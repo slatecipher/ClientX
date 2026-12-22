@@ -73,7 +73,7 @@ strict = true
 # Editors check every tree. CI splits them: `make typecheck` passes the
 # packages' sources, `docs_src` and `scripts` on the command line (which
 # overrides this list) and gates the build, while `make typecheck-tests` covers
-# the tests as a non-blocking report.
+# the tests, and gates it too.
 include = [
     "src",
     "test",

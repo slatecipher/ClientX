@@ -274,7 +274,7 @@ def test_a_client_s_retry_with_a_retry_transport_raises() -> None:
 def test_a_retry_class_argument_must_be_a_retry() -> None:
     with pytest.raises(DefinitionError, match="retry= takes a Retry, not 3"):
 
-        class RetryingAPI(ClientX, retry=3):  # pyright: ignore[reportArgumentType]
+        class RetryingAPI(ClientX, retry=3):  # pyright: ignore[reportArgumentType, reportGeneralTypeIssues]
             pass
 
 
@@ -304,9 +304,11 @@ async def test_the_async_transport_retries_errors_and_statuses(
     async def attach_trace(request: Request) -> None:
         request.extensions["trace"] = trace
 
-    hooks = {"request": [attach_trace]}
     async with AsyncStatusAPI(
-        BASE_URL, transport=mock_transport(sent, answer), retry=Retry(), event_hooks=hooks
+        BASE_URL,
+        transport=mock_transport(sent, answer),
+        retry=Retry(),
+        event_hooks={"request": [attach_trace]},
     ) as api:
         assert await api.status() == "ok"
     assert len(sent) == 3

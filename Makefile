@@ -15,13 +15,12 @@ lint-ci:
 # Gates CI. Paths on the command line override `include` in pyproject.toml,
 # so this stays scoped to the shipped package, the docs' samples and scripts,
 # even though `include` is wider. test/test_typing.py is the static typing
-# contract for decorated endpoints, so it gates alongside src rather than riding
-# the advisory test check.
+# contract for decorated endpoints, so mypy checks it too.
 typecheck:
 	uv run pyright src docs_src scripts test/test_typing.py
 	uv run mypy
 
-# Advisory: reported in CI via continue-on-error, never blocks a merge.
+# Gates CI too. Pyright's settings for test/ are in pyproject.toml.
 typecheck-tests:
 	uv run pyright test
 
@@ -41,7 +40,7 @@ docs:
 	uv run python scripts/api_reference.py
 	uv run python scripts/llms_full.py
 
-check: lint typecheck test
+check: lint typecheck typecheck-tests test
 
 # Opens the release pull request and its draft release, with the version the
 # changelog calls for, or VERSION=X.Y.Z. See "Releasing" in CONTRIBUTING.md.
