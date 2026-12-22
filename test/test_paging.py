@@ -33,8 +33,9 @@ class ItemsAPI(ClientX, base_url=BASE_URL):
     @method.get(
         "/items", paginate=Cursor(param="after", next="meta.next"), headers={"X-Team": "a"}, error_model=Problem
     )
-    def items(self, limit: Annotated[int, Query()] = 2, after: Annotated[str | None, Query()] = None) -> Iterator[Item]:
-        """Items, two at a time."""
+    def items(
+        self, limit: Annotated[int, Query()] = 2, after: Annotated[str | None, Query()] = None
+    ) -> Iterator[Item]: ...
 
 
 def answer_pages(request: httpx2.Request) -> httpx2.Response:
