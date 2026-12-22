@@ -135,7 +135,7 @@ The pages, in the order a client is built: layout, models, the client class, end
 
 - [llms-full.txt](https://raw.githubusercontent.com/slatecipher/ClientX/mainline/llms-full.txt): every page below, and the LLM example, in one file
 - [README](https://github.com/slatecipher/ClientX/blob/mainline/README.md): overview, install, and a quickstart
-- [ClientX and httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md): the same client written both ways, what ClientX adds to httpx2, and when httpx2 alone is enough
+- [ClientX and httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md): the same client written both ways, what ClientX adds to httpx2, and when httpx2 alone may be the right choice
 - [Recommended package layout](https://github.com/slatecipher/ClientX/blob/mainline/docs/package-layout.md): three layouts by the API's size, and an MCP server or a command line behind an extra
 - [Design patterns](https://github.com/slatecipher/ClientX/blob/mainline/docs/patterns.md): the principles, patterns for modelling and structuring a client, and what ClientX doesn't support
 - [Client configuration](https://github.com/slatecipher/ClientX/blob/mainline/docs/configuration.md): creating a client, class defaults, constructors of your own, User-Agent, authentication, retries, closing a client, logging and event hooks, metrics and tracing

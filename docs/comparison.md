@@ -5,7 +5,7 @@ ClientX extends httpx2, and isn't a competitor to it. A ClientX client is an `ht
 - **httpx2 does the HTTP.** It sends every request, and you set auth, timeouts, proxies and transports the way you already do.
 - **ClientX adds a layer for describing an API.** It turns typed method declarations into httpx2 requests, and the responses into your models.
 
-So the choice isn't between the two, but whether that layer is worth adding. You can write a good client with httpx2 alone. This page shows the same small client both ways, what ClientX adds, and when httpx2 alone is enough.
+So the choice isn't between the two, but whether that layer is worth adding. You can write a good client with httpx2 alone. This page shows the same small client both ways, what ClientX adds, and when httpx2 alone may be the right choice.
 
 ## The same client, both ways
 
@@ -111,7 +111,7 @@ A real client soon needs more than three methods. With httpx2 you write these yo
 | Server-sent events | [`-> Iterator[ServerSentEvent]`](responses.md#server-sent-events) |
 | Tools for an AI model, or an MCP server | [`list_tools(api)`](tools.md) |
 
-## When httpx2 alone is enough
+## When httpx2 alone may be the right choice
 
 - **You make one or two calls.** A script is shorter with `httpx2.get(...)`, and has one less dependency.
 - **The API already has a good client.** Use that, unless it lacks something you need.

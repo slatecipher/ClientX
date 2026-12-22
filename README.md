@@ -153,7 +153,7 @@ For the same client written both ways, and when ClientX isn't worth adding, see 
 
 The [guide](https://github.com/slatecipher/ClientX/blob/mainline/docs/README.md) has a page per topic, and lists each page's sections:
 
-- [ClientX and httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md): what ClientX adds to httpx2, and when httpx2 alone is enough.
+- [ClientX and httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md): what ClientX adds to httpx2, and when httpx2 alone may be the right choice.
 - [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): declare an endpoint with a verb decorator.
 - [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): turn parameters into the path, query string, headers and body.
 - [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): decode what an endpoint returns, stream it, page through it, and handle errors.

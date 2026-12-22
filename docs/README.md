@@ -4,8 +4,8 @@ One page per topic. Start with the [README](../README.md) for an overview, insta
 
 ## Deciding
 
-- **[ClientX and httpx2](comparison.md):** what ClientX adds to httpx2, and when httpx2 alone is enough.
-  - Sections: [The same client, both ways](comparison.md#the-same-client-both-ways), [What ClientX adds](comparison.md#what-clientx-adds), [What you'd write next](comparison.md#what-youd-write-next), [When httpx2 alone is enough](comparison.md#when-httpx2-alone-is-enough).
+- **[ClientX and httpx2](comparison.md):** what ClientX adds to httpx2, and when httpx2 alone may be the right choice.
+  - Sections: [The same client, both ways](comparison.md#the-same-client-both-ways), [What ClientX adds](comparison.md#what-clientx-adds), [What you'd write next](comparison.md#what-youd-write-next), [When httpx2 alone may be the right choice](comparison.md#when-httpx2-alone-may-be-the-right-choice).
 
 ## Writing a client
 
