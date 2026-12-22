@@ -97,8 +97,11 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 - **The method signature is the contract.** The parameters say what goes in the path, query string, headers and body, and the return annotation how the response is decoded. So there's no request-building or parsing code to keep in sync.
 - **Type checkers see real types.** Decorated methods keep their signatures, so editors and type checkers see the actual parameters and return types.
 - **Mistakes surface early.** A mistake in an endpoint, such as a missing return annotation, raises `DefinitionError` when its module is imported. An argument that doesn't fit raises `ArgumentError` before anything is sent.
-- **Pydantic v2 and httpx2 underneath.** Models go out as bodies and come back as results. A client is an `httpx2.Client` or `httpx2.AsyncClient`, so auth, timeouts, proxies and transports work as httpx2 documents them.
+- **An extension of httpx2, not a competitor.** A client is an `httpx2.Client` or `httpx2.AsyncClient` with your endpoints added. So auth, timeouts, proxies and transports work as httpx2 documents them.
+- **Pydantic v2 models throughout.** They go out as bodies and come back as results.
 - **Ready for AI agents.** The same endpoints become tools a model can call. Their errors are written for the model to act on, and the model never sees your credentials.
+
+For the same client written both ways, and when ClientX isn't worth adding, see [ClientX and httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md).
 
 ## Features
 
@@ -150,6 +153,7 @@ ClientX is inspired by FastAPI, which reads type hints to define server endpoint
 
 The [guide](https://github.com/slatecipher/ClientX/blob/mainline/docs/README.md) has a page per topic, and lists each page's sections:
 
+- [ClientX and httpx2](https://github.com/slatecipher/ClientX/blob/mainline/docs/comparison.md): what ClientX adds to httpx2, and when httpx2 alone may be the right choice.
 - [Defining endpoints](https://github.com/slatecipher/ClientX/blob/mainline/docs/endpoints.md): declare an endpoint with a verb decorator.
 - [Building requests](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md): turn parameters into the path, query string, headers and body.
 - [Responses](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md): decode what an endpoint returns, stream it, page through it, and handle errors.
