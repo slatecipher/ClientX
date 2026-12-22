@@ -69,8 +69,8 @@ class Endpoint:
             written. The first one receives the client or resource;
             `parameters()` returns the rest.
         tags: Labels that group endpoints, each tag once, in order. A resource
-            puts its own tags in front when its class is defined. ClientX
-            doesn't read them itself yet: they're for tooling.
+            puts its own tags in front when its class is defined. AI tools
+            carry them, as `Tool.tags`.
         raw_path: The path template, such as `"/users/{user_id}"`. A resource
             joins its prefix onto it when its class is defined.
         headers: Headers sent with each request, under its `Header()`
@@ -89,7 +89,7 @@ class Endpoint:
             is, so it means what it does there: `USE_CLIENT_DEFAULT` (the
             default) uses the client's, and `None` turns the timeout off.
         raise_for_status: Whether a 4xx or 5xx response raises
-            `httpx2.HTTPStatusError`; `None` uses the client's setting.
+            `StatusError`; `None` uses the client's setting.
         retry: The endpoint's own retry policy, carried in each request's
             extensions under `RETRY_EXTENSION` for a `RetryTransport` to
             use in place of its own; `None` leaves it to the transport.

@@ -41,7 +41,6 @@ class HttpxArgument(StrEnum):
     URL = "url"
     PARAMS = "params"
     HEADERS = "headers"
-    COOKIES = "cookies"
     CONTENT = "content"
     DATA = "data"
     FILES = "files"

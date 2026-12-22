@@ -2,9 +2,8 @@
 
 The decorator in `_method.py` calls `inspect_signature` on each endpoint
 method when the class body runs. The result records each parameter's resolved
-annotation, its type without `Annotated`, and the request part a
-`clientx.arguments` helper marks it for, so nothing reads annotations again at
-call time.
+annotation, its type without `Annotated`, and its `clientx.arguments` helper,
+so nothing reads annotations again at call time.
 """
 
 import inspect
@@ -15,7 +14,6 @@ from typing import Annotated, Any, TypeAliasType, get_args, get_origin, get_type
 from pydantic.fields import FieldInfo
 
 from clientx._arguments import get_httpx_argument
-from clientx._types import HttpxArgument, Send
 from clientx.exceptions import DefinitionError
 
 ParameterKind = inspect._ParameterKind  # pyright: ignore[reportPrivateUsage]
@@ -36,79 +34,41 @@ It's the same object as `inspect.Signature.empty`.
 class ParameterInfo:
     """One parameter of an inspected callable.
 
-    Only `name`, `position`, `kind`, `annotation` and `default` are
-    passed in; `__post_init__` derives the rest from `annotation`.
+    Only `name`, `kind`, `annotation` and `default` are passed in;
+    `__post_init__` derives the rest from `annotation`.
 
     Attributes:
         name: The parameter's name.
-        position: Its zero-based position in the signature.
         kind: Positional-only, positional-or-keyword, `*args`, keyword-only,
             or `**kwargs`.
         base_type: `annotation` without its `Annotated` wrapper or `type`
             alias, or `NO_VALUE` if there's no annotation.
-        httpx_argument: The request part the parameter's helper marks it for.
-            `None` without a helper, which only a path placeholder's parameter
-            may lack.
         clientx_field_info: The `FieldInfo` of the parameter's
             `clientx.arguments` helper, such as `Query()`, from the
-            `Annotated` metadata; `None` without one. If there are several
+            `Annotated` metadata; `None` without one, which only a path
+            placeholder's parameter may lack. If there are several
             helpers, the last one wins. A plain `Field(gt=0)` isn't a helper,
             so it's skipped. A helper nested inside another type, such as
-            `Annotated[int, Query()] | None`, isn't found. Only the annotation
-            is read, by design: a helper given as the default value isn't found,
-            so there's no annotation and default to reconcile.
-        send: The last `Send` in the outermost `Annotated`, so one on the
-            parameter wins over one from a `type` alias; `Send()` without
-            one.
+            `Annotated[int, Query()] | None`, isn't found.
         annotation: The resolved annotation, with `Annotated` kept, or
             `NO_VALUE` if there's none.
         default: The default value, or `NO_VALUE` if there's none.
     """
 
     name: str
-    position: int
     kind: ParameterKind
     base_type: Any = field(init=False)
-    httpx_argument: HttpxArgument | None = field(default=None, init=False)
-    clientx_field_info: FieldInfo | None = field(default=None, init=False)
-    send: Send = field(default_factory=Send, init=False)
+    clientx_field_info: FieldInfo | None = field(init=False)
     annotation: Any = NO_VALUE
     default: Any = NO_VALUE
 
     def __post_init__(self) -> None:
-        """Set `base_type`, the helper's attributes and `send`."""
-        base_type, metadata = unwrap_annotated(self.annotation)
-        self.base_type = base_type
-        self._read_metadata(metadata)
-
-    def _read_metadata(self, metadata: tuple[Any, ...]) -> None:
-        """Set the helper's attributes and `send` from `metadata`.
-
-        Both come from the end of `metadata`. The helper is the last
-        `FieldInfo` that a `clientx.arguments` helper marked, so in
-        `Annotated[int, Query(), Header()]`, `Header()` wins; a plain
-        `FieldInfo`, such as `Field(gt=0)`, is skipped. `send` is the last
-        `Send`, whole. Without a helper, `clientx_field_info` and
-        `httpx_argument` stay `None`; without a `Send`, `send` stays
-        `Send()`.
-
-        Args:
-            metadata: The `Annotated` metadata, in the order
-                `unwrap_annotated` returns it: inner first, so a helper or
-                `Send` on the parameter wins over one from a `type` alias.
-        """
-        found_send = False
-        for meta in reversed(metadata):
-            if self.clientx_field_info is None and isinstance(meta, FieldInfo):
-                if (httpx_argument := get_httpx_argument(meta)) is not None:
-                    self.httpx_argument = httpx_argument
-                    self.clientx_field_info = meta
-            if not found_send and isinstance(meta, Send):
-                self.send = meta
-                found_send = True
-
-            if self.clientx_field_info is not None and found_send:
-                break
+        """Set `base_type` and `clientx_field_info`."""
+        self.base_type, metadata = unwrap_annotated(self.annotation)
+        # From the end, so a helper on the parameter wins over an alias's.
+        self.clientx_field_info = next(
+            (meta for meta in reversed(metadata) if isinstance(meta, FieldInfo) and get_httpx_argument(meta)), None
+        )
 
 
 @dataclass(frozen=True)
@@ -121,12 +81,10 @@ class ReturnInfo:
             `type(None)`, as `typing.get_type_hints` returns it.
         base_type: `annotation` without its `Annotated` wrapper or `type`
             alias.
-        metadata: The `Annotated` metadata, or `()`.
     """
 
     annotation: Any
     base_type: Any
-    metadata: tuple[Any, ...]
 
     @property
     def iterator_item(self) -> Any:
@@ -155,7 +113,6 @@ class SignatureInfo:
         func: The inspected callable, as given.
         name: Its `__name__`, or its `repr` if it has none.
         qualname: Its `__qualname__`, or its `repr` if it has none.
-        module: Its `__module__`, or `None`.
         doc: Its docstring, cleaned up by `inspect.getdoc`, or `None`.
         is_async: Whether it's an `async def` function, after following
             `__wrapped__`.
@@ -168,7 +125,6 @@ class SignatureInfo:
     func: Callable[..., Any]
     name: str
     qualname: str
-    module: str | None
     doc: str | None
     is_async: bool
     parameters: tuple[ParameterInfo, ...]
@@ -288,16 +244,15 @@ def inspect_signature(func: Callable[..., Any]) -> SignatureInfo:
     parameters: list[ParameterInfo] = [
         ParameterInfo(
             name=raw_parameter.name,
-            position=position,
             kind=raw_parameter.kind,
             annotation=resolved_type_hints.get(raw_parameter.name, raw_parameter.annotation),
             default=raw_parameter.default,
         )
-        for position, raw_parameter in enumerate(signature.parameters.values())
+        for raw_parameter in signature.parameters.values()
     ]
 
     return_annotation = resolved_type_hints.get("return", signature.return_annotation)
-    return_base_type, return_metadata = unwrap_annotated(return_annotation)
+    return_base_type, _ = unwrap_annotated(return_annotation)
 
     original_function = inspect.unwrap(func)
 
@@ -305,11 +260,10 @@ def inspect_signature(func: Callable[..., Any]) -> SignatureInfo:
         func=func,
         name=getattr(func, "__name__", repr(func)),
         qualname=getattr(func, "__qualname__", repr(func)),
-        module=getattr(func, "__module__", None),
         doc=inspect.getdoc(func),
         is_async=inspect.iscoroutinefunction(original_function),
         parameters=tuple(parameters),
-        returns=ReturnInfo(return_annotation, return_base_type, return_metadata),
+        returns=ReturnInfo(return_annotation, return_base_type),
         signature=signature,
     )
 
