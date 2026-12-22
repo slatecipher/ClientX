@@ -1,77 +1,43 @@
 """Describe a client's endpoints, and its `@tool` methods, as tools.
 
-`list_tools(client)` returns one `Tool` per endpoint on the client and the
-resources mounted on it, and per method `@tool` marks there: a name, a
-description, a JSON Schema of its arguments and of its result, hints about what
-it does, its tags, and `call()` or `acall()`.
-Nothing here depends on an AI library, so an adapter for MCP or another
-framework can build on it.
+`list_tools` returns a `Tool` for each. Nothing here depends on an AI library,
+so an adapter for MCP or another framework can build on it.
 
-- Names: the attribute path from the client, joined with `_`, so
-  `api.users.create` is `users_create`. An endpoint's second name in its
-  class is left out: it's the same endpoint.
-- Private names: an endpoint or `@tool` method whose name starts with
-  `_`, and everything on a resource mounted under such a name, is left
-  out, as Python marks it private. A model gets what a Python caller may
-  use, so a `@tool` method can check something before it calls a private
-  endpoint, and a model can't go around the check. A second name that isn't
-  private is listed.
-- Left out: an endpoint that streams (`-> Iterator[...]` or
-  `stream=True`), returns the raw `Response` or `bytes`, or has an
-  argument with no JSON form, such as a binary file. A model can't use them
-  well: `bytes` are binary data, which a model can't read, and which often
-  isn't even text, so it wouldn't become JSON.
-- Kept out: an endpoint whose verb has `include_in_tools=False`, whatever
-  its types. Its author keeps it from models, such as an export that holds
-  credentials, so every app that serves the client's tools leaves it out.
-- Tool methods: `@tool` makes a method of a client or resource a tool, such
-  as one that calls several endpoints and returns what a model needs at once.
-  It needs a docstring, which is its description. Its hints are `False`
-  unless set, as there's no HTTP method to take them from. It's checked when
-  it's decorated, and its kind (`def` or `async def`) when its class is
-  defined, as an endpoint is. One whose arguments or result have no JSON form
-  raises `DefinitionError` when it's listed, rather than being left out:
-  it was made a tool on purpose. For the same reason, `@tool` on a private
-  name, or on a method that returns `bytes`, raises `DefinitionError` when
-  it's decorated.
-- Tool sets: a `ToolSet` or `AsyncToolSet` subclass holds `@tool`
-  methods that aren't on a client, such as ones that use several clients, which
-  its `__init__` takes. `list_tools` lists them as it lists a client's.
-  It has no endpoints, which would have no client to send through, so one in
-  its body raises `DefinitionError` when the class is defined, as does a
-  tool of the other kind.
-- Descriptions: the docstring, up to its first section (`Args:`,
-  `Returns:`...), or else the method and path. A deprecated endpoint is
-  still a tool: its description starts with `Deprecated:` and the
-  message, so a model prefers the replacement, and `Tool.deprecated` holds the
-  message, to leave it out by. An argument's description is
-  its helper's `description=`, or else its entry in the docstring's
-  `Args:`, or else what its type gives, such as a model's docstring.
-- Schemas: arguments are named as in the method, not by their helpers'
-  aliases, and a model's fields by their names, not their aliases, in both
-  schemas: the aliases are the API's names, and a tool speaks Python's.
-  Pydantic's `title` on each property and a union's `discriminator` are
-  left out, a union's `oneOf` is written as `anyOf`, and a model or
-  `type` alias is written in place rather than behind a `$ref`, unless it
-  refers to itself.
-- Calls: a model's arguments are validated leniently, so `"7"` fits an
-  `int`, with a pydantic model of the parameters: an endpoint's request
-  model, or a `@tool` method's own, built by the same `arguments_model`.
-  An argument the method doesn't have is rejected. Only the arguments the
-  model gave are passed, so a default stays a default, as `exclude_if` and a
-  JSON field's `None` need. A model's fields are taken, and returned, by
-  name, as the schemas list them. The result is JSON-ready data.
-- Hints: each is worked out on its own, as the endpoint's `tool_options=`
-  setting, or else what its HTTP method implies (`ToolOptions` lists them),
-  so setting one never changes another. An endpoint can't be read-only and
-  destructive.
-- Errors: a failed call raises `ToolError`, with a message written for a
-  model and the original error as its cause. HTTP errors name the method and
-  path template, never the host or query string, which can hold credentials,
-  and an argument's problems give its type, never its value.
-  A tool method's HTTP errors name the endpoint that sent the failing request,
-  from the label each endpoint puts in its request's extensions, or else only
-  the HTTP method, as for a request the method sends with `self.get`.
+What's listed:
+
+- A tool is named by its attribute path, joined with `_`: `api.users.create` is
+  `users_create`. A second name for it is left out.
+- A private name, one starting with `_`, is left out, and so is everything on a
+  resource mounted under one. So a `@tool` method can check something before it
+  calls a private endpoint, and a model can't go around the check.
+- An endpoint is left out if it streams or pages, returns `Response` or `bytes`,
+  or has an argument with no JSON form: a model can't use it well.
+- An endpoint with `include_in_tools=False` is left out, whatever its types.
+- A `@tool` method is a tool on purpose, so it's never left out silently. A
+  private name or a `bytes` result raises `DefinitionError` when it's decorated,
+  and another type with no JSON form when it's listed.
+- A `ToolSet` holds `@tool` methods that aren't on a client. It can't have
+  endpoints, which would have no client to send through.
+
+How a tool works:
+
+- Description: the docstring up to its first section, or else the method and
+  path. A `@tool` method needs a docstring. A deprecated endpoint's description
+  starts with `Deprecated:`, so a model prefers the replacement.
+- Argument descriptions: the helper's `description=`, else the `Args:` entry,
+  else what the type gives, such as a model's docstring.
+- Schemas: arguments and models' fields go by their Python names, not their
+  aliases, in both schemas. `_compact` makes them short.
+- Calls: arguments are validated leniently, so `"7"` fits an `int`, and one the
+  method doesn't have is rejected. Only those the model gave are passed, so a
+  default stays a default. The result is JSON-ready data.
+- Hints: each is its own setting, or else what the HTTP method implies, so
+  setting one never changes another. A `@tool` method's are `False` unless set.
+  A tool can't be both read-only and destructive.
+- Errors: a `ToolError` has a message written for a model. An HTTP error names
+  the method and path template, never the host or query, which can hold
+  credentials. An argument that doesn't fit is given by its type, never its
+  value.
 """
 
 from __future__ import annotations
@@ -106,25 +72,23 @@ if TYPE_CHECKING:
 def list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[Tool]:
     """Return a tool for each endpoint a model can use, and each `@tool`.
 
-    It lists the endpoints and `@tool` methods on the client and the
-    resources mounted on it, or a `ToolSet`'s `@tool` methods. These are left
-    out:
+    It lists the endpoints and `@tool` methods on the client and the resources
+    mounted on it, or a `ToolSet`'s `@tool` methods. These are left out:
 
-    - An endpoint that streams, or returns the raw `Response` or `bytes`.
-    - An endpoint with an argument that has no JSON form, such as a binary
-      file.
+    - An endpoint that streams or pages, or returns the raw `Response` or
+      `bytes`.
+    - An endpoint with an argument that has no JSON form, such as a binary file.
     - An endpoint with `include_in_tools=False`.
     - A private name, which starts with `_`, and everything on a resource
       mounted under one.
-
-    A second name for the same endpoint or method is left out too.
+    - A second name for the same endpoint or method.
 
     Args:
         client: The client or tool set whose tools to list.
 
     Raises:
-        DefinitionError: If a `@tool` method's arguments or result have no
-            JSON form.
+        DefinitionError: If a `@tool` method's arguments or result have no JSON
+            form.
     """
     tools: list[Tool] = []
     _collect(client, "", tools, set())
@@ -305,7 +269,6 @@ class _Call:
             raise ToolError(f"{name}: {what}: {describe_errors(error, input_types=False)}.", tool=name) from error
 
     def dump(self, result: Any) -> Any:
-        """Return the result as JSON-ready data."""
         return None if self.output is None else self.output.dump_python(result, mode="json", by_alias=False)
 
 
@@ -347,12 +310,10 @@ def _tool(
 ) -> Tool:
     """Return the tool for an endpoint or tool method.
 
-    `request` is an endpoint's method and path template, its description when
-    it has no docstring, or `None` for a tool method, which has a docstring.
-    `deprecated` is an endpoint's deprecation message, which the description
-    starts with.
-    Pydantic's `PydanticSchemaGenerationError` or
-    `PydanticInvalidForJsonSchema` propagates for a type with no JSON form.
+    `request` is an endpoint's method and path template, its description when it
+    has no docstring, and `None` for a tool method. Pydantic's
+    `PydanticSchemaGenerationError` or `PydanticInvalidForJsonSchema` propagates
+    for a type with no JSON form.
     """
     signature = definition.signature
     parameters = signature.parameters[1:]
@@ -498,12 +459,9 @@ def tool[F: Callable[..., Any]](
 def _check_tool_method(tool_method: ToolMethod) -> None:
     """Raise `DefinitionError` unless a `@tool` method can be a tool.
 
-    It needs a name that isn't private, or `list_tools` would leave it out.
-    It needs a docstring, which is its description: there's no method and path
-    to fall back on. It needs a return annotation, for its output schema and
-    to turn its result into JSON, and it can't return `bytes`, which a model
-    can't read. A model passes arguments by name, so each parameter after the
-    first, which receives the client, resource or tool set, is one argument.
+    A model reads its docstring to choose it, and passes each argument by name.
+    Its return annotation gives the output schema, and turns its result into
+    JSON.
     """
     signature = tool_method.signature
     name = signature.qualname
@@ -670,19 +628,11 @@ _DATA = frozenset({"const", "default", "enum", "examples"})
 def _compact(schema: dict[str, Any]) -> dict[str, Any]:
     """Return a JSON Schema without titles, with each `$ref` written in place.
 
-    A union's `discriminator` is left out too: its `mapping` refers to the
-    definitions written in place, and each variant's `const` tag says the
-    same.
+    A definition that refers to itself can't be, so it stays in `$defs`.
 
-    A union's `oneOf` is written as `anyOf`. Pydantic writes `oneOf` for
-    a discriminated union, and for one with a callable discriminator, such as
-    an open union whose fallback takes any tag, a known variant matches the
-    fallback too, so a client that checks a result against `oneOf`, as
-    FastMCP does, would reject it. Pydantic has already checked the value, so
-    the schema only informs the model.
-
-    A definition that refers to itself, directly or not, can't be written in
-    place, so it stays in `$defs`, and so do the references to it.
+    A union's `oneOf` is written as `anyOf`. With a fallback that takes any tag,
+    a known variant matches the fallback too, so a client that checks results
+    against `oneOf`, as FastMCP does, would reject it.
     """
     definitions: dict[str, Any] = schema.get("$defs", {})
     kept: dict[str, Any] = {}

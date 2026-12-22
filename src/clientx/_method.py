@@ -1,3 +1,5 @@
+"""The verb decorators, their types, and the wrappers that make each call."""
+
 import warnings
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager

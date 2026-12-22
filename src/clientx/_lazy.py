@@ -1,12 +1,9 @@
 """Mount a resource on a client, imported the first time it's used.
 
-`lazy_resource` returns a `_LazyResource`, a descriptor that counts as a
-mounted resource, so the client's names are checked and `list_tools` walks
-it. The checks that walk a client's mounts when it's defined skip it, as its
-module isn't imported yet. On first use it imports the class, mounts an
-instance on the client class in its place, and runs the checks it skipped: the
-resource's kind and the resources it declares. If one fails, it puts itself
-back, so each use raises.
+`lazy_resource` returns a `_LazyResource`, a descriptor that counts as a mounted
+resource, so its name is checked and `list_tools` walks it. The other checks on
+a client's mounts skip it, as its module isn't imported yet. It runs them on
+first use, when it mounts the real resource in its place.
 """
 
 import importlib
@@ -116,10 +113,8 @@ class _LazyResource:
     def load(self) -> Resource | AsyncResource:
         """Import the resource, mount it on the client class, and return it.
 
-        The resource replaces this descriptor on the class, so later accesses
-        go straight to it. The resources it declares, and those its nested
-        mounts declare, are checked as they'd have been when the client was
-        defined; if one isn't mounted, the descriptor is put back, so each use
+        It replaces this descriptor, so later accesses go straight to it. If a
+        resource it needs isn't mounted, the descriptor is put back, so each use
         raises.
         """
         path = f"{self.module}:{self.name}"

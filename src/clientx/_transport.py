@@ -1,39 +1,33 @@
 """Retries: a `Retry` policy, applied by an httpx2 transport.
 
-`Retry` is inspired by urllib3's `Retry`, the policy `requests` and
-much of the Python ecosystem use, so its names and rules are familiar.
-`RetryTransport` and `AsyncRetryTransport` wrap another transport and
-apply it to each request. A client's `retry=` wraps the transports httpx2
-builds for it, so its other options still apply:
+`RetryTransport` and `AsyncRetryTransport` wrap another transport and apply the
+policy to each request. A client's `retry=` wraps the transports httpx2 builds
+for it, so its other options still apply.
 
 - A connect error is retried for any method: the request never reached the
-  server. A read or write error is retried only for `allowed_methods`, the
-  idempotent ones by default, as the server may have started on it.
+  server. A read or write error is retried only for `allowed_methods`, as the
+  server may have started on it.
 - A response is retried for `allowed_methods` when its status is in
-  `status_forcelist`, or is 413, 429 or 503 with `Retry-After`.
-- The wait is the server's `Retry-After` (seconds or an HTTP date, at most
-  `retry_after_max`), else exponential backoff, none before the first retry.
-  No retry is made whose wait would end past `max_duration`, if set.
-- When retries run out, the last response is returned, and ClientX raises its
-  `StatusError` for it; the last error is raised as is.
-- A streamed body, a generator or a file, is never retried: httpx2 can't send
-  one twice. A generator raises `StreamConsumed`, and a file, already at its
-  end, would go out empty. Neither is a multipart body (`files=`), even of
-  bytes. Bytes, JSON and form bodies are sent again.
-- A failed response is closed before the next try, releasing its connection.
-- Each retry is logged at INFO on the `clientx` logger, and passed to the
-  request's `trace` extension, if any, as a `RETRY_TRACE_EVENT` event, as
-  httpcore2 passes its own connection events.
-- A request whose extensions hold a `Retry` under `RETRY_EXTENSION` is
-  retried by that policy instead of the transport's.
+  `status_forcelist`, or is 413, 429 or 503 with `Retry-After`. It's closed
+  before the next try.
+- The wait is the server's `Retry-After`, at most `retry_after_max`, else
+  exponential backoff, none before the first retry. No retry is made whose wait
+  would end past `max_duration`.
+- When retries run out, the last response is returned, or the last error raised.
+- A body that may be used up isn't sent again: a generator, a file, or any
+  multipart body (`files=`). Bytes, JSON and form bodies are.
+- Each retry is logged at INFO, and passed to the request's `trace` extension as
+  a `RETRY_TRACE_EVENT` event.
+- A `Retry` in a request's extensions, under `RETRY_EXTENSION`, replaces the
+  transport's.
 
-Where it differs from urllib3: `max_duration`, which urllib3 doesn't have; no
-redirect options, since httpx2 follows
-redirects in the client, above the transport; no `raise_on_status`, `other`
-or `history`; a malformed `Retry-After` falls back to the backoff rather
-than raising; and defaults that don't hammer a server: `total=3` (urllib3:
-10), `backoff_factor=0.5` (urllib3: 0) and `retry_after_max=60` (urllib3:
-six hours).
+`Retry` takes its names and rules from urllib3's, with these differences:
+
+- It has `max_duration`, but no redirect options, as httpx2 follows redirects
+  above the transport, and no `raise_on_status`, `other` or `history`.
+- A malformed `Retry-After` falls back to the backoff rather than raising.
+- Its defaults are easier on a server: `total=3` (urllib3: 10),
+  `backoff_factor=0.5` (0) and `retry_after_max=60` (six hours).
 """
 
 import dataclasses
@@ -202,8 +196,8 @@ class Retry:
     def get_wait(self, response: Response | None) -> float:
         """Return the seconds to wait before the next try.
 
-        It's `Retry-After`'s seconds, else `get_backoff_time()`. Override it
-        to wait by another header.
+        It's `Retry-After`'s seconds, if more than 0, else `get_backoff_time()`.
+        Override it to wait by another header.
 
         Args:
             response: The response that's retried, or `None` after an error.

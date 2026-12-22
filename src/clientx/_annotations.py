@@ -1,24 +1,17 @@
 """Tell what a parameter's type is: a plain value, a file, a model, and so on.
 
-The rules (`_request_rules`) and routes (`_request_routes`) ask these about
-a parameter's annotation, or a part of it, when the class is defined. Each
-takes one type, `Annotated` and `type` aliases unwrapped where it matters:
+The checks made when a class is defined ask these about an annotation, or a part
+of it. `Annotated` and `type` aliases are unwrapped where it matters.
 
-- A union splits into its arms, `None` left out (`union_arms`), and
-  `allows_none` asks about `None`.
-- A plain value is on an allow-list (`_PLAIN_TYPES`): `str`, `int`,
-  `float`, `bool`, `Enum`, `date`, `datetime`, `time`, `UUID`,
-  `Decimal`, `bytes`, a `Literal` of those, or a `NewType` of one.
-  `Any`, or no annotation, is the escape hatch.
-- A file is `bytes`, a binary file, or a `(filename, content[,
-  content_type[, headers]])` tuple; a raw body is `str`, `bytes`, or a
-  stream of bytes. `holds_only_text_and_bytes` tells one pydantic can
-  validate from a binary file or stream, which it can't.
-- A model, dataclass or mapping has fields (`has_fields`, `fields_of`).
-- `contains_metadata` searches a type, and every type inside it, for
-  `Annotated` metadata, such as a helper (`is_helper`) or `Send`.
-- `type_var_in` finds a type variable in a method's annotations, which
-  ClientX can't fill in.
+- `union_arms` splits a union, leaving out `None`, which `allows_none` asks
+  about.
+- `is_plain` tells a value sent as one piece of text, by an allow-list. `Any`,
+  or no annotation, is the escape hatch.
+- `is_file` and `is_content` tell a file and a raw body, and
+  `holds_only_text_and_bytes` whether pydantic can validate it.
+- `has_fields` and `fields_of` are for a model, dataclass or mapping.
+- `contains_metadata` searches a type, and every type inside it, for `Annotated`
+  metadata, such as a helper or `Send`.
 """
 
 from __future__ import annotations
@@ -86,11 +79,10 @@ def contains_secret(annotation: Any) -> bool:
 def type_var_in(signature: SignatureInfo) -> str | None:
     """Return what's wrong if a type variable is in the annotations.
 
-    The annotations are evaluated when the method is decorated, so a type
-    variable, such as a generic class's `T`, is still the variable then:
+    A generic class's `T` is still a variable when the method is decorated, so
     pydantic would read it as its bound, or `Any`, whatever type a subclass
-    gives it. The first parameter, which receives the client or resource, isn't
-    checked: its annotation is never used.
+    gives it. The first parameter's annotation is never used, so it isn't
+    checked.
     """
     annotations = [(f"parameter '{p.name}'", p.annotation) for p in signature.parameters[1:]]
     annotations.append(("the return annotation", signature.returns.annotation))
@@ -109,8 +101,7 @@ def _walk(annotation: Any, seen: frozenset[TypeAliasType] = frozenset()) -> Iter
     """Yield the type and each type inside it, outermost first.
 
     Each comes split by `unwrap_annotated` into its type and its metadata.
-    That expands a `type` alias too, so metadata inside one counts. `seen`
-    holds the aliases already expanded on the way here, so one that contains
+    `seen` holds the `type` aliases already expanded, so one that contains
     itself, such as `type Value = dict[str, Value] | str`, is expanded only
     once.
     """
@@ -169,6 +160,7 @@ def union_arms(annotation: Any, depth: int = 0) -> list[Any]:
 
 
 def all_plain(annotation: Any) -> bool:
+    """Return whether each arm of a union, or the type itself, is plain."""
     return all(is_plain(arm) for arm in union_arms(annotation))
 
 

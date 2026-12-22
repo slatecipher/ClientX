@@ -1,3 +1,5 @@
+"""The client and resource base classes, and how a call finds its client."""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
