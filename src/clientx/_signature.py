@@ -191,7 +191,7 @@ class SignatureInfo:
     returns: ReturnInfo
     signature: inspect.Signature = field(repr=False)
 
-    def bind(self, *args: Any, **kwargs: Any) -> BoundCall:
+    def bind(self, /, *args: Any, **kwargs: Any) -> BoundCall:
         """Bind a call's arguments to the signature, with defaults filled in.
 
         Raises:

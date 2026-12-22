@@ -418,7 +418,7 @@ class Endpoint:
         """Whether the decorator gave a type: not `None` or `False`."""
         return self.error_model is not None and self.error_model is not False
 
-    def bind(self, owner: object, *args: Any, **kwargs: Any) -> BoundCall:
+    def bind(self, owner: object, /, *args: Any, **kwargs: Any) -> BoundCall:
         """Return a call's arguments by name, in order, with defaults filled in.
 
         `owner`, the client or resource the endpoint was called on, fills the
