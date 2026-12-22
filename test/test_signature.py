@@ -138,11 +138,9 @@ def test_returns_keeps_the_annotations_metadata() -> None:
     assert [type(item).__name__ for item in returns.metadata] == ["FieldInfo"]
 
 
-def test_bind_fills_in_defaults_and_records_what_was_passed() -> None:
+def test_bind_returns_only_what_was_passed() -> None:
     def endpoint(self: object, user_id: int, page: int = 1, note: str | None = None) -> None: ...
 
-    bound = inspect_signature(endpoint).bind("owner", 7, note=None)
-    assert bound.arguments == {"self": "owner", "user_id": 7, "page": 1, "note": None}
-    assert bound.passed == {"self", "user_id", "note"}
+    assert inspect_signature(endpoint).bind("owner", 7, note=None) == {"self": "owner", "user_id": 7, "note": None}
     with pytest.raises(TypeError):
         inspect_signature(endpoint).bind("owner")

@@ -538,6 +538,33 @@ def test_a_json_value_holding_nan_raises_before_sending(
     assert sent == []
 
 
+@pytest.mark.parametrize(
+    ("arguments", "parameter"),
+    [
+        pytest.param({"low": 1.0, "high": math.nan}, "high", id="JSON"),
+        pytest.param({"low": 1.0, "high": 2.0, "label": b"\xff"}, "label", id="text"),
+    ],
+)
+def test_an_error_names_the_one_parameter_of_several_that_cant_be_sent(
+    mock_transport: MockTransport, arguments: dict[str, Any], parameter: str
+) -> None:
+    class API(ClientX):
+        @method.post("/readings/{sensor}")
+        def create(
+            self,
+            sensor: str,
+            low: Annotated[float, Json()],
+            high: Annotated[float, Json()],
+            label: Annotated[bytes, Query()] = b"",
+        ) -> None: ...
+
+    sent: list[httpx2.Request] = []
+    with pytest.raises(ArgumentError) as caught:
+        API(BASE_URL, transport=mock_transport(sent)).create("s1", **arguments)
+    assert caught.value.parameter == parameter
+    assert sent == []
+
+
 # Files: what a file can be
 
 
