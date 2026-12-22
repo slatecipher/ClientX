@@ -1,51 +1,43 @@
 """Build one call's request from its validated request model and routes.
 
-`Endpoint.request_arguments` validates the call's arguments with the
-endpoint's request model, then calls `build_request` with the model, the
-path and the routes `_request_routes` made when the class was defined. The
-builder only follows the routes: it never reads annotations or `Send`, and
-the only error it raises is `ArgumentError`, before anything is sent, for a
-path value that would call a different path, a value that can't become text or
-JSON, a key known only at the call that clashes, or a header name or value
-that isn't ASCII.
+`build_request` follows the routes `_request_routes` made when the class was
+defined: it never reads annotations or `Send`. A value that can't be sent raises
+`ArgumentError`, before anything is sent.
 
-Values are the model's, so serializers and the model's conversions apply, and
-a model is sent as its annotated type. The fields sent as text are dumped
-together, and one by one only if that fails, so the error names its parameter.
-A value pydantic's `exclude_if` leaves out of the dump isn't sent at all.
+Values are dumped from the model, so its serializers and conversions apply, and
+a model is sent as its annotated type. A value pydantic's `exclude_if` leaves
+out of the dump isn't sent.
 
-- Path: each placeholder is filled with percent-encoded text, one segment, or
-  several for `{name:path}`. `.` and `..` are encoded too. An empty
-  value, or a `{name:path}` value with an empty segment, raises.
-- Text: a value becomes text by one rule, for the path, query, headers and
-  form: its JSON form, so an `Enum` is its value, a `datetime` ISO 8601
-  text, a number or `bool` JSON text (`true`), and a list or dict compact
-  JSON text. An object pydantic doesn't know, passed through `Any`, is its
-  `str`.
-- Query, headers, form: `None` is left out, and so is an empty collection
-  and a `None` item in one. A list repeats the key, but in a header, which
-  takes one value. A spread model or dataclass sends each field under its
-  routed key; what a spread mapping, or a type whose serializer decides its
-  keys, dumps is sent under its own keys. A key known only at the call can't
-  equal another key of the same part, a header's ignoring case, whatever the
-  parameters' order, nor one of the endpoint's fixed headers, which only a
-  declared `Header()` overrides. A header's name and value must be ASCII, as
-  httpx2 sends them, and a header name known only at the call can't be one
-  fixed headers can't be, `Host`, `Content-Length` or
-  `Transfer-Encoding`.
-- Files: each file is passed as it is, read from the model, never dumped; a
-  list of them repeats the field. A `None` in the list is left out. A form
-  field with `Send(json_part=True)` is sent among them, as its own part: its
-  JSON, with `application/json`.
-- JSON fields: each is dumped by alias into one JSON object. A `None` the
-  caller passed is `null`; any other `None` is left out. With no fields
-  left, there's no JSON body.
-- Body: `Body()` is passed as it is, read from the model; the lone JSON body
-  is dumped by alias. `None` means no body, never `null`.
-- NaN and infinity: JSON can't hold them, so one in a JSON field, body or part
-  raises. httpx2 finds one in a field or body when it encodes it, and
-  `check_json` then names the parameter, so a body is encoded only once. In
-  text, they're sent as `NaN` and `Infinity`.
+- Path: a value is percent-encoded, `.` and `..` included. It fills one
+  segment, or several for `{name:path}`. An empty value or segment raises.
+- Text, in the path, query, headers and form:
+  - A value is sent as its JSON form: an `Enum` as its value, a `datetime`
+    in ISO 8601, a `bool` as `true`, and a list or dict as compact JSON.
+  - An object pydantic doesn't know, passed through `Any`, is its `str`.
+- Query, headers and form:
+  - `None` is left out, and so is an empty collection and a `None` item.
+  - A list repeats the key, but in a header, which takes one value.
+  - A spread model or dataclass sends each field under its routed key. A
+    mapping, or a type whose serializer decides its keys, sends the keys it
+    dumps, which are known only at the call.
+  - A key known only at the call can't equal another key of its part, whatever
+    the parameters' order. Nor can it be one of the endpoint's fixed headers,
+    which only a declared `Header()` overrides.
+  - A header's name ignores case, and its name and value must be ASCII. A name
+    known only at the call can't be one `headers=` can't set, nor `Host`,
+    `Content-Length` or `Transfer-Encoding`.
+- Files: a file is passed as it is, never dumped. A list repeats the field,
+  without its `None` items. A form field with `Send(json_part=True)` is sent
+  among them, as JSON with `application/json`.
+- JSON fields: each is dumped by alias into one object. A `None` the caller
+  passed is `null`, and a default `None` is left out. With no fields left,
+  there's no body.
+- Body: `Body()` is passed as it is, and a lone JSON body is dumped by alias.
+  `None` means no body, never `null`.
+- NaN and infinity: they raise in JSON, which can't hold them, and are sent as
+  `NaN` and `Infinity` in text. httpx2 finds one when it encodes a JSON field
+  or body, and `check_json` then names the parameter, so a body is encoded only
+  once.
 """
 
 from __future__ import annotations
@@ -232,12 +224,10 @@ def _compact_json(data: object, *, allow_nan: bool) -> str:
 
 @contextmanager
 def _guard_argument(name: str, target: str = "", *, hint: str = "") -> Generator[None]:
-    """Raise `ArgumentError` if a parameter's value can't be sent.
+    """Raise `ArgumentError`, naming the parameter, if its value can't be sent.
 
-    Such as `bytes` that aren't UTF-8 as text, or NaN as JSON, so the error
-    names the parameter, and nothing is sent. `target` follows the name in
-    the message, as in `"as JSON"`, and `hint` comes before "No request was
-    sent.", ending in a space.
+    `target` follows the name in the message, as in `"as JSON"`, and `hint`
+    comes before "No request was sent.", ending in a space.
     """
     try:
         yield
@@ -352,10 +342,9 @@ def _add_texts(
     """Add a route's texts to `values`; raise `ArgumentError` on a clash.
 
     The rules checked each key known when the class was defined, so a clash
-    here involves a key known only at the call, from a spread mapping or a
-    type whose serializer decides its keys: one value would be lost, and which
-    one would hang on the parameters' order. Such a key can't replace a fixed
-    header either, which only a declared `Header()` overrides.
+    involves one known only at the call: one value would be lost, and which one
+    would hang on the parameters' order. Such a key can't replace a fixed header
+    either.
     """
     is_header = route.argument is HttpxArgument.HEADERS
     from_call = route.spread_keys == ()
@@ -398,11 +387,9 @@ def _text_value(value: object, *, many: bool) -> str | list[str] | None:
 def _check_header(route: FieldRoute, key: str, text: str) -> None:
     """Raise `ArgumentError` if a header can't be sent.
 
-    httpx2 sends a name and value as ASCII, and would raise
-    `UnicodeEncodeError` without naming the parameter. The rules checked
-    every name they could see; a spread mapping's keys exist only at the call,
-    and come from the caller, so they can't be a credential, `Cookie`,
-    `Host` or a header that frames the body either.
+    httpx2 would raise `UnicodeEncodeError` for one that isn't ASCII, without
+    naming the parameter. A spread mapping's names come from the caller, so they
+    can't be a credential, `Cookie`, `Host` or one that frames the body.
     """
     if route.spread_keys == () and (fix := call_header_fix(key)) is not None:
         raise ArgumentError(

@@ -1,9 +1,9 @@
 """Exceptions raised by ClientX.
 
-Every exception ClientX raises for a mistake derives from `ClientXError`,
-so `except ClientXError` catches them all. Each also keeps a built-in base,
-so `except TypeError`, `ValueError` and `RuntimeError` handlers keep
-working.
+What ClientX rejects raises a `ClientXError`. Each but `ToolError` also keeps a
+built-in base, so an `except TypeError`, `ValueError` or `RuntimeError` still
+works. Creating a client with a wrong or missing argument raises a plain
+`TypeError` or `ValueError`.
 
 `StatusError`, for a 4xx or 5xx response, is an `httpx2.HTTPStatusError`
 instead: the API answered with an error, and ClientX didn't reject anything.
@@ -22,13 +22,15 @@ class ClientXError(Exception):
 class DefinitionError(ClientXError, TypeError):
     """Raised for a client, resource or endpoint ClientX can't use as written.
 
-    Almost all are raised when the class is defined, so a mistake fails when
-    its module is imported. The message names the class or endpoint, and the
-    fix. A few are raised when an endpoint is called:
+    Almost all are raised when the class is defined, so a mistake fails when its
+    module is imported. The message names the class or endpoint, and the fix. A
+    few are raised later:
 
-    - An endpoint declared outside a client or resource class.
-    - An endpoint of a resource that isn't mounted on a client.
-    - An endpoint called on an object that isn't a client.
+    - Calling an endpoint declared outside a client or resource class.
+    - Calling an endpoint of a resource that isn't mounted on a client.
+    - Calling an endpoint on an object that isn't a client.
+    - Using a lazy mount for the first time, if it can't be loaded.
+    - Listing a `@tool` method with a type that has no JSON form.
     """
 
 
@@ -80,9 +82,10 @@ class ToolError(ClientXError):
 class StatusError(HTTPStatusError):
     """Raised for a 4xx or 5xx response, unless `raise_for_status` is off.
 
-    It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError`
-    catches it too. Its response's body is already read, even with
-    `stream=True`.
+    It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError` catches
+    it too. When an endpoint raises it, the response's body is already read,
+    even with `stream=True`. The `raise_for_status()` function raises it for a
+    1xx or 3xx too.
 
     Attributes:
         body: The body decoded into the endpoint's `error_model`. It's `None`

@@ -1,9 +1,8 @@
 """Set up client and resource subclasses when they're defined.
 
-`__init_subclass__` on the bases in `_client.py` calls into this module, so
-the rules that run once per class live here, apart from the classes themselves.
-This module imports nothing from `_client.py` at runtime, so `_client.py`
-can import it without a circular import.
+`__init_subclass__` on the bases in `_client.py` calls into this module, which
+holds the rules that run once per class. It imports `_client.py` only for type
+checking, as that would be a circular import.
 """
 
 from __future__ import annotations
@@ -50,14 +49,9 @@ def set_up_client(
 ) -> None:
     """Set up a new client subclass: check its body and claim its endpoints.
 
-    `base` is `ClientX` or `AsyncClientX`, whose names the endpoints can't
-    use. A subclass without its own `base_url`, `user_agent`,
-    `error_model` or `retry` keeps its parent's, and its `headers` are
-    merged over its parent's. The `error_model` is used at call time, by any
-    endpoint the client calls that has none of its own or from its resource.
-    The `retry` is used when a client is created. Claiming the endpoints
-    stops a resource from taking one and joining its prefix onto the client's
-    path. Each endpoint's request plan is worked out once its path is final.
+    `base` is `ClientX` or `AsyncClientX`, whose names the endpoints can't use.
+    A subclass keeps each class argument of its parent's that it doesn't set,
+    and its `headers` are merged over its parent's.
     """
     _check_one_kind(cls, _CLIENT_BASES, "__clientx_is_async__")
     _check_member_names(cls, base, fix="Rename it, or put it on a Resource mounted on the client.")
@@ -94,24 +88,24 @@ def set_up_resource(
     headers: Mapping[str, str] | None,
     error_model: Any,
 ) -> list[str]:
-    """Set up a new resource subclass: check it, and apply its prefix and tags.
+    """Set up a new resource subclass: check it, and claim its endpoints.
 
-    `base` is `Resource` or `AsyncResource`, whose names the endpoints
-    can't use. A subclass without its own `prefix` keeps its parent's, its
-    `tags` are added to its parent's, each tag once, and its `headers` are
-    merged over its parent's. Each endpoint's own headers are merged over the
-    resource's, which don't pass to a resource mounted on it. A subclass
-    without its own `error_model` keeps its parent's, and each endpoint
-    without one of its own takes it. The prefix is
-    joined to each endpoint's path now, so it's absolute: it doesn't depend on
-    where the resource is mounted. Each endpoint's request plan is worked out
-    after the join, because the prefix can add placeholders. The tags also go in
-    front of each `@tool` method's in the body.
+    `base` is `Resource` or `AsyncResource`, whose names the endpoints can't
+    use. A subclass inherits its parent's class arguments:
+
+    - `prefix` and `error_model`: its own replace its parent's.
+    - `tags`: its own are added after its parent's, each once.
+    - `headers`: its own are merged over its parent's. They don't pass to a
+      resource mounted on it.
+
+    Each endpoint takes them: its own tags come after, and its own headers and
+    `error_model` win. Each `@tool` method takes the tags. The prefix is joined
+    now, so it doesn't depend on where the resource is mounted. It can add
+    placeholders, so the request plans come after.
 
     Returns:
         The names of the resources `cls`'s own annotations declare, which the
-        caller binds to the client's. `__clientx_declared__` holds them with
-        the parent's, for `set_up_client` to check.
+        caller binds to the client's.
     """
     _check_one_kind(cls, _RESOURCE_BASES, "__clientx_is_async__")
     _check_member_names(cls, base, fix="Rename it.")
@@ -148,11 +142,9 @@ def set_up_resource(
 def set_up_tool_set(cls: type[ToolSet] | type[AsyncToolSet]) -> None:
     """Check a new `ToolSet` or `AsyncToolSet` subclass's body.
 
-    It can't subclass both, nor be a client or resource, whose `@tool`
-    methods are listed already. A tool set has no client to send through, so
-    it can't have endpoints, and its `@tool` methods are its kind. A resource
-    in its body raises in the resource's `__set_name__`, as a tool set isn't
-    a client.
+    It can't be a client or resource too, whose `@tool` methods are listed
+    already, nor have endpoints, as it has no client to send through. A resource
+    in its body raises in the resource's own `__set_name__`.
     """
     _check_one_kind(cls, _TOOL_SET_BASES, "__clientx_tool_set_is_async__")
     if hasattr(cls, "__clientx_is_async__"):  # Only clients and resources have it.
@@ -180,10 +172,8 @@ def _class_error_adapter(cls: type, error_model: Any) -> TypeAdapter[Any] | None
 def check_mount(resource_name: str, *, is_async: bool, owner: type) -> None:
     """Raise `DefinitionError` unless a resource's owner is its own kind.
 
-    A resource's `__set_name__` calls it when an instance is assigned in
-    `owner`'s body. A `Resource`'s `def` endpoints need a `ClientX` to
-    send through, and an `AsyncResource`'s `async def` endpoints an
-    `AsyncClientX`.
+    A `Resource`'s `def` endpoints need a `ClientX` to send through, and an
+    `AsyncResource`'s `async def` ones an `AsyncClientX`.
     """
     owner_kind = getattr(owner, "__clientx_is_async__", None)
     if owner_kind is is_async:
@@ -202,10 +192,8 @@ def check_mount(resource_name: str, *, is_async: bool, owner: type) -> None:
 def parse_base_url(base_url: URL | str) -> URL:
     """Return a base URL as a URL, or raise `ValueError` if it isn't absolute.
 
-    It needs a scheme and a host: httpx2 would take `"api.example.com"` as a
-    relative path, and fail only on the first request. A client's `__init__`
-    checks the one it's given; `set_up_client` checks a class's, and raises
-    `DefinitionError` instead.
+    httpx2 would take `"api.example.com"` as a relative path, and fail only on
+    the first request.
     """
     try:
         url = URL(base_url)
@@ -232,12 +220,8 @@ def _check_one_kind(cls: type, bases: tuple[str, str], attribute: str) -> None:
 def _check_kinds(cls: type, bases: tuple[str, str], *, is_async: bool) -> None:
     """Raise `DefinitionError` for an endpoint or tool of the wrong kind.
 
-    `ClientX` and `Resource` send with a sync `httpx2.Client`, so their
-    endpoints, and the `@tool` methods that call them, are `def` methods;
-    `AsyncClientX` and `AsyncResource` ones are `async def` methods. A
-    `ToolSet`'s tools are `def` methods too, and an `AsyncToolSet`'s
-    `async def` methods. Those inherited from a parent class were checked
-    when it was defined.
+    A sync class's are `def` methods, and an async class's `async def`. Those
+    inherited from a parent class were checked when it was defined.
     """
     for value in vars(cls).values():
         endpoint = endpoint_for(value)
@@ -260,10 +244,9 @@ def _check_kinds(cls: type, bases: tuple[str, str], *, is_async: bool) -> None:
 def _check_member_names(cls: type, base: type, *, fix: str) -> None:
     """Raise `DefinitionError` if an endpoint or resource has a reserved name.
 
-    Overriding one breaks the client: an endpoint named `send` would replace
-    the `httpx2.Client.send` that every request goes through. Other members,
-    such as the subclass's own `__init__`, may override `base`'s names as
-    usual.
+    An endpoint named `send` would replace the `httpx2.Client.send` that every
+    request goes through. Other members, such as the subclass's own `__init__`,
+    may override `base`'s names as usual.
     """
     reserved = _reserved_names(base)
     for name, value in vars(cls).items():
@@ -288,10 +271,9 @@ def _reserved_names(base: type) -> frozenset[str]:
 def _check_resource_classes(cls: type) -> None:
     """Raise `DefinitionError` for a resource class in `cls`'s body.
 
-    `users = Users` instead of `users = Users()` isn't mounted: each call
-    would fail on its endpoint's `self`, far from the mistake. A resource
-    class defined in the body itself, to be mounted there, is fine: its
-    qualified name is `cls`'s plus its own.
+    `users = Users` instead of `users = Users()` isn't mounted, and each call
+    would fail far from the mistake. A resource class defined in the body
+    itself, to be mounted there, is fine.
     """
     for name, value in vars(cls).items():
         if _is_resource_class(value) and value.__qualname__ != f"{cls.__qualname__}.{name}":
@@ -302,17 +284,19 @@ def _check_resource_classes(cls: type) -> None:
 
 
 def is_resource(value: object) -> TypeGuard[Resource | AsyncResource]:
-    """Return whether `value` is a mounted resource.
+    """Return whether `value` is a mounted resource, a lazy mount included.
 
-    Only resource classes define `__clientx_prefix__`, so this module needn't
-    import them. It's looked up on the type, so an object whose `__getattr__`
-    answers any name doesn't count.
+    It's looked up on the type, so an object whose `__getattr__` answers any
+    name doesn't count.
     """
     return _is_resource_class(type(value))
 
 
 def _is_resource_class(value: object) -> TypeGuard[type[Resource | AsyncResource]]:
-    """Return whether `value` is a resource class: one with a prefix."""
+    """Return whether `value` is a resource class: one with a prefix.
+
+    A lazy mount's class has one too, so it counts.
+    """
     return isinstance(value, type) and hasattr(value, "__clientx_prefix__")
 
 
@@ -329,14 +313,12 @@ def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[R
     """Return the resources `cls`'s own annotations declare, by name.
 
     An annotation that's a resource class, such as `dns: Dns`, declares that
-    `cls` uses the resource the client mounts under that name. Other
-    annotations are left alone.
+    `cls` uses the resource the client mounts under that name.
 
     Raises:
-        DefinitionError: If an annotation can't be evaluated, such as one
-            naming a class imported only under `TYPE_CHECKING` or defined
-            after `cls`, or a declared resource has a value or is of the
-            other kind.
+        DefinitionError: If an annotation can't be evaluated, such as one naming
+            a class imported only under `TYPE_CHECKING`, or a declared resource
+            has a value or is of the other kind.
     """
     try:
         annotations = inspect.get_annotations(cls, eval_str=True)
@@ -369,9 +351,8 @@ def _declared_resources(cls: type[Resource | AsyncResource]) -> dict[str, type[R
 def check_declared_resources(cls: type[ClientX | AsyncClientX]) -> None:
     """Raise `DefinitionError` unless `cls` mounts what its resources need.
 
-    Each resource mounted on `cls`, directly or through other resources,
-    needs each resource it declares mounted on `cls` under the same name, as
-    an instance of the declared class or a subclass.
+    Each resource a mounted one declares must be mounted on `cls` itself under
+    the same name, as an instance of the declared class or a subclass.
     """
     for path, resource in _mounted_resources(cls, cls.__qualname__):
         for name, declared in type(resource).__clientx_declared__.items():
@@ -402,11 +383,9 @@ def _mounted_resources(cls: type, path: str) -> Iterator[tuple[str, Resource | A
 def _claim_endpoints(cls: type) -> list[Endpoint]:
     """Make `cls` the owner of the endpoints in its body, and return them.
 
-    A second name for an endpoint in the same body (an alias,
-    `QueryDevices = query_devices`) is the same endpoint, so a resource joins
-    its prefix once. An endpoint that another class's body already has raises
-    `DefinitionError`: a resource would join its prefix onto that endpoint's
-    path too, and an endpoint has one path.
+    A second name in the same body, `QueryDevices = query_devices`, is the same
+    endpoint, so it's returned once. An endpoint of another class's raises
+    `DefinitionError`: it has one path, so it can't take a second prefix.
     """
     claimed: list[Endpoint] = []
     for value in vars(cls).values():

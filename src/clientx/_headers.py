@@ -1,10 +1,10 @@
 """Fixed headers: the `headers=` of a client, a resource or an endpoint.
 
-A client class's headers go on each client it creates. A resource's and an
-endpoint's are added to each request the endpoint sends, under its `Header()`
-arguments, so they win over the client's. Each is checked once, when its class
-or decorator is defined, by the same rules. A spread mapping's header names,
-known only at the call, are checked against them too, in `call_header_fix`.
+A client class's go on each client it creates. A resource's and an endpoint's go
+on each request the endpoint sends, over the client's and under its `Header()`
+arguments. All are checked by the same rules, once, when the class or decorator
+is defined. A spread mapping's names, known only at the call, are checked by
+`call_header_fix`.
 """
 
 from collections.abc import Mapping
@@ -33,15 +33,15 @@ _REQUEST_HEADERS = {
 def call_header_fix(name: str) -> str | None:
     """Return why a header name known only at the call can't be sent, if so.
 
-    It comes from the caller, so it can't be a header fixed headers can't be,
-    nor one that decides where the request goes or how its body is read.
+    It comes from the caller, so it can't be one `headers=` refuses, nor one
+    that decides where the request goes or how its body is read.
     """
     lowered = name.lower()
     return _FORBIDDEN_HEADERS.get(lowered) or _REQUEST_HEADERS.get(lowered)
 
 
 def check_headers(headers: Mapping[str, str]) -> Headers:
-    """Return `headers` as `Headers`, or raise `ValueError` for one.
+    """Return `headers`, or raise `ValueError` for one that isn't allowed.
 
     The message names the header but not its value, which may be a credential.
     """

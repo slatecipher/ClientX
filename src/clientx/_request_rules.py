@@ -1,62 +1,55 @@
 """Check an endpoint's request model when its class is defined.
 
-`Endpoint.set_up_request_plan` calls `check_request_model` right after
-`build_request_model`. The rules read the model's fields, which hold what
-routing and calls use: each field's helper mark, alias, type and metadata.
-Each rule is one `if` in `check_request_model`, with the function that
-builds its error next to it.
+`check_request_model` runs right after `build_request_model`. Each rule is one
+`if`, with the function that builds its error next to it. A value is judged by
+what it dumps to, from `request_schema`, so a serializer's `return_type` counts.
 
-- Every placeholder in the path needs a parameter of its name.
-- A parameter's type can't be, or hold, a pydantic secret (`SecretStr`,
-  `SecretBytes`, `Secret[...]`): pydantic dumps one as `"**********"`,
-  so the API would get the stars. Credentials go in the client's `auth=`.
-  A model's own secret fields are its author's to serialize.
-- A model's field can't have a helper or `Send`: the parameter's helper
-  decides where all of its fields go.
-- A parameter that fills a placeholder takes no helper but `Url()`, no
-  alias, since it's matched to its placeholder by name, no `Send`, and a
-  type that can't be `None`, which would always fail at the call, and that
-  dumps to a plain value.
-- A parameter that fills a placeholder can't have a default when the
-  endpoint's `dump_options=` sets `exclude_unset` or `exclude_defaults`:
-  the default would leave it out, and the path can't be filled without it.
-- Every other parameter needs a helper, which says where it goes, and that
-  helper can't be `Url()`: there's no placeholder for it to fill.
-- A WebSocket endpoint's other parameters are `Query()` or `Header()`:
-  only its handshake is a request, and it has no body.
-- A value is judged by what it dumps to, from the model's serialization
-  schema, so a serializer's `return_type` counts: a plain value dumps to a
-  string, number or boolean. The query string and a form take a plain value
-  or a list of them, and headers a plain value. A model, dataclass or
-  mapping that dumps to an object is spread into them, each field or value
-  fitting the same way, but a model with `extra="allow"` can't be: only its
-  declared fields would be sent. One that a serializer dumps to anything
-  else is judged as one value. A type whose dump can't be known, such as a
-  class of your own without a serializer, raises.
-- A file (`File()`) is `bytes`, a binary file, or a `(filename,
-  content[, content_type[, headers]])` tuple, or a list of them, never
-  `str`. The raw body (`Body()`) is `str`, `bytes`, or a stream of
-  bytes that matches the endpoint: sync for `def`, async for `async def`.
-- A `File()` or `Body()` whose type holds anything but `str`,
-  `bytes`, `None`, tuples, lists and dicts, such as a binary file, a
-  stream or `Any`, needs `SkipValidation` in its annotation, as in
-  `Annotated[BinaryIO, File(), SkipValidation]`. Pydantic can't validate
-  `typing`'s IO types, and its dump would wrap a file or stream in an
-  iterator, so such a value is passed on as it is; `SkipValidation` says so
-  in the signature. A file tuple such as `tuple[str, bytes, str]`, or a
-  list of them, validates and dumps as it is, so it needs none.
-- A request has one kind of body: JSON, the raw content of one `Body()`
-  parameter, or a form of `Form()` and `File()` parameters.
-- Two values sent to one argument under one key clash, as httpx2 would keep
-  only one, but files, which repeat the field. Header names compare
-  case-insensitively, and must be ASCII. A key is the alias, or else the
-  name, a header's `_` sent as `-`; a spread model or dataclass sends each
-  field under its own. A spread mapping's keys, and those of a type whose
-  serializer decides its keys, exist only at the call, so the builder checks
-  them.
+Every parameter:
 
-The rules read each field's serialization schema, from `request_schema`, and
-its keys through the helpers in `_request_schema`, which the routes share.
+- Its type can't be, or hold, a pydantic secret, which pydantic dumps as
+  `"**********"`. Credentials go in the client's `auth=`. A model's own secret
+  fields are its author's to serialize.
+- If it's a model, the model's fields can't have a helper or `Send`: the
+  parameter's helper decides where they all go.
+
+A parameter in the path:
+
+- Every placeholder needs a parameter of its name.
+- It takes no helper but `Url()`, no alias and no `Send`.
+- Its type dumps to a plain value: a string, number or boolean. It can't be
+  `None`, which would always fail at the call.
+- It can't have a default if `dump_options=` sets `exclude_unset` or
+  `exclude_defaults`, which would leave the default out.
+
+Any other parameter:
+
+- It needs a helper, and not `Url()`: there's no placeholder for it to fill.
+- On a WebSocket endpoint, the helper is `Query()` or `Header()`: a handshake
+  has no body.
+- `Query()` and `Form()` take a plain value or a list of them, and `Header()` a
+  plain value.
+- They spread a model, dataclass or mapping that dumps to an object: each of its
+  fields or values must fit in the same way. A model with `extra="allow"`
+  raises, as its extra fields would be dropped.
+- A type whose dump can't be known, such as a class of your own without a
+  serializer, raises.
+- `File()` takes `bytes`, a binary file, a file tuple, or a list of them, but
+  never `str`.
+- `Body()` takes `str`, `bytes`, or a stream of bytes: a sync one for `def`, and
+  an async one for `async def`.
+- A `File()` or `Body()` type that holds more than text and bytes, such as a
+  binary file, a stream or `Any`, needs `SkipValidation`. Pydantic can't
+  validate one, and its dump would wrap it in an iterator, so it's sent as it
+  is.
+
+The parameters together:
+
+- They make one kind of body: JSON, the raw content of one `Body()`, or a form
+  of `Form()` and `File()`.
+- Two can't send one key to the same part, as httpx2 would keep only one. Files
+  can: they repeat the field. Header names ignore case, and must be ASCII.
+- The builder checks the keys known only at the call: a spread mapping's, and
+  those a serializer decides.
 """
 
 from collections.abc import AsyncIterable, Collection, Iterable, Mapping, Sequence
@@ -404,11 +397,9 @@ def _find_spread_field_error(
 ) -> DefinitionError | None:
     """Return the error for a spread field, or mapping value, that doesn't fit.
 
-    Each field of a spread model or dataclass, computed fields included, or
-    each value of a mapping, is sent under its own key, so it must fit as a
-    parameter would. A type whose serializer decides its keys has them only at
-    the call, so it isn't checked. A model with `extra="allow"` raises: its
-    extra fields would be dropped.
+    Each is sent under its own key, so it must fit as a parameter would,
+    computed fields included. A type whose serializer decides its keys has them
+    only at the call, so it isn't checked.
     """
     cls = cast("type[Any]", class_of(union_arms(field_info.annotation)[0]))
     if dumps_own_keys(field_info):
@@ -459,12 +450,9 @@ def _judge(
 ) -> Literal["fits", "unknown", "doesn't fit"]:
     """Return whether a value dumps to a plain value, or a list of them.
 
-    The schema decides, so a serializer's `return_type` counts. Where the
-    schema can't tell, as for `Collection[str]`, which pydantic only checks
-    with `isinstance`, the type does: `unknown` only if neither can, such
-    as for a class of your own. A serializer in the type, `metadata`
-    included, rules the type out: what it returns is unknown without a
-    `return_type`.
+    The schema decides. Where it can't tell, as for `Collection[str]`, which
+    pydantic only checks with `isinstance`, the type does, unless a serializer
+    in it, or in `metadata`, changes the dump. `unknown` means neither can tell.
     """
     if has_unknown_schema(schema):
         has_serializer = contains_metadata(annotation, _is_serializer) or any(_is_serializer(meta) for meta in metadata)

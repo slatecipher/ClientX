@@ -1,35 +1,26 @@
 """Request-part helpers built on `pydantic.Field`, exported by `clientx`.
 
-Each helper takes exactly the arguments of `pydantic.Field` and returns its
-`FieldInfo`, marked with the part of the request it goes to. On an endpoint
-parameter, put the helper inside `Annotated`. ClientX reads it only there, by
-design: a helper as a parameter's default value raises `DefinitionError`, and so
-does a default inside the helper. Put the default's value after `=`::
+A helper says which part of the request a parameter goes to. It takes
+`pydantic.Field`'s arguments, and goes inside `Annotated`, with the default's
+value after `=`:
 
-    class UsersAPI(ClientX):
-        @method.post("/users")
-        def create(
-            self,
-            username: Annotated[str, Json(min_length=3)],
-            dry_run: Annotated[bool, Query()] = False,
-        ) -> None: ...
+```py
+class UsersAPI(ClientX):
+    @method.post("/users")
+    def create(
+        self,
+        username: Annotated[str, Json(min_length=3)],
+        dry_run: Annotated[bool, Query()] = False,
+    ) -> None: ...
+```
 
-Every parameter needs a helper, except one named like a path placeholder,
-which fills it. ClientX doesn't guess where a parameter goes: a parameter
-without a helper raises `DefinitionError`.
+These raise `DefinitionError`:
 
-A `Query()`, `Header()` or `Form()` helper on a model, dataclass or
-mapping parameter sends each of its fields to that part: with
-`filters: Annotated[Filters, Query()]`, each field of `Filters` is a query
-parameter. A helper on a model's own field raises `DefinitionError`, because
-the parameter decides where all of its fields go.
+- A parameter without a helper, unless it's named like a path placeholder.
+- A helper as the default, or a default inside the helper.
+- A helper on a model's field: the parameter's helper decides where they all go.
 
-The helpers align one-to-one with the arguments of
-`httpx2.Client.build_request` that carry request data (every argument except
-`method`, `timeout`, `extensions` and `cookies`), so `Body` is httpx's
-raw `content` and `Json` its `json`. There's no `Cookie` helper: httpx2
-is deprecating per-request cookies, so set cookies on the client instead. Each
-helper, and the argument it marks:
+Each helper sets one argument of `httpx2.Client.build_request`:
 
     `Url`     `url`
     `Query`   `params`
@@ -39,12 +30,11 @@ helper, and the argument it marks:
     `File`    `files`
     `Json`    `json`
 
-`Send` changes how a parameter is sent, put next to its helper in
-`Annotated`: `ids: Annotated[list[str], Json(), Send(embed=True)]` sends a
-lone list as `{"ids": [...]}` rather than as the whole body.
+There's no `Cookie` helper: httpx2 is deprecating per-request cookies, so set
+cookies on the client instead.
 
-`DumpOptions`, a verb's `dump_options=`, sets how an endpoint's values are
-dumped, such as `dump_options=DumpOptions(exclude_none=True)`.
+`Send`, next to the helper, changes how a parameter is sent. `DumpOptions`, a
+verb's `dump_options=`, sets how an endpoint's values are dumped.
 """
 
 from pydantic import Field

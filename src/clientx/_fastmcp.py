@@ -1,25 +1,14 @@
 """Turn ClientX tools into FastMCP tools, to serve them over MCP.
 
-`fastmcp_tool(tool)` wraps a ClientX tool as a FastMCP tool:
-
-- Schemas: its `input_schema` is the FastMCP tool's `parameters`, as it
-  is. FastMCP passes the model's arguments through unvalidated, so the ClientX
-  tool validates them, leniently, and passes only those the model gave. MCP
-  needs an output schema that describes an object, so a result that isn't
-  one, such as a list, is wrapped as `{"result": ...}`, marked as FastMCP
-  marks its own, so FastMCP's client unwraps it.
-- Hints and tags: `read_only`, `destructive` and `idempotent` become
-  MCP's `readOnlyHint`, `destructiveHint` and `idempotentHint`, and
-  the tags become FastMCP's.
-- Calls: an `async def` tool is awaited with `acall()`. A `def` tool's
-  `call()` runs in a worker thread, so it doesn't block the server. The
-  result goes back as structured content, and as text: a string as it is,
+- FastMCP passes a model's arguments through unvalidated, so the ClientX tool
+  validates them.
+- MCP needs an output schema that describes an object, so any other result is
+  wrapped as `{"result": ...}`. It's marked as FastMCP marks its own, so its
+  client unwraps it.
+- A result goes back as structured content, and as text: a string as it is, and
   anything else as JSON.
-- Errors: a ClientX `ToolError` becomes FastMCP's `ToolError`, whose
-  message the model sees. Any other exception becomes one that names only
-  its type, as FastMCP would otherwise show its message, which can hold a
-  URL or a credential. The original exception is the cause, for the server's
-  logs.
+- An exception other than `ToolError` reaches the model by its type only, as its
+  message can hold a URL or a credential. It's the cause, for the server's logs.
 """
 
 from __future__ import annotations

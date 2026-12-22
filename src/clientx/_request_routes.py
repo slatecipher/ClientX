@@ -1,21 +1,17 @@
 """Work out where each of an endpoint's arguments goes, from its request model.
 
-`Endpoint.set_up_request_plan` calls `plan_routes` once the request model
-is built and checked (`_request_rules`), so every field outside the path has
-a helper. Each field becomes a `FieldRoute`, which the builder follows on
-each call without reading annotations:
+The rules (`_request_rules`) have checked the model, so every field outside the
+path has a helper. Each field becomes a `FieldRoute`, which the builder follows
+on each call without reading annotations:
 
 - A field that fills a placeholder goes to the URL, under its own name.
-- Every other field goes to its helper's `build_request` argument, under the
-  key the rules checked: its alias, or else its name, a header's `_` sent as
-  `-`.
-- A spread model, dataclass or mapping sends each field under its own key
-  instead; a mapping, or a type whose serializer decides its keys, sends the
-  keys it dumps.
+- Every other field goes to its helper's `build_request` argument, under its
+  alias, or else its name, a header's `_` sent as `-`.
+- A spread model, dataclass or mapping sends each of its fields under a key of
+  its own.
 - The lone `Json()` parameter is the whole JSON body, unless it has
-  `Send(embed=True)` or dumps to a plain value, which is sent under its
-  name, as FastAPI does. `Any`, and a type whose dump can't be known, aren't
-  plain here.
+  `Send(embed=True)` or dumps to a plain value, which is sent under its name, as
+  FastAPI does.
 """
 
 from collections.abc import Sequence
@@ -89,9 +85,8 @@ def plan_routes(
 def _is_whole_json_body(field_info: FieldInfo, field_schema: JsonSchemaValue, send: Send) -> bool:
     """Return whether the lone `Json()` field is the whole JSON body.
 
-    It is unless it has `Send(embed=True)` or dumps to a plain value. `Any`
-    isn't plain here, whose schema says nothing, nor is a type whose dump can't
-    be known: a value of any type is the whole body.
+    `Any`, and a type whose dump can't be known, don't count as plain: a value
+    of any type is the whole body.
     """
     if send.embed:
         return False

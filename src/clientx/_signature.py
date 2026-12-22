@@ -34,22 +34,15 @@ It's the same object as `inspect.Signature.empty`.
 class ParameterInfo:
     """One parameter of an inspected callable.
 
-    Only `name`, `kind`, `annotation` and `default` are passed in;
-    `__post_init__` derives the rest from `annotation`.
-
     Attributes:
         name: The parameter's name.
-        kind: Positional-only, positional-or-keyword, `*args`, keyword-only,
-            or `**kwargs`.
-        base_type: `annotation` without its `Annotated` wrapper or `type`
-            alias, or `NO_VALUE` if there's no annotation.
-        clientx_field_info: The `FieldInfo` of the parameter's
-            `clientx.arguments` helper, such as `Query()`, from the
-            `Annotated` metadata; `None` without one, which only a path
-            placeholder's parameter may lack. If there are several
-            helpers, the last one wins. A plain `Field(gt=0)` isn't a helper,
-            so it's skipped. A helper nested inside another type, such as
-            `Annotated[int, Query()] | None`, isn't found.
+        kind: Positional-only, positional-or-keyword, `*args`, keyword-only, or
+            `**kwargs`.
+        base_type: `annotation` without its `Annotated` wrapper or `type` alias,
+            or `NO_VALUE` if there's no annotation.
+        clientx_field_info: The parameter's `clientx.arguments` helper, such as
+            `Query()`: the last one in the outermost `Annotated`. `None` without
+            one; a plain `Field(gt=0)` isn't a helper.
         annotation: The resolved annotation, with `Annotated` kept, or
             `NO_VALUE` if there's none.
         default: The default value, or `NO_VALUE` if there's none.
@@ -63,7 +56,6 @@ class ParameterInfo:
     default: Any = NO_VALUE
 
     def __post_init__(self) -> None:
-        """Set `base_type` and `clientx_field_info`."""
         self.base_type, metadata = unwrap_annotated(self.annotation)
         # From the end, so a helper on the parameter wins over an alias's.
         self.clientx_field_info = next(
@@ -153,18 +145,16 @@ _MAX_ALIAS_DEPTH = 100
 def unwrap_annotated(type_hint: Any) -> tuple[Any, tuple[Any, ...]]:
     """Split an `Annotated` type hint into its type and its metadata.
 
-    A `type` alias is expanded, whether it's the whole hint or the type inside
-    an `Annotated`, so `Annotated` metadata inside one is found too. Nested
-    `Annotated` hints are flattened into one tuple, inner metadata first, the
-    order Python uses when it flattens them itself. A hint that isn't
-    `Annotated` comes back with empty metadata::
+    A `type` alias is expanded, so metadata inside one is found too. Nested
+    `Annotated` hints are flattened, inner metadata first, as Python does. Any
+    other hint comes back with empty metadata:
 
-        unwrap_annotated(Annotated[int, Range(1, 10), Doc("id")])
-            -> (int, (Range(1, 10), Doc("id")))
-        unwrap_annotated(UserId)  # type UserId = Annotated[int, Doc("id")]
-            -> (int, (Doc("id"),))
-        unwrap_annotated(str)
-            -> (str, ())
+    ```py
+    unwrap_annotated(Annotated[int, Range(1, 10), Doc("id")])
+    # (int, (Range(1, 10), Doc("id")))
+    unwrap_annotated(str)
+    # (str, ())
+    ```
     """
     collected_metadata: tuple[Any, ...] = ()
     type_hint = _unwrap_type_alias(type_hint)
@@ -180,10 +170,9 @@ def unwrap_annotated(type_hint: Any) -> tuple[Any, tuple[Any, ...]]:
 def _unwrap_type_alias(annotation: Any) -> Any:
     """Replace a PEP 695 `type` alias with the type it stands for.
 
-    `type UserId = Annotated[int, ...]` becomes `Annotated[int, ...]`, and
-    `QueryT[int]` for `type QueryT[T] = Annotated[T, ...]` becomes
+    `QueryT[int]`, for `type QueryT[T] = Annotated[T, ...]`, becomes
     `Annotated[int, ...]`. Python expands plain assignment aliases itself, but
-    not these, so their `Annotated` metadata would otherwise be lost.
+    not these.
     """
     for _ in range(_MAX_ALIAS_DEPTH):
         if isinstance(annotation, TypeAliasType):
@@ -203,15 +192,9 @@ def _unwrap_type_alias(annotation: Any) -> Any:
 def _resolve_type_hints(func: Callable[..., Any]) -> dict[str, Any]:
     """Return the callable's type hints, evaluated, with `Annotated` kept.
 
-    It reads the hints of the function `func` wraps, following
-    `__wrapped__`. `include_extras=True` keeps the `Annotated` wrappers
-    that `typing.get_type_hints` would otherwise strip.
-
     Raises:
-        NameError: If an annotation names something that isn't defined yet. For
-            an endpoint that's checked when its class body runs, so a model
-            defined further down the module isn't found. Other errors from
-            `typing.get_type_hints` propagate too.
+        NameError: If an annotation names something that isn't defined yet, such
+            as a model further down the module.
     """
     return get_type_hints(inspect.unwrap(func), include_extras=True)
 
@@ -220,23 +203,14 @@ def _resolve_type_hints(func: Callable[..., Any]) -> dict[str, Any]:
 def inspect_signature(func: Callable[..., Any]) -> SignatureInfo:
     """Inspect a callable once and return what ClientX needs from its signature.
 
-    Every parameter is described as written, including a `self` parameter:
-    what a parameter means, such as the first one of an endpoint, is up to the
-    caller.
-
-    Args:
-        func: The callable to inspect. A `functools.wraps` wrapper is read
-            through to the function it wraps.
-
-    Returns:
-        The callable's `SignatureInfo`.
+    Every parameter is described as written, `self` included. A
+    `functools.wraps` wrapper is read through to the function it wraps.
 
     Raises:
         NameError: If an annotation names something that isn't defined yet.
         ValueError: If `inspect.signature` can't find a signature, as for some
             builtins.
-        TypeError: If `func` is an object `inspect.signature` doesn't
-            support.
+        TypeError: If `inspect.signature` doesn't support `func`.
     """
     signature = inspect.signature(func)
     resolved_type_hints = _resolve_type_hints(func)
@@ -271,10 +245,8 @@ def inspect_signature(func: Callable[..., Any]) -> SignatureInfo:
 def inspect_definition(func: Callable[..., Any], kind: str) -> SignatureInfo:
     """Inspect a method, raising `DefinitionError` for an undefined name.
 
-    Its annotations are evaluated now, when it's decorated, so a type defined
-    further down the module isn't defined yet. Python's `NameError` doesn't
-    say which method it's in. `kind` names what the method is, for the
-    message: `"Endpoint"` or `"Tool"`.
+    Python's `NameError` doesn't say which method it's in. `kind` names what the
+    method is, for the message: `"Endpoint"` or `"Tool"`.
     """
     try:
         return inspect_signature(func)

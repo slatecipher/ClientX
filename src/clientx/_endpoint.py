@@ -1,13 +1,9 @@
 """The `Endpoint` the verb decorators build for each endpoint method.
 
-The decorator in `_method.py` creates one `Endpoint` per decorated method
-when the class body runs, and registers it in `_registry.py`. It holds the
-decorator's options and the analysed signature, and works out how the response
-is decoded, so the function isn't inspected again at call time. When the client
-or resource class is defined, `_class_setup.py` sets its `owner`, joins a
-resource's prefix, tags and headers onto `raw_path`, `tags` and
-`headers`, and calls
-`set_up_request_plan`.
+It holds the decorator's options and the method's signature, and works out how
+the response is decoded, so nothing is inspected again at call time. When the
+client or resource class is defined, `_class_setup.py` sets its `owner`, joins a
+resource's prefix, tags and headers onto it, and calls `set_up_request_plan`.
 """
 
 import functools
@@ -64,81 +60,57 @@ class Endpoint:
     """An endpoint's HTTP method and path, its function, and its options.
 
     Attributes:
-        method: The HTTP method, such as `"GET"`.
-        signature: The function's analysed signature, with every parameter as
-            written. The first one receives the client or resource;
-            `parameters()` returns the rest.
-        tags: Labels that group endpoints, each tag once, in order. A resource
-            puts its own tags in front when its class is defined. AI tools
-            carry them, as `Tool.tags`.
-        raw_path: The path template, such as `"/users/{user_id}"`. A resource
-            joins its prefix onto it when its class is defined.
-        headers: Headers sent with each request, under its `Header()`
-            arguments and over the client's: the decorator's `headers=`,
-            merged over its resource's when the class is defined. An endpoint
-            that streams `ServerSentEvent` items adds `Accept:
-            text/event-stream` under its decorator's.
-        decoder: Turns the `httpx2.Response` into the endpoint's return value.
-            It's the decorator's `decoder=`, or else `__post_init__` sets
-            the one the return annotation implies. It stays `None` for
-            `-> None`: the endpoint returns nothing.
-        deprecated: The message of the `DeprecationWarning` each call emits,
-            such as `"Use new() instead."`; `None` if the endpoint isn't
-            deprecated.
-        timeout: The request timeout for this endpoint, passed to httpx2 as it
-            is, so it means what it does there: `USE_CLIENT_DEFAULT` (the
-            default) uses the client's, and `None` turns the timeout off.
-        raise_for_status: Whether a 4xx or 5xx response raises
-            `StatusError`; `None` uses the client's setting.
-        retry: The endpoint's own retry policy, carried in each request's
-            extensions under `RETRY_EXTENSION` for a `RetryTransport` to
-            use in place of its own; `None` leaves it to the transport.
-        stream_response: The decorator's `stream=True`: the endpoint returns
-            the open, unread response, which the caller reads and closes. Only
-            with `-> Response`, and without a `decoder=`.
-        paginate: The decorator's `paginate=`: how to find each next page,
-            for an endpoint that yields the items on every page. `None` for
-            an endpoint that sends one request.
-        items_adapter: The `TypeAdapter` that validates a page's items, as
-            `list[T]` for `-> Iterator[T]`, built by `__post_init__` with
-            `paginate`; `None` without it.
-        include_in_tools: The decorator's `include_in_tools=`: `False`
-            keeps the endpoint out of `list_tools`, whatever its types.
-        dump_options: The decorator's `dump_options=`: how the endpoint's
-            parameter values are dumped.
-        websocket_options: The decorator's `websocket_options=`: the session
-            options of a `websocket` endpoint.
-        error_model: The decorator's `error_model=`: the type a 4xx or 5xx
-            response's body is decoded into, `None` for the resource's or
-            the client's, or `False` for none.
-        error_adapter: The `TypeAdapter` for `error_model`, built by
-            `__post_init__`, or `None` without one.
-        read_only: A hint for tools: calling the endpoint changes nothing.
-            Like `destructive` and `idempotent`, it's the decorator's
-            `tool_options=` setting, or else what the HTTP method implies.
-            `__post_init__` sets the three.
-        destructive: A hint for tools: the endpoint can delete or overwrite
-            what's there.
-        idempotent: A hint for tools: calling the endpoint again with the
-            same arguments has no further effect.
-        owner: The client or resource class whose body declares the endpoint, or
-            `None` until that class is defined. An endpoint has one owner, so
-            a resource joins its prefix once.
-        request_model: The pydantic model of the parameters, which validates a
-            call's arguments, or `None` until `set_up_request_plan` builds
-            it.
-        request_routes: Where each of the request model's fields goes, or
-            `None` until `set_up_request_plan` works it out.
-        request_path: `raw_path` parsed into text and placeholders, set by
-            `set_up_request_plan`.
-        label: The method and path template, such as `"GET /users/{id}"`,
-            for messages, set by `set_up_request_plan`. Each request carries
-            it in its extensions, under `ENDPOINT_EXTENSION`.
-        stream: Whether requests are sent in streaming mode: with
-            `stream_response`, or because the return annotation is an
-            `Iterator` (`AsyncIterator` for `async def`) without
+        method: The HTTP method, such as `"GET"`, or `"WEBSOCKET"`.
+        signature: The function's signature. Its first parameter receives the
+            client or resource; `parameters()` returns the rest.
+        tags: Labels that group endpoints, a resource's first, each once. AI
+            tools carry them, as `Tool.tags`.
+        raw_path: The path template, such as `"/users/{user_id}"`, a resource's
+            prefix joined on when its class is defined.
+        headers: The decorator's `headers=`, merged over its resource's when the
+            class is defined. They go over the client's, and under `Header()`
+            arguments. An endpoint that streams `ServerSentEvent` items adds an
+            `Accept`.
+        decoder: Turns the response into the return value: the decorator's
+            `decoder=`, or the one the return annotation implies. `None` for `->
+            None`, a paginated endpoint or a WebSocket one.
+        deprecated: The message of the `DeprecationWarning` each call emits.
+        timeout: The request timeout. `USE_CLIENT_DEFAULT` uses the client's,
+            and `None` turns it off.
+        raise_for_status: Whether a 4xx or 5xx response raises `StatusError`;
+            `None` uses the client's setting.
+        retry: The endpoint's own retry policy, which goes in each request's
+            extensions for a `RetryTransport`; `None` leaves it to the
+            transport.
+        stream_response: The decorator's `stream=True`: the endpoint returns the
+            open, unread response.
+        paginate: The strategy that finds each next page, or `None` for an
+            endpoint that sends one request.
+        items_adapter: Validates a page's items, as `list[T]`; `None` without
             `paginate`.
-            `__post_init__` sets it.
+        include_in_tools: `False` keeps the endpoint out of `list_tools`.
+        dump_options: How the endpoint's parameter values are dumped.
+        websocket_options: A WebSocket endpoint's session options.
+        error_model: The decorator's `error_model=`. `None` uses the resource's
+            or the client's, and `False` none.
+        error_adapter: Validates an error response's body, as the `error_model`.
+            A resource sets its own on an endpoint without one.
+        read_only: A hint for tools: calling the endpoint changes nothing. Each
+            hint is the `tool_options=` setting, or else what the HTTP method
+            implies.
+        destructive: A hint for tools: it can delete or overwrite what's there.
+        idempotent: A hint for tools: calling it again with the same arguments
+            has no further effect.
+        owner: The class whose body declares the endpoint, or `None` until it's
+            defined. There's only one, so a prefix is joined once.
+        request_model: The pydantic model that validates a call's arguments.
+            `set_up_request_plan` sets it and the three below.
+        request_routes: Where each of the request model's fields goes.
+        request_path: `raw_path` parsed into text and placeholders.
+        label: The method and path template, such as `"GET /users/{id}"`, for
+            messages. Each request carries it, under `ENDPOINT_EXTENSION`.
+        stream: Whether requests are sent in streaming mode: with
+            `stream_response`, or an iterator annotation without `paginate`.
     """
 
     method: MethodType
@@ -177,12 +149,10 @@ class Endpoint:
         It runs when the method is decorated, before its class exists.
 
         Raises:
-            DefinitionError: If the parameters, the return annotation,
-                `stream=True`, the `decoder=`, the `error_model=`, the
-                tool hints or the headers can't work, or the method is a
-                `@tool` method too; see the `_check_*` and `_set_*`
-                methods, `default_decoder`, `error_adapter` and
-                `check_headers`.
+            DefinitionError: If the method can't be an endpoint, or an option
+                can't work with it.
+            ImportError: If it's a WebSocket endpoint and wsproto isn't
+                installed.
         """
         self.tags = list(dict.fromkeys(self.tags))  # Each tag once, in order.
         self._check_definition()
@@ -266,10 +236,9 @@ class Endpoint:
     def _check_parameters(self) -> None:
         """Raise `DefinitionError` unless the parameters fit an endpoint.
 
-        The first parameter receives the client or resource, so a call must be
-        able to pass it positionally. Every other parameter sends one value,
-        which its annotation places in the request, so a `*args` or
-        `**kwargs` parameter has nowhere to go.
+        The first receives the client or resource, so a call must be able to
+        pass it positionally. Every other sends one value, so `*args` or
+        `**kwargs` would have nowhere to go.
         """
         name = self.signature.qualname
         first = self.signature.parameters[0] if self.signature.parameters else None
@@ -302,9 +271,9 @@ class Endpoint:
     def _check_stream_response(self) -> None:
         """Raise `DefinitionError` if `stream=True` is misused.
 
-        It needs `-> Response` and no `decoder=`: the endpoint then returns
-        the open response itself, so another return type has nothing to say, and
-        a decoder would leave nobody sure who closes the response.
+        The endpoint returns the open response itself, so it needs `->
+        Response`, and no `decoder=`, which would leave it unclear who closes
+        the response.
         """
         if not self.stream_response:
             return
@@ -322,15 +291,11 @@ class Endpoint:
     def _check_decoder(self) -> None:
         """Raise `DefinitionError` if `decoder=` can't fit the annotation.
 
-        An endpoint annotated `-> None` returns nothing, so it takes no
-        decoder. A decoder is a plain function that gets the response: the body
-        is already read, or, for an endpoint annotated as a stream, the decoder
-        returns the iterator. So it can't be `async def`, and a generator
-        decoder streams: a plain generator for a `def` endpoint annotated
-        `-> Iterator[...]`, an async generator for an `async def` one
-        annotated `-> AsyncIterator[...]`. A decoder that returns an iterator
-        without being a generator can't be told apart here; type checkers check
-        it against the annotation.
+        A decoder is a plain function, never `async def`: the body is already
+        read, or, for a stream, it returns the iterator. A generator decoder
+        streams, so it needs an iterator annotation of its own kind. One that
+        returns an iterator without being a generator can't be told apart here;
+        type checkers check it.
         """
         if self.decoder is None:
             return
@@ -370,10 +335,8 @@ class Endpoint:
     def _check_paginate(self) -> None:
         """Raise `DefinitionError` if `paginate=` can't work.
 
-        It needs a `GET` endpoint annotated `-> Iterator[T]`, or
-        `-> AsyncIterator[T]` for `async def`, which yields the items, and
-        none of `stream=True`, `decoder=` and `raise_for_status=False`,
-        which are about one response.
+        It needs a `GET` endpoint that yields the items, and none of the options
+        that are about one response.
         """
         if self.paginate is None:
             return
@@ -439,15 +402,12 @@ class Endpoint:
     def set_up_request_plan(self) -> None:
         """Work out how a call's arguments become the request, once.
 
-        It builds the endpoint's request model, checks it against the path,
-        then works out each argument's route. `_class_setup` calls it when
-        the owner class is defined, after joining a resource's prefix onto
-        `raw_path`: the prefix can add placeholders.
+        `_class_setup` calls it when the owner class is defined, after joining a
+        resource's prefix onto `raw_path`: the prefix can add placeholders.
 
         Raises:
-            DefinitionError: If a parameter can't go in the request model, see
-                `build_request_model`, or the model and the path don't fit
-                together, see `check_request_model`.
+            DefinitionError: If a parameter can't go in the request model, or
+                the model and the path don't fit together.
         """
         try:
             self.request_model = build_request_model(self.signature.qualname, self.parameters())
@@ -470,11 +430,6 @@ class Endpoint:
 
     def request_arguments(self, passed: Mapping[str, Any]) -> tuple[str, BuildRequestKwargs]:
         """Return a call's URL path and its other `build_request` arguments.
-
-        The arguments the caller passed are validated with the request model,
-        and the request is built from the validated model by the routes; the
-        endpoint adds its fixed headers under the `Header()` arguments, its
-        `timeout`, and its `label` and `retry` in the extensions.
 
         Args:
             passed: The arguments the caller passed, as `bind` returns them.

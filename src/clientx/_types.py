@@ -1,3 +1,9 @@
+"""Options, type aliases, and everything ClientX takes from httpx2's internals.
+
+No other module imports httpx2's private modules or touches a client's private
+attributes.
+"""
+
 import ssl
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -111,13 +117,9 @@ type AsyncEventHook = Callable[[Request], Awaitable[object]] | Callable[[Respons
 class _HttpxClientOptions(TypedDict, total=False):
     """The keyword arguments `Client` and `AsyncClient` share.
 
-    They differ in `transport`, `mounts` and `event_hooks`, which take
-    sync or async objects, so those live in `HttpxClientOptions` and
-    `AsyncHttpxClientOptions`.
-
-    Every constructor parameter except `base_url` is included, deprecated ones
-    too, so `ClientX` and `AsyncClientX` can forward `**kwargs` to httpx2
-    unchanged. They take `base_url` as a parameter of their own.
+    That's every one but `base_url`, which `ClientX` takes as a parameter of its
+    own, and `transport`, `mounts` and `event_hooks`, which differ. Deprecated
+    ones are included, so `**kwargs` can be forwarded unchanged.
     """
 
     auth: AuthTypes | None
@@ -252,10 +254,8 @@ class AsyncHttpxClientOptions(_HttpxClientOptions, total=False):
 class BuildRequestKwargs(TypedDict, total=False):
     """Keyword arguments of `build_request`, after `method` and `url`.
 
-    `_builder.build_request` fills the parts that carry an endpoint's
-    arguments, and `Endpoint.request_arguments` adds `timeout` and
-    `extensions`, which holds the endpoint's label. ClientX never sets
-    `cookies`: it's listed so the keys match `build_request`'s parameters.
+    ClientX never sets `cookies`: it's listed so the keys match
+    `build_request`'s parameters.
     """
 
     content: RequestContent | None
@@ -309,7 +309,8 @@ class BuildRequestKwargs(TypedDict, total=False):
     extensions: RequestExtensions | None
     """Options for the transport, such as a `trace` callback.
 
-    ClientX sets `clientx.endpoint`, the endpoint's label, for messages.
+    ClientX sets `clientx.endpoint`, the endpoint's label, for messages, and
+    `clientx.retry`, the endpoint's own retry policy.
     """
 
 

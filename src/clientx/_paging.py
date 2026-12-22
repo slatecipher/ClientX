@@ -1,29 +1,22 @@
 """Follow a paginated endpoint's pages, yielding the items on each.
 
-`paginate=` on the verb takes a strategy, and the endpoint is annotated
-`-> Iterator[T]`, or `-> AsyncIterator[T]` for an `async def` one, whose
-call is awaited for the iterator. A call validates its arguments and builds
-the first request at once, so a bad argument raises at the call; no request is
-sent until the first item is asked for.
+A call validates its arguments and builds the first request at once, so a bad
+argument raises there. Nothing is sent until the first item is asked for.
 
-Each page is decoded as JSON, and the list at the strategy's `items` path
-is validated as `list[T]`. A page with no items is the last, whatever it
-links to: some APIs link past the end forever, each time to a new URL.
-Otherwise the strategy reads the page for the next page's URL, or `None`
-after the last page. The next request is the first one
-with only its URL changed, so it keeps the endpoint's headers, timeout, label
-and retry policy, and goes through the client's `auth=`, retries and event
-hooks like any other.
+Each page is decoded as JSON, and the list at the strategy's `items` path is
+validated as `list[T]`. The strategy then finds the next page's URL. Only the
+URL changes between requests, so each keeps the endpoint's headers, timeout,
+label and retry policy.
 
-- A 4xx or 5xx page raises `StatusError`, with the endpoint's
-  `error_model=`, whatever `raise_for_status` says: an error page has no
-  items to yield.
-- A page that asks for a URL already fetched raises `PagingError`, rather
-  than looping forever on a server that repeats its cursor.
-- A next URL on another scheme, host or port than the first request's raises
-  `PagingError`, so the client's credentials never go to another server.
-- Paths such as `"meta.next_cursor"` are keys into the JSON body, separated
-  by dots; a key that isn't there gives `None`.
+- A page with no items is the last, whatever it links to: some APIs link past
+  the end forever.
+- A 4xx or 5xx page raises `StatusError`, whatever the client's
+  `raise_for_status` says: it has no items to yield.
+- A URL already fetched raises `PagingError`, rather than looping forever.
+- So does a URL on another scheme, host or port than the first page's: the
+  client's credentials would go there too.
+- A path such as `"meta.next_cursor"` is keys into the JSON body, separated by
+  dots. A key that isn't there gives `None`.
 """
 
 from __future__ import annotations

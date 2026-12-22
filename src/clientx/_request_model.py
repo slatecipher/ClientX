@@ -1,46 +1,32 @@
 """Build an endpoint's request model: a pydantic model of its parameters.
 
-`arguments_model` builds the model itself, and a `@tool` method's too,
-with only the shared settings in `ARGUMENTS_CONFIG`.
+Each parameter but the first, `self`, becomes a field with its whole annotation,
+so its helper's alias and constraints apply, and its `Send` stays on the field.
+A `type` alias is expanded first, as pydantic doesn't read a helper inside one.
+A parameter without an annotation is `Any`. A `@tool` method's model is built
+the same way, by `arguments_model`.
 
-`Endpoint.set_up_request_plan` calls `build_request_model` when the owner
-class is defined. Each parameter but the first, `self`, becomes a field, with
-its full annotation, so the helper's alias and constraints apply and the rest
-of the `Annotated` metadata, such as `Send`, stays on the field, and with
-the default after `=`. A `type` alias is expanded first: pydantic doesn't
-read a helper inside one. A parameter without an annotation is `Any`.
+- The model reads arguments by parameter name: an alias is only the key a value
+  is sent under. It rejects an argument the endpoint doesn't have.
+- It validates in pydantic's lax mode, so `"7"` fits an `int`, unless a helper
+  has `strict=True`. An `Enum` field holds its value.
+- `validate_call` gives it only what the caller passed, so it fills in the
+  defaults itself. They're the endpoint author's, so they aren't validated.
 
-The model reads arguments by parameter name, never by alias, which is only the
-key a value is sent under, and rejects an argument the endpoint doesn't have,
-which a tool's caller can send. It validates in pydantic's lax mode, converting
-what it can, such as `"7"` for an `int` or a `dict` for a model; a
-helper's `strict=True` makes one parameter strict. An `Enum` field holds
-its value. Defaults are the endpoint author's, so they aren't validated.
+These raise `DefinitionError`, as pydantic would ignore them or read them
+another way:
 
-Pydantic reads a helper only where ClientX does, building the model merges a
-helper's default with the signature's, and it drops some names, so these are
-checked first, on the parameters:
-
-- A helper or `Send` must be in the outermost `Annotated`, not nested in
-  the type, as in `Annotated[str, Header()] | None`, where it would be
-  ignored.
-- A helper or `Field` in `Annotated` can't set `default`: Python and type
+- A helper or `Send` nested in the type, as in `Annotated[str, Header()] |
+  None`. It must be in the outermost `Annotated`.
+- A default inside `Annotated`, from a helper or `Field`: Python and type
   checkers don't see it, so it goes after `=`.
-- A default can't be a helper or `Field`, as in `q: str = Query()`: Python and
-  type checkers would take a required argument for an optional one.
-- A helper's `default_factory` needs `= None`, which marks the argument
+- A helper or `Field` as the default, as in `q: str = Query()`: a required
+  argument would look optional.
+- A helper's `default_factory` without `= None`, which marks the argument
   optional for type checkers.
-- A parameter can't have a name pydantic leaves out of a model, one starting
-  with `_` or `model_config`, nor the name of a `BaseModel` attribute,
-  such as `json`. Another name with `alias=` on the helper sends the same
-  key. `arguments_model` checks this one, for a `@tool` method too.
-
-Each call's arguments are validated with the model by `validate_call`: only
-the ones the caller passed, so the model fills in the defaults and runs the
-default factories itself. A failure raises `ArgumentError` for the first
-parameter that doesn't fit, with every problem in its message and pydantic's
-`ValidationError` as its cause. `describe_errors` writes those problems,
-and `clientx.tools` uses it for its own messages too.
+- A name a model can't hold: `model_config`, one starting with `_`, or a
+  `BaseModel` attribute, such as `json`. Another name with `alias=` sends the
+  same key. This one goes for a `@tool` method too.
 """
 
 from collections.abc import Callable, Mapping, Sequence

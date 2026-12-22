@@ -5390,8 +5390,8 @@ get_wait(response: Response | None) -> float
 
 Return the seconds to wait before the next try.
 
-It's `Retry-After`'s seconds, else `get_backoff_time()`. Override it
-to wait by another header.
+It's `Retry-After`'s seconds, if more than 0, else `get_backoff_time()`.
+Override it to wait by another header.
 
 | Argument | Description |
 |---|---|
@@ -5458,13 +5458,15 @@ A failed request raises httpx2's `RequestError`, such as a connection error or a
 
 Raised for a client, resource or endpoint ClientX can't use as written.
 
-Almost all are raised when the class is defined, so a mistake fails when
-its module is imported. The message names the class or endpoint, and the
-fix. A few are raised when an endpoint is called:
+Almost all are raised when the class is defined, so a mistake fails when its
+module is imported. The message names the class or endpoint, and the fix. A
+few are raised later:
 
-- An endpoint declared outside a client or resource class.
-- An endpoint of a resource that isn't mounted on a client.
-- An endpoint called on an object that isn't a client.
+- Calling an endpoint declared outside a client or resource class.
+- Calling an endpoint of a resource that isn't mounted on a client.
+- Calling an endpoint on an object that isn't a client.
+- Using a lazy mount for the first time, if it can't be loaded.
+- Listing a `@tool` method with a type that has no JSON form.
 
 ### `ArgumentError`
 
@@ -5522,9 +5524,10 @@ StatusError(message: str, *, request: Request, response: Response, body: Any = N
 
 Raised for a 4xx or 5xx response, unless `raise_for_status` is off.
 
-It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError`
-catches it too. Its response's body is already read, even with
-`stream=True`.
+It's an `httpx2.HTTPStatusError`, so `except httpx2.HTTPStatusError` catches
+it too. When an endpoint raises it, the response's body is already read,
+even with `stream=True`. The `raise_for_status()` function raises it for a
+1xx or 3xx too.
 
 | Attribute | Description |
 |---|---|
@@ -5764,18 +5767,16 @@ list_tools(client: ClientX | AsyncClientX | ToolSet | AsyncToolSet) -> list[Tool
 
 Return a tool for each endpoint a model can use, and each `@tool`.
 
-It lists the endpoints and `@tool` methods on the client and the
-resources mounted on it, or a `ToolSet`'s `@tool` methods. These are left
-out:
+It lists the endpoints and `@tool` methods on the client and the resources
+mounted on it, or a `ToolSet`'s `@tool` methods. These are left out:
 
-- An endpoint that streams, or returns the raw `Response` or `bytes`.
-- An endpoint with an argument that has no JSON form, such as a binary
-  file.
+- An endpoint that streams or pages, or returns the raw `Response` or
+  `bytes`.
+- An endpoint with an argument that has no JSON form, such as a binary file.
 - An endpoint with `include_in_tools=False`.
 - A private name, which starts with `_`, and everything on a resource
   mounted under one.
-
-A second name for the same endpoint or method is left out too.
+- A second name for the same endpoint or method.
 
 | Argument | Description |
 |---|---|

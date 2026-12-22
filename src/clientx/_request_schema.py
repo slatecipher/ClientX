@@ -1,20 +1,15 @@
 """Read what a request model's fields dump to, and the keys they're sent under.
 
-The rules (`_request_rules`) and routes (`_request_routes`) both read these
-when the class is defined:
+The rules (`_request_rules`) and routes (`_request_routes`) both read these when
+the class is defined:
 
-- `request_schema` is the model's serialization schema, so a field is
-  judged by what its value dumps to, a serializer's `return_type` included.
-  A type pydantic can't describe is marked rather than failing the schema
-  (`has_unknown_schema`). `resolve_refs` replaces a `$ref` with its
-  definition, and `is_plain_schema` tells a plain value: a string, number,
-  integer or boolean.
-- A model, dataclass or mapping marked `Query()`, `Header()` or `Form()`
-  is spread, a key per field (`is_spread`, `spread_keys`), unless its schema
-  says it dumps to something else, as a serializer to a string does. Then
-  it's judged as one value. A value's key is its alias, or else its name, a
-  header's `_` sent as `-` (`sent_key`). A mapping, or a type whose
-  serializer decides its keys (`dumps_own_keys`), sends the keys it dumps.
+- `request_schema` is the model's serialization schema, so a field is judged by
+  what its value dumps to, a serializer's `return_type` included.
+- `is_spread` tells a model, dataclass or mapping sent as a key per field. One a
+  serializer dumps to anything but an object is sent as one value.
+- `sent_key` is the key a value goes under. `spread_keys` are a spread type's,
+  unless it sends the keys it dumps: a mapping, or a type whose serializer
+  decides them (`dumps_own_keys`).
 """
 
 from collections.abc import Mapping
@@ -57,10 +52,8 @@ class _MarkUnknown(GenerateJsonSchema):
     """Mark a type pydantic can't describe, rather than failing the schema.
 
     An arbitrary class with no serializer, or a serializer without a
-    `return_type`, has no JSON schema. Pydantic would fail the whole model's
-    schema for one such field; this marks that field and carries on. A default
-    that can't be serialized is left out of the schema without a warning: the
-    rules don't read defaults.
+    `return_type`, has no JSON schema, and one such field would fail the whole
+    model's.
     """
 
     ignored_warning_kinds: set[JsonSchemaWarningKind] = {"skipped-choice", "non-serializable-default"}  # noqa: RUF012
@@ -80,10 +73,9 @@ class _MarkUnknown(GenerateJsonSchema):
 def resolve_refs(schema: JsonSchemaValue, defs: dict[str, JsonSchemaValue]) -> JsonSchemaValue:
     """Return a schema with its `$ref` replaced by the definition.
 
-    Pydantic puts an Enum or a model under `$defs` and refers to it. A union's
-    arms and an array's items are resolved too, which is all the rules read. A
-    definition is returned as it is, without resolving inside it, so a model
-    that refers to itself can't loop.
+    A union's arms and an array's items are resolved too, which is all the rules
+    read. A definition isn't resolved inside, so a model that refers to itself
+    can't loop.
     """
     if "$ref" in schema:
         return defs[schema["$ref"].removeprefix("#/$defs/")]
@@ -119,10 +111,9 @@ def has_unknown_schema(schema: JsonSchemaValue) -> bool:
 def is_plain_schema(schema: JsonSchemaValue) -> bool:
     """Return whether a value with this schema dumps to one plain value.
 
-    That's a string, number, integer or boolean, an `enum` or `const` of
-    those, a union of them, or no constraint at all, as for `Any`. A union's
-    `null` arm is skipped: `None` is left out of the request, and a path
-    parameter can't be `None`.
+    That's a string, number, integer or boolean, an `enum` or `const` of those,
+    a union of them, or no constraint at all, as for `Any`. A union's `null` arm
+    is skipped, as `None` is left out of the request.
     """
     if any(union in schema for union in _UNION_KEYS):
         return all(is_plain_schema(arm) for arm in _union_arms(schema, []) if arm.get("type") != "null")
@@ -189,10 +180,9 @@ def dumps_own_keys(field_info: FieldInfo) -> bool:
 def is_spread(field_info: FieldInfo, argument: HttpxArgument, field_schema: JsonSchemaValue) -> bool:
     """Return whether a parameter is spread, a key per field of its type.
 
-    That's a lone model, dataclass or mapping marked `Query()`, `Header()`
-    or `Form()`, unless it's a form's JSON part. The last `Send` wins.
-    `field_schema` is the parameter's, with its `$ref` resolved: a type that
-    a serializer dumps to a string, say, is sent as one value.
+    That's a lone model, dataclass or mapping marked `Query()`, `Header()` or
+    `Form()`, unless it's a form's JSON part, or `field_schema`, its `$ref`
+    resolved, says it dumps to something other than an object.
     """
     if argument not in _SPREAD_ARGUMENTS or get_send(field_info).json_part:
         return False
@@ -204,8 +194,8 @@ def _may_dump_to_object(schema: JsonSchemaValue) -> bool:
     """Return whether each arm but `null` is an object, or unconstrained.
 
     An unconstrained arm, as for a model serializer that returns `Any`, says
-    nothing of its keys, so it's spread as before. An unknown one isn't: it's
-    judged, and raises.
+    nothing of its keys, so it's spread. An unknown one isn't: it's judged, and
+    raises.
     """
     arms = [arm for arm in _union_arms(schema, [schema]) if arm.get("type") != "null"]
     return all(arm.get("type") == "object" or not {"type", "enum", "const", _UNKNOWN} & arm.keys() for arm in arms)

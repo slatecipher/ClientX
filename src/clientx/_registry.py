@@ -1,11 +1,8 @@
 """Map endpoint functions to their `Endpoint`, and tool methods to theirs.
 
-The verb decorators register each endpoint function here, and `@tool` each
-method it makes a tool, so `_class_setup.py` can find a client's or
-resource's endpoints and tools when the class is defined, to check them and
-apply a resource's prefix and tags, and `list_tools` can find them on a
-client. `Endpoint` and `ToolMethod` are imported only for type checking:
-nothing here uses them at runtime.
+The decorators register each function here. `_class_setup.py` then finds a
+class's endpoints and tools when it's defined, and `list_tools` finds a
+client's.
 """
 
 from __future__ import annotations
