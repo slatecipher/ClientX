@@ -1823,7 +1823,8 @@ The helpers are built on `pydantic.Field` and take its arguments. These matter m
 ### Defaults
 
 - **A default goes after `=`,** as for any parameter: `page: Annotated[int, Query()] = 1`.
-- **Not inside the helper:** `Query(default=1)` or `Query(1)` raises `DefinitionError`, since type checkers don't see it there.
+- **Not inside `Annotated`:** `Query(default=1)`, `Query(1)` or `Field(default=1)` there raises `DefinitionError`, since type checkers don't see it.
+- **Not a helper or `Field` after `=`:** `page: int = Query(1)` raises `DefinitionError`. With `= Query()`, a required argument would look optional.
 - **A `default_factory` goes inside the helper,** with `= None` after it, so type checkers see the argument as optional. This one sends `[]` when the caller leaves it out:
 
   ```python no-check
@@ -3508,7 +3509,9 @@ The sections below list the checks by when they run. Pages that add a feature gi
   - A `Url()` parameter has no placeholder.
 - **A helper, `Send` or default is in the wrong place:**
   - A helper or `Send` is nested inside a parameter's type, or is on a model's field.
-  - A helper has a `default` inside it, or a `default_factory` without `= None` after it.
+  - A helper or `Field` in `Annotated` has a `default` inside it.
+  - A helper or `Field` is the default itself, as in `page: int = Query(1)`.
+  - A helper has a `default_factory` without `= None` after it.
   - A path parameter has a `Send`.
 - **A parameter's type is, or holds, a Pydantic secret.** Pydantic would send it as `**********`, so pass credentials with the client's `auth=`.
   - Secrets: `SecretStr`, `SecretBytes`, `Secret[...]`.
@@ -5221,7 +5224,7 @@ A [plain value](https://github.com/slatecipher/ClientX/blob/mainline/docs/reques
 Each helper takes exactly [`pydantic.Field`'s arguments](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field). Each call's arguments are validated by them before anything is sent. See [Validating arguments](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#validating-arguments).
 
 - **`alias`** is the name the value is sent under.
-- **A default** goes after `=`. Inside the helper, it raises `DefinitionError`:
+- **A default** goes after `=`, as a plain value. Inside `Annotated`, or as a helper or `Field` after `=`, it raises `DefinitionError`:
 
   ```py
   page: Annotated[int, Query()] = 1

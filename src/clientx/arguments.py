@@ -3,8 +3,8 @@
 Each helper takes exactly the arguments of `pydantic.Field` and returns its
 `FieldInfo`, marked with the part of the request it goes to. On an endpoint
 parameter, put the helper inside `Annotated`. ClientX reads it only there, by
-design: a helper given as a parameter's default value isn't read, and a default
-inside the helper raises `DefinitionError`, so put it after `=`::
+design: a helper as a parameter's default value raises `DefinitionError`, and so
+does a default inside the helper. Put the default's value after `=`::
 
     class UsersAPI(ClientX):
         @method.post("/users")

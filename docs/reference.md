@@ -439,7 +439,7 @@ A [plain value](requests.md#plain-values) is one Pydantic dumps to a single stri
 Each helper takes exactly [`pydantic.Field`'s arguments](https://docs.pydantic.dev/latest/api/fields/#pydantic.fields.Field). Each call's arguments are validated by them before anything is sent. See [Validating arguments](requests.md#validating-arguments).
 
 - **`alias`** is the name the value is sent under.
-- **A default** goes after `=`. Inside the helper, it raises `DefinitionError`:
+- **A default** goes after `=`, as a plain value. Inside `Annotated`, or as a helper or `Field` after `=`, it raises `DefinitionError`:
 
   ```py
   page: Annotated[int, Query()] = 1

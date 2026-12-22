@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a helper or `Field` as a parameter's default, as in `page: int = Query(1)`, raises `DefinitionError` when the class is defined. It was never documented, but it worked. With `page: int = Query()`, a required argument looked optional to type checkers. Write `page: Annotated[int, Query()] = 1` instead. See [Defaults](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#defaults).
+
 ### Fixed
 
 - An endpoint's parameter named `owner`, as in `/repos/{owner}/{repo}`, can be passed by keyword: `api.get_repo(owner="octo", repo="hello")`. Before, the call raised `TypeError`, and so did every call of the endpoint's AI tool, since a tool passes its arguments by keyword.
+- A default in a plain `Field` inside `Annotated`, as in `Annotated[int, Query(), Field(default=1)]`, raises `DefinitionError` when the class is defined, as one inside a helper does. Before, it was ignored, so a call that left the argument out raised `TypeError`.
 
 ## [0.18.1] - 2026-12-18
 
