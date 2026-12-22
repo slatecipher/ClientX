@@ -256,7 +256,7 @@ A real client soon needs more than three methods. With httpx2 you write these yo
 | Server-sent events | [`-> Iterator[ServerSentEvent]`](https://github.com/slatecipher/ClientX/blob/mainline/docs/responses.md#server-sent-events) |
 | Tools for an AI model, or an MCP server | [`list_tools(api)`](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md) |
 
-Auth, timeouts, proxies and transports stay httpx2's, since a ClientX client is an `httpx2.Client`.
+You don't give up anything from httpx2. A ClientX client is an `httpx2.Client` with your endpoints added, so you set auth, timeouts, proxies and transports the way you already do.
 
 ## When plain httpx2 is the better choice
 
