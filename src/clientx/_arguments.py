@@ -3,7 +3,8 @@
 `clientx.arguments` builds its helpers with `bind_argument`. A helper marks
 its `FieldInfo` by appending its `HttpxArgument` to the metadata. The mark
 isn't public, so how a helper marks its `FieldInfo` can change without
-breaking users. `get_httpx_argument` reads the mark for the rest of ClientX.
+breaking users. `get_httpx_argument` reads the mark for the rest of ClientX, and
+`get_send` the `Send` next to it.
 """
 
 import functools
@@ -12,7 +13,7 @@ from typing import Any
 
 from pydantic.fields import FieldInfo
 
-from clientx._types import HttpxArgument
+from clientx._types import HttpxArgument, Send
 
 
 def get_httpx_argument(field_info: object) -> HttpxArgument | None:
@@ -24,6 +25,11 @@ def get_httpx_argument(field_info: object) -> HttpxArgument | None:
     if not isinstance(field_info, FieldInfo):
         return None
     return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, HttpxArgument)), None)
+
+
+def get_send(field_info: FieldInfo) -> Send:
+    """Return the field's `Send`, or an empty one; the last one wins."""
+    return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
 
 
 def bind_argument[**P](

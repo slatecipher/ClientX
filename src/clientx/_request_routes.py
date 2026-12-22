@@ -18,6 +18,7 @@ each call without reading annotations:
   plain here.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -26,8 +27,8 @@ from pydantic.fields import FieldInfo
 from pydantic.json_schema import JsonSchemaValue
 
 from clientx._annotations import union_arms
-from clientx._arguments import get_httpx_argument
-from clientx._paths import PathPlaceholder, parse_path
+from clientx._arguments import get_httpx_argument, get_send
+from clientx._paths import PathPlaceholder
 from clientx._request_schema import has_unknown_schema, is_plain_schema, is_spread, resolve_refs, sent_key, spread_keys
 from clientx._types import HttpxArgument, Send
 
@@ -57,19 +58,21 @@ class FieldRoute:
     whole_body: bool = False
 
 
-def plan_routes(model: type[BaseModel], path_template: str, schema: JsonSchemaValue) -> tuple[FieldRoute, ...]:
+def plan_routes(
+    model: type[BaseModel], placeholders: Sequence[PathPlaceholder], schema: JsonSchemaValue
+) -> tuple[FieldRoute, ...]:
     """Return each of the request model's fields as a `FieldRoute`, in order.
 
-    `path_template` is the endpoint's final path, a resource's prefix joined
-    on, and `schema` the model's, from `request_schema`.
+    `placeholders` are the ones in the endpoint's final path, a resource's
+    prefix joined on, and `schema` is the model's, from `request_schema`.
     """
     defs: dict[str, JsonSchemaValue] = schema.get("$defs", {})
-    in_path = {part.name for part in parse_path(path_template) if isinstance(part, PathPlaceholder)}
+    in_path = {placeholder.name for placeholder in placeholders}
     fields = model.model_fields
     json_fields = [name for name, info in fields.items() if get_httpx_argument(info) is HttpxArgument.JSON]
     routes: list[FieldRoute] = []
     for name, field_info in fields.items():
-        send = _send_of(field_info)
+        send = get_send(field_info)
         if name in in_path:
             routes.append(FieldRoute(name, name, HttpxArgument.URL, send))
             continue
@@ -81,11 +84,6 @@ def plan_routes(model: type[BaseModel], path_template: str, schema: JsonSchemaVa
         whole_body = json_fields == [name] and _is_whole_json_body(field_info, field_schema, send)
         routes.append(FieldRoute(name, key, argument, send, spread_keys=keys, whole_body=whole_body))
     return tuple(routes)
-
-
-def _send_of(field_info: FieldInfo) -> Send:
-    """Return the field's `Send`, or an empty one; the last one wins."""
-    return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
 
 
 def _is_whole_json_body(field_info: FieldInfo, field_schema: JsonSchemaValue, send: Send) -> bool:

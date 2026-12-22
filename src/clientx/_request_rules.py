@@ -82,8 +82,8 @@ from clientx._annotations import (
     is_send,
     union_arms,
 )
-from clientx._arguments import get_httpx_argument
-from clientx._paths import PathPlaceholder, parse_path
+from clientx._arguments import get_httpx_argument, get_send
+from clientx._paths import PathPlaceholder
 from clientx._request_schema import (
     dumps_own_keys,
     has_unknown_schema,
@@ -138,6 +138,7 @@ _ANOTHER_TYPE = (
 # --- Entry point --------------------------------------------------------------
 def check_request_model(
     path_template: str,
+    placeholders: Sequence[PathPlaceholder],
     model: type[BaseModel],
     schema: JsonSchemaValue,
     *,
@@ -148,12 +149,12 @@ def check_request_model(
     """Raise `DefinitionError` at the first rule the model breaks.
 
     `path_template` is the endpoint's final path, a resource's prefix joined
-    on; `schema` is the model's, from `request_schema`; `is_async` says
-    whether the endpoint is `async def`, which a streamed body must match;
-    `dump_options` are the endpoint's; and `is_websocket` says whether it's
-    a `method.websocket` endpoint. The rules are in the module docstring.
+    on; `placeholders` are the ones in it; `schema` is the model's, from
+    `request_schema`; `is_async` says whether the endpoint is `async def`,
+    which a streamed body must match; `dump_options` are the endpoint's; and
+    `is_websocket` says whether it's a `method.websocket` endpoint. The rules
+    are in the module docstring.
     """
-    placeholders = [part for part in parse_path(path_template) if isinstance(part, PathPlaceholder)]
     if missing := [placeholder for placeholder in placeholders if placeholder.name not in model.model_fields]:
         raise _unfilled_placeholder_error(path_template, missing)
 
@@ -372,7 +373,7 @@ def _find_value_error(
 
     A form's JSON part takes any value: it's sent as JSON.
     """
-    if argument not in _ACCEPTS or _send_of(field_info).json_part:
+    if argument not in _ACCEPTS or get_send(field_info).json_part:
         return None
     if is_spread(field_info, argument, field_schema):
         return _find_spread_field_error(name, field_info, argument, field_schema, defs)
@@ -503,11 +504,6 @@ def _unknown_dump_error(source: str) -> DefinitionError:
         "without a serializer. Give it a PlainSerializer with a plain return_type, as in PlainSerializer(str, "
         "return_type=str), or annotate it with a plain type."
     )
-
-
-def _send_of(field_info: FieldInfo) -> Send:
-    """Return the field's `Send`, or an empty one; the last one wins."""
-    return next((meta for meta in reversed(field_info.metadata) if isinstance(meta, Send)), Send())
 
 
 # --- Files and the raw body ---------------------------------------------------
