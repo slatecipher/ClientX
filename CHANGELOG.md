@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
 ### Changed
 
 - **Breaking:** a helper or `Field` as a parameter's default, as in `page: int = Query(1)`, raises `DefinitionError` when the class is defined. It was never documented, but it worked. With `page: int = Query()`, a required argument looked optional to type checkers. Write `page: Annotated[int, Query()] = 1` instead. See [Defaults](https://github.com/slatecipher/ClientX/blob/mainline/docs/requests.md#defaults).
@@ -242,7 +244,8 @@ First public release.
 - `llms.txt`: a compact guide to ClientX's patterns and pitfalls for AI coding assistants.
 - Support for Python 3.12, 3.13 and 3.14, with inline type information (`py.typed`).
 
-[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/slatecipher/ClientX/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/slatecipher/ClientX/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/slatecipher/ClientX/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/slatecipher/ClientX/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/slatecipher/ClientX/compare/v0.16.0...v0.17.0
