@@ -24,8 +24,10 @@ checked first, on the parameters:
 - A helper or `Send` must be in the outermost `Annotated`, not nested in
   the type, as in `Annotated[str, Header()] | None`, where it would be
   ignored.
-- A helper can't set `default`: type checkers don't see it, so it goes after
-  `=`.
+- A helper or `Field` in `Annotated` can't set `default`: Python and type
+  checkers don't see it, so it goes after `=`.
+- A default can't be a helper or `Field`, as in `q: str = Query()`: Python and
+  type checkers would take a required argument for an optional one.
 - A helper's `default_factory` needs `= None`, which marks the argument
   optional for type checkers.
 - A parameter can't have a name pydantic leaves out of a model, one starting
@@ -45,6 +47,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, get_args
 
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 from clientx._annotations import contains_metadata, is_helper, is_send
@@ -88,8 +91,10 @@ def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> t
             raise _nested_helper_error(parameter.name)
         if _has_nested(parameter, is_send):
             raise _nested_send_error(parameter.name)
-        if _has_helper_default(parameter):
-            raise _helper_default_error(parameter.name)
+        if _has_default_in_annotated(parameter):
+            raise _default_in_annotated_error(parameter.name)
+        if isinstance(parameter.default, FieldInfo):
+            raise _field_as_default_error(parameter.name)
         if _has_factory_without_none_default(parameter):
             raise _factory_without_none_default_error(parameter.name)
     return arguments_model(qualname, parameters, _CONFIG)
@@ -206,15 +211,23 @@ def _nested_send_error(name: str) -> DefinitionError:
 
 
 # --- Defaults -----------------------------------------------------------------
-def _has_helper_default(parameter: ParameterInfo) -> bool:
-    field_info = parameter.clientx_field_info
-    return field_info is not None and field_info.default is not PydanticUndefined
+def _has_default_in_annotated(parameter: ParameterInfo) -> bool:
+    _, metadata = unwrap_annotated(parameter.annotation)
+    return any(isinstance(meta, FieldInfo) and meta.default is not PydanticUndefined for meta in metadata)
 
 
-def _helper_default_error(name: str) -> DefinitionError:
+def _default_in_annotated_error(name: str) -> DefinitionError:
     return DefinitionError(
-        f"Parameter {name!r} has a default inside its helper, where type checkers don't see it. Put the default "
-        "after = instead, as in page: Annotated[int, Query()] = 1."
+        f"Parameter {name!r} has a default inside its Annotated, where Python and type checkers don't see it. Put the "
+        "default after = instead, as in page: Annotated[int, Query()] = 1."
+    )
+
+
+def _field_as_default_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has a helper or Field as its default, which makes it look optional even when it's "
+        "required. Put the helper in Annotated and only the default's value after =, as in "
+        "page: Annotated[int, Query()] = 1."
     )
 
 

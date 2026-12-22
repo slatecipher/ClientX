@@ -284,12 +284,26 @@ def test_a_plain_field_inside_a_type_isnt_a_helper(mock_transport: MockTransport
     assert json.loads(only_request(sent).content) == [1, 2]
 
 
-def test_a_default_inside_a_helper_fails() -> None:
-    with pytest.raises(DefinitionError, match=re.escape("has a default inside its helper")):
+@pytest.mark.parametrize(
+    "annotation",
+    [Annotated[int, Query(default=1)], Annotated[int, Query(), Field(default=1)]],
+    ids=["helper", "plain field"],
+)
+def test_a_default_inside_annotated_fails(annotation: Any) -> None:
+    with pytest.raises(DefinitionError, match=re.escape("has a default inside its Annotated")):
 
         class API(ClientX):
             @method.get("/items")
-            def search(self, p: Annotated[int, Query(default=1)]) -> None: ...
+            def search(self, p: annotation) -> None: ...  # pyright: ignore[reportInvalidTypeForm]
+
+
+@pytest.mark.parametrize("default", [Query(), Query(1), Field(default=1)], ids=["required", "helper", "plain field"])
+def test_a_helper_or_field_as_the_default_fails(default: Any) -> None:
+    with pytest.raises(DefinitionError, match=re.escape("has a helper or Field as its default")):
+
+        class API(ClientX):
+            @method.get("/items")
+            def search(self, p: Annotated[int, Query()] = default) -> None: ...
 
 
 def test_a_default_factory_without_a_none_default_fails() -> None:

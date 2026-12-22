@@ -107,7 +107,8 @@ The helpers are built on `pydantic.Field` and take its arguments. These matter m
 ### Defaults
 
 - **A default goes after `=`,** as for any parameter: `page: Annotated[int, Query()] = 1`.
-- **Not inside the helper:** `Query(default=1)` or `Query(1)` raises `DefinitionError`, since type checkers don't see it there.
+- **Not inside `Annotated`:** `Query(default=1)`, `Query(1)` or `Field(default=1)` there raises `DefinitionError`, since type checkers don't see it.
+- **Not a helper or `Field` after `=`:** `page: int = Query(1)` raises `DefinitionError`. With `= Query()`, a required argument would look optional.
 - **A `default_factory` goes inside the helper,** with `= None` after it, so type checkers see the argument as optional. This one sends `[]` when the caller leaves it out:
 
   ```python no-check

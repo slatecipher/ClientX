@@ -69,7 +69,9 @@ The sections below list the checks by when they run. Pages that add a feature gi
   - A `Url()` parameter has no placeholder.
 - **A helper, `Send` or default is in the wrong place:**
   - A helper or `Send` is nested inside a parameter's type, or is on a model's field.
-  - A helper has a `default` inside it, or a `default_factory` without `= None` after it.
+  - A helper or `Field` in `Annotated` has a `default` inside it.
+  - A helper or `Field` is the default itself, as in `page: int = Query(1)`.
+  - A helper has a `default_factory` without `= None` after it.
   - A path parameter has a `Send`.
 - **A parameter's type is, or holds, a Pydantic secret.** Pydantic would send it as `**********`, so pass credentials with the client's `auth=`.
   - Secrets: `SecretStr`, `SecretBytes`, `Secret[...]`.
