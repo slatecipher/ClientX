@@ -22,8 +22,8 @@ another way:
   checkers don't see it, so it goes after `=`.
 - A helper or `Field` as the default, as in `q: str = Query()`: a required
   argument would look optional.
-- A helper's `default_factory` without `= None`, which marks the argument
-  optional for type checkers.
+- A `default_factory` outside the helper, as in a plain `Field`, or without
+  `= None`, which marks the argument optional for type checkers.
 - A name a model can't hold: `model_config`, one starting with `_`, or a
   `BaseModel` attribute, such as `json`. Another name with `alias=` sends the
   same key. This one goes for a `@tool` method too.
@@ -81,6 +81,8 @@ def build_request_model(qualname: str, parameters: Sequence[ParameterInfo]) -> t
             raise _default_in_annotated_error(parameter.name)
         if isinstance(parameter.default, FieldInfo):
             raise _field_as_default_error(parameter.name)
+        if _has_factory_outside_helper(parameter):
+            raise _factory_outside_helper_error(parameter.name)
         if _has_factory_without_none_default(parameter):
             raise _factory_without_none_default_error(parameter.name)
     return arguments_model(qualname, parameters, _CONFIG)
@@ -214,6 +216,21 @@ def _field_as_default_error(name: str) -> DefinitionError:
         f"Parameter {name!r} has a helper or Field as its default, which makes it look optional even when it's "
         "required. Put the helper in Annotated and only the default's value after =, as in "
         "page: Annotated[int, Query()] = 1."
+    )
+
+
+def _has_factory_outside_helper(parameter: ParameterInfo) -> bool:
+    _, metadata = unwrap_annotated(parameter.annotation)
+    return any(
+        isinstance(meta, FieldInfo) and meta.default_factory is not None and meta is not parameter.clientx_field_info
+        for meta in metadata
+    )
+
+
+def _factory_outside_helper_error(name: str) -> DefinitionError:
+    return DefinitionError(
+        f"Parameter {name!r} has a default_factory outside its helper. Put it in the helper, with = None after, as in "
+        "tags: Annotated[list[str] | None, Json(default_factory=list)] = None."
     )
 
 

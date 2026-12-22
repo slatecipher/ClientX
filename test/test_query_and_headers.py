@@ -306,6 +306,14 @@ def test_a_helper_or_field_as_the_default_fails(default: Any) -> None:
             def search(self, p: Annotated[int, Query()] = default) -> None: ...
 
 
+def test_a_default_factory_outside_the_helper_fails() -> None:
+    with pytest.raises(DefinitionError, match=re.escape("has a default_factory outside its helper")):
+
+        class API(ClientX):
+            @method.get("/items")
+            def search(self, p: Annotated[str | None, Query(), Field(default_factory=str)] = None) -> None: ...
+
+
 def test_a_default_factory_without_a_none_default_fails() -> None:
     with pytest.raises(DefinitionError, match=re.escape("has a default_factory in its helper, so its default must be")):
 
