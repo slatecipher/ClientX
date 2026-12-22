@@ -12,21 +12,21 @@ from typing import Annotated, Any
 import pytest
 from pydantic import Field
 
-from clientx import Header, Query, Send
+from clientx import Header, Query
+from clientx._arguments import get_httpx_argument
 from clientx._signature import NO_VALUE, ParameterInfo, ParameterKind, inspect_signature
 from clientx._types import HttpxArgument
 
 type UserId = Annotated[int, Field(gt=0)]
 type QueryUserId = Annotated[UserId, Query()]
 type QueryParam[T] = Annotated[T, Query()]
-type Embed = Annotated[int, Send(embed=True)]
 # Deliberately cyclic, to check that alias expansion stops.
 type Loop = Loop2  # pyright: ignore[reportGeneralTypeIssues]
 type Loop2 = Loop
 
 
 def parameter(annotation: Any) -> ParameterInfo:
-    return ParameterInfo("p", 0, ParameterKind.POSITIONAL_OR_KEYWORD, annotation=annotation)
+    return ParameterInfo("p", ParameterKind.POSITIONAL_OR_KEYWORD, annotation=annotation)
 
 
 # ParameterInfo
@@ -45,21 +45,7 @@ def parameter(annotation: Any) -> ParameterInfo:
     ],
 )
 def test_the_last_helper_in_the_outermost_annotated_counts(annotation: Any, part: HttpxArgument | None) -> None:
-    info = parameter(annotation)
-    assert info.httpx_argument is part
-    assert (info.clientx_field_info is None) is (part is None)
-
-
-@pytest.mark.parametrize(
-    ("annotation", "send"),
-    [
-        pytest.param(Annotated[int, Send(embed=True)], Send(embed=True), id="one"),
-        pytest.param(Annotated[int, Send(embed=True), Send(embed=False)], Send(embed=False), id="the last of two"),
-        pytest.param(Annotated[Embed, Send(embed=False)], Send(embed=False), id="the parameter's over an alias's"),
-    ],
-)
-def test_the_last_send_in_the_outermost_annotated_counts(annotation: Any, send: Send) -> None:
-    assert parameter(annotation).send == send
+    assert get_httpx_argument(parameter(annotation).clientx_field_info) is part
 
 
 @pytest.mark.parametrize(
@@ -88,15 +74,14 @@ def test_inspect_signature_describes_every_parameter() -> None:
         return ""
 
     info = inspect_signature(endpoint)
-    assert [(p.name, p.position, p.kind, p.default) for p in info.parameters] == [
-        ("self", 0, ParameterKind.POSITIONAL_ONLY, NO_VALUE),
-        ("user_id", 1, ParameterKind.POSITIONAL_ONLY, NO_VALUE),
-        ("page", 2, ParameterKind.POSITIONAL_OR_KEYWORD, 1),
-        ("verbose", 3, ParameterKind.KEYWORD_ONLY, False),
+    assert [(p.name, p.kind, p.default) for p in info.parameters] == [
+        ("self", ParameterKind.POSITIONAL_ONLY, NO_VALUE),
+        ("user_id", ParameterKind.POSITIONAL_ONLY, NO_VALUE),
+        ("page", ParameterKind.POSITIONAL_OR_KEYWORD, 1),
+        ("verbose", ParameterKind.KEYWORD_ONLY, False),
     ]
     assert (info.name, info.doc, info.is_async, info.returns.base_type) == ("endpoint", "Fetch a user.", False, str)
     assert info.qualname.endswith("<locals>.endpoint")
-    assert info.module == __name__
 
 
 def test_string_annotations_are_resolved_with_their_metadata() -> None:
@@ -105,7 +90,7 @@ def test_string_annotations_are_resolved_with_their_metadata() -> None:
     def endpoint(self: "object", user_id: "QueryUserId") -> "None": ...
 
     info = inspect_signature(endpoint)
-    assert info.parameters[1].httpx_argument is HttpxArgument.PARAMS
+    assert get_httpx_argument(info.parameters[1].clientx_field_info) is HttpxArgument.PARAMS
     assert info.parameters[1].base_type is int
     assert info.returns.annotation is NoneType
 
@@ -127,15 +112,13 @@ def test_a_wrapped_function_is_read_through_its_wrapper() -> None:
 
     info = inspect_signature(wrapper)
     assert info.is_async
-    assert info.parameters[1].httpx_argument is HttpxArgument.PARAMS
+    assert get_httpx_argument(info.parameters[1].clientx_field_info) is HttpxArgument.PARAMS
 
 
-def test_returns_keeps_the_annotations_metadata() -> None:
+def test_a_return_alias_is_expanded() -> None:
     def endpoint(self: object) -> UserId: ...
 
-    returns = inspect_signature(endpoint).returns
-    assert returns.base_type is int
-    assert [type(item).__name__ for item in returns.metadata] == ["FieldInfo"]
+    assert inspect_signature(endpoint).returns.base_type is int
 
 
 def test_bind_returns_only_what_was_passed() -> None:
