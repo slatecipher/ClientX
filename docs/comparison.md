@@ -1,6 +1,11 @@
-# ClientX or plain httpx2
+# ClientX and httpx2
 
-ClientX is built on httpx2, and you can write a good client with httpx2 alone. This page shows the same small client both ways, what ClientX changes, and when it isn't worth adding.
+ClientX extends httpx2, and isn't a competitor to it. A ClientX client is an `httpx2.Client` with your endpoints added:
+
+- **httpx2 does the HTTP.** It sends every request, and you set auth, timeouts, proxies and transports the way you already do.
+- **ClientX adds a layer for describing an API.** It turns typed method declarations into httpx2 requests, and the responses into your models.
+
+So the choice isn't between the two, but whether that layer is worth adding. You can write a good client with httpx2 alone. This page shows the same small client both ways, what ClientX adds, and when httpx2 alone is enough.
 
 ## The same client, both ways
 
@@ -79,7 +84,7 @@ class ExampleAPI(ClientX):
 
 Both send the same requests and return the same models. In both, a type checker knows that `get_user` takes a `str` and returns a `User`.
 
-## What ClientX changes
+## What ClientX adds
 
 - **Each endpoint is only its contract.** The path, the parameters and the return type are all there is to read, and nothing else can drift from them.
 - **The steps that are easy to forget are done for you.** Those are quoting a path value, leaving out a `None`, and checking the status.
@@ -106,9 +111,7 @@ A real client soon needs more than three methods. With httpx2 you write these yo
 | Server-sent events | [`-> Iterator[ServerSentEvent]`](responses.md#server-sent-events) |
 | Tools for an AI model, or an MCP server | [`list_tools(api)`](tools.md) |
 
-You don't give up anything from httpx2. A ClientX client is an `httpx2.Client` with your endpoints added, so you set auth, timeouts, proxies and transports the way you already do.
-
-## When plain httpx2 is the better choice
+## When httpx2 alone is enough
 
 - **You make one or two calls.** A script is shorter with `httpx2.get(...)`, and has one less dependency.
 - **The API already has a good client.** Use that, unless it lacks something you need.
