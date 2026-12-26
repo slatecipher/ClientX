@@ -147,6 +147,7 @@ The pages, in the order a client is built: layout, models, the client class, end
 
 - [An LLM API client](https://github.com/slatecipher/ClientX/blob/mainline/docs/example-llm-client.md): a client for OpenRouter's chat API, built step by step: bearer auth, typed responses and errors, retries, streaming, and tools
 - [gravitywell](https://github.com/slatecipher/gravitywell): a full client for the Pi-hole v6 REST API: sync and async clients with resources, an `httpx2.Auth` that manages the API session, `@tool` methods that gather several endpoints, and an MCP server on `clientx.fastmcp`
+- [siteline](https://github.com/slatecipher/siteline): a third-party client for UniFi's Network, Protect and Site Manager APIs: a package for each API, resources loaded on first use with `lazy_resource`, WebSocket subscriptions, and one MCP server for all three on `clientx.fastmcp`
 
 ## Optional
 
