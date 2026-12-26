@@ -171,6 +171,7 @@ The [guide](https://github.com/slatecipher/ClientX/blob/mainline/docs/README.md)
 ## Built with ClientX
 
 - [gravitywell](https://github.com/slatecipher/gravitywell): a typed client for the Pi-hole v6 REST API, sync and async, with AI tools and an MCP server.
+- [siteline](https://github.com/slatecipher/siteline): a third-party, typed client for UniFi's Network, Protect and Site Manager APIs, sync and async, with AI tools and an MCP server.
 
 ## Development
 
