@@ -427,6 +427,115 @@ The server's tools are `product` and `shipping_days`. Everything else, such as t
 > In Python, FastMCP 4 names the hints in snake case, on the tool's `annotations`. Its camelCase attributes are deprecated.
 > - Names: `read_only_hint`, `destructive_hint`, `idempotent_hint`.
 
+### Serving your own FastAPI app
+
+To give a model part of your own FastAPI app, write a client with only the endpoints it needs. httpx2's `ASGITransport` calls the app in-process, and the client reuses the app's models:
+
+<!-- docs_src/tools/fastapi_app.py -->
+```python
+from typing import Annotated
+
+from clientx import AsyncClientX, Json, method
+from clientx.fastmcp import fastmcp_tool
+from clientx.tools import list_tools
+from fastapi import FastAPI
+from fastmcp import FastMCP
+from httpx2 import ASGITransport
+from pydantic import BaseModel
+
+
+class NewOrder(BaseModel):
+    product: str
+    quantity: int = 1
+
+
+class Order(NewOrder):
+    id: int
+
+
+app = FastAPI()
+
+
+@app.get("/orders/{order_id}")
+async def read_order(order_id: int) -> Order:
+    return Order(id=order_id, product="mug")
+
+
+@app.post("/orders")
+async def add_order(order: NewOrder) -> Order:
+    return Order(id=2, **order.model_dump())
+
+
+@app.delete("/orders/{order_id}")
+async def remove_order(order_id: int) -> None: ...
+
+
+class ShopTools(AsyncClientX, base_url="http://shop"):
+    @method.get("/orders/{order_id}")
+    async def retrieve_order(self, order_id: int) -> Order:
+        """Fetch an order, with its product and quantity."""
+        ...
+
+    @method.post("/orders")
+    async def create_order(self, order: Annotated[NewOrder, Json()]) -> Order:
+        """Place an order. Confirm the quantity with the user first."""
+        ...
+
+
+api = ShopTools(transport=ASGITransport(app=app))
+server = FastMCP("shop", tools=[fastmcp_tool(tool) for tool in list_tools(api)])
+
+if __name__ == "__main__":
+    server.run()
+```
+
+The model gets `retrieve_order` and `create_order`. It can't delete an order, since the client has no endpoint for it.
+
+You declare each endpoint twice, so this suits a chosen few. To convert a whole app, use FastMCP's [`from_fastapi`](https://gofastmcp.com/integrations/fastapi).
+
+> [!NOTE]
+> `ASGITransport` doesn't run the app's `lifespan`. If the app opens a database there, for example, run its lifespan yourself or call the app over HTTP.
+
+### Combining a FastAPI app's endpoints
+
+When a task takes several calls, give the model one `@tool` method that makes them all:
+
+<!-- docs_src/tools/fastapi_tool_method.py -->
+```python
+from typing import Annotated
+
+from clientx import AsyncClientX, Json, method
+from clientx.tools import tool
+from pydantic import BaseModel
+
+
+class NewOrder(BaseModel):
+    product: str
+    quantity: int = 1
+
+
+class Order(NewOrder):
+    id: int
+
+
+class ShopTools(AsyncClientX, base_url="http://shop"):
+    @method.get("/orders/{order_id}")
+    async def retrieve_order(self, order_id: int) -> Order:
+        """Fetch an order, with its product and quantity."""
+        ...
+
+    @method.post("/orders")
+    async def _create_order(self, order: Annotated[NewOrder, Json()]) -> Order: ...
+
+    @tool()
+    async def reorder(self, order_id: int) -> Order:
+        """Place a past order again, with the same product and quantity."""
+        past = await self.retrieve_order(order_id)
+        return await self._create_order(NewOrder(product=past.product, quantity=past.quantity))
+```
+
+The model gets `retrieve_order` and `reorder`. `_create_order` is private, so the model can only repeat a past order. See [Tools that aren't endpoints](#tools-that-arent-endpoints).
+
 ## Choosing tools
 
 A model can call any tool you register, so register only what it should use. To choose in the class itself, tag the endpoints a model should use, or a whole resource. Then keep the tools with that tag:

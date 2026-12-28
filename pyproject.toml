@@ -48,6 +48,8 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    # docs_src/tools/fastapi_app.py serves a FastAPI app's endpoints as tools.
+    "fastapi>=0.169.1",
     "fastmcp>=4.2.0",
     # scripts/api_reference.py reads the docstrings for docs/reference.md (make docs).
     "griffe>=2.4.1",

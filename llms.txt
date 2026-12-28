@@ -146,7 +146,7 @@ The pages, in the order a client is built: layout, models, the client class, end
 - [Errors](https://github.com/slatecipher/ClientX/blob/mainline/docs/errors.md): every error ClientX raises, and when
 - [Async clients](https://github.com/slatecipher/ClientX/blob/mainline/docs/async.md): `AsyncClientX` and `AsyncResource`, keeping sync and async parts apart, transports, hooks and auth, streaming, pages, testing
 - [Testing](https://github.com/slatecipher/ClientX/blob/mainline/docs/testing.md): `MockTransport`, checking what a call sends, choosing what comes back, answering by endpoint
-- [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): which endpoints become tools, descriptions, calling tools, errors, frameworks and FastMCP, choosing tools, hints, `@tool` methods, serving many users
+- [AI tools](https://github.com/slatecipher/ClientX/blob/mainline/docs/tools.md): which endpoints become tools, descriptions, calling tools, errors, frameworks and FastMCP, serving your own FastAPI app, choosing tools, hints, `@tool` methods, serving many users
 - [API reference](https://github.com/slatecipher/ClientX/blob/mainline/docs/reference.md): every public name, its signature, arguments and defaults
 - [CHANGELOG](https://github.com/slatecipher/ClientX/blob/mainline/CHANGELOG.md): changes in each release; before 1.0, the API may change between minor versions
 
