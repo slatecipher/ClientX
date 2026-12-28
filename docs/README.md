@@ -32,7 +32,7 @@ One page per topic. Start with the [README](../README.md) for an overview, insta
 ## AI tools
 
 - **[AI tools](tools.md):** give a client's endpoints to a model as tools.
-  - Sections: [Which endpoints become tools](tools.md#which-endpoints-become-tools), [Descriptions](tools.md#descriptions), [Calling a tool](tools.md#calling-a-tool), [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp), [Choosing tools](tools.md#choosing-tools), [Hints](tools.md#hints), [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints), [Serving many users](tools.md#serving-many-users).
+  - Sections: [Which endpoints become tools](tools.md#which-endpoints-become-tools), [Descriptions](tools.md#descriptions), [Calling a tool](tools.md#calling-a-tool), [Serving tools with FastMCP](tools.md#serving-tools-with-fastmcp), [Serving your own FastAPI app](tools.md#serving-your-own-fastapi-app), [Choosing tools](tools.md#choosing-tools), [Hints](tools.md#hints), [Tools that aren't endpoints](tools.md#tools-that-arent-endpoints), [Serving many users](tools.md#serving-many-users).
 - **[Example: an LLM API client](example-llm-client.md):** a client for OpenRouter's chat API, step by step.
   - Sections: [The client](example-llm-client.md#the-client), [Streaming](example-llm-client.md#streaming), [Giving the model tools](example-llm-client.md#giving-the-model-tools).
 
