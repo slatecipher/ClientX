@@ -491,7 +491,10 @@ if __name__ == "__main__":
 
 The model gets `retrieve_order` and `create_order`. It can't delete an order, since the client has no endpoint for it.
 
-You declare each endpoint twice, so this suits a chosen few. To convert a whole app, use FastMCP's [`from_fastapi`](https://gofastmcp.com/integrations/fastapi).
+Each call goes through the app, so its authentication, validation and middleware still run. The cost is declaring each endpoint twice, so this suits a chosen few:
+
+- **To convert a whole app,** use FastMCP's [`from_fastapi`](https://gofastmcp.com/integrations/fastapi).
+- **If your logic is in functions you can import,** call them from FastMCP's own `@server.tool` functions instead.
 
 > [!NOTE]
 > `ASGITransport` doesn't run the app's `lifespan`. If the app opens a database there, for example, run its lifespan yourself or call the app over HTTP.
