@@ -4,7 +4,6 @@ from clientx import AsyncClientX, Json, method
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import list_tools
 from fastapi import FastAPI
-from fastmcp import FastMCP
 from httpx2 import ASGITransport
 from pydantic import BaseModel
 
@@ -19,6 +18,7 @@ class Order(NewOrder):
 
 
 app = FastAPI()
+mcp = app.mcp()
 
 
 @app.get("/orders/{order_id}")
@@ -48,7 +48,5 @@ class ShopTools(AsyncClientX, base_url="http://shop"):
 
 
 api = ShopTools(transport=ASGITransport(app=app))
-server = FastMCP("shop", tools=[fastmcp_tool(tool) for tool in list_tools(api)])
-
-if __name__ == "__main__":
-    server.run()
+for tool in list_tools(api):
+    mcp.add_tool(fastmcp_tool(tool))

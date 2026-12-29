@@ -429,7 +429,11 @@ The server's tools are `product` and `shipping_days`. Everything else, such as t
 
 ### Serving your own FastAPI app
 
-To give a model part of your own FastAPI app, write a client with only the endpoints it needs. httpx2's `ASGITransport` calls the app in-process, and the client reuses the app's models:
+To give a model part of your own FastAPI app, write a client with only the endpoints it needs. FastAPI's [`app.mcp()`](https://fastapi.tiangolo.com/tutorial/mcp/) serves its tools at `/mcp`, and httpx2's `ASGITransport` calls the app in-process. It needs FastAPI 0.169 or later:
+
+```bash
+pip install "fastapi[standard,mcp]" "clientx[fastmcp]"
+```
 
 <!-- docs_src/tools/fastapi_app.py -->
 ```python
@@ -439,7 +443,6 @@ from clientx import AsyncClientX, Json, method
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import list_tools
 from fastapi import FastAPI
-from fastmcp import FastMCP
 from httpx2 import ASGITransport
 from pydantic import BaseModel
 
@@ -454,6 +457,7 @@ class Order(NewOrder):
 
 
 app = FastAPI()
+mcp = app.mcp()
 
 
 @app.get("/orders/{order_id}")
@@ -483,25 +487,23 @@ class ShopTools(AsyncClientX, base_url="http://shop"):
 
 
 api = ShopTools(transport=ASGITransport(app=app))
-server = FastMCP("shop", tools=[fastmcp_tool(tool) for tool in list_tools(api)])
-
-if __name__ == "__main__":
-    server.run()
+for tool in list_tools(api):
+    mcp.add_tool(fastmcp_tool(tool))
 ```
 
-The model gets `retrieve_order` and `create_order`. It can't delete an order, since the client has no endpoint for it.
+The model gets `retrieve_order` and `create_order`. It can't delete an order, since the client has no endpoint for it. The client reuses the app's models, so you declare those once.
 
 Each call goes through the app, so its authentication, validation and middleware still run. The cost is declaring each endpoint twice, so this suits a chosen few:
 
 - **To convert a whole app,** use FastMCP's [`from_fastapi`](https://gofastmcp.com/integrations/fastapi).
-- **If your logic is in functions you can import,** call them from FastMCP's own `@server.tool` functions instead.
+- **If a function needs no dependencies,** FastAPI's own `@mcp.tool` is simpler. FastAPI's dependencies, such as a login check, [don't run for it](https://fastapi.tiangolo.com/tutorial/mcp/#dependencies-and-authentication).
 
 > [!NOTE]
-> `ASGITransport` doesn't run the app's `lifespan`. If the app opens a database there, for example, run its lifespan yourself or call the app over HTTP.
+> State the app's `lifespan` yields doesn't reach a tool's request, so `request.state` lacks it. Keep it on `app.state` instead.
 
 ### Sending the user's token to your FastAPI app
 
-The app's own authentication still applies to each tool call, so give the client an `auth=` the app accepts. When users sign in to the server, send the app the token of the one who's calling:
+The app's own authentication still applies to each tool call, so give the client an `auth=` the app accepts. When users sign in to the MCP server, send the app the token of the one who's calling:
 
 <!-- docs_src/tools/fastapi_auth.py -->
 ```python
@@ -512,7 +514,6 @@ from clientx import AsyncClientX, Auth, Request, Response, method
 from clientx.fastmcp import fastmcp_tool
 from clientx.tools import list_tools
 from fastapi import FastAPI
-from fastmcp import FastMCP
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.server.dependencies import get_access_token
 from httpx2 import ASGITransport
@@ -525,6 +526,13 @@ class Order(BaseModel):
 
 
 app = FastAPI()  # Your app, whose endpoints check the token.
+mcp = app.mcp(
+    auth=JWTVerifier(
+        jwks_uri="https://auth.example.com/.well-known/jwks.json",
+        issuer="https://auth.example.com",
+        audience="https://shop.example.com",
+    )
+)
 
 
 class ShopTools(AsyncClientX, base_url="http://shop"):
@@ -540,7 +548,7 @@ class CallerAuth(Auth):
     def auth_flow(self, request: Request) -> Generator[Request, Response]:
         caller = get_access_token()
         if caller is None:
-            raise RuntimeError("No signed-in user: give the server auth=.")
+            raise RuntimeError("No signed-in user: give app.mcp() auth=.")
         request.headers["Authorization"] = f"Bearer {caller.token}"
         yield request
 
@@ -548,21 +556,11 @@ class CallerAuth(Auth):
 # The users share the client, so it keeps no cookies.
 no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
 api = ShopTools(transport=ASGITransport(app=app), auth=CallerAuth(), cookies=no_cookies)
-server = FastMCP(
-    "shop",
-    auth=JWTVerifier(
-        jwks_uri="https://auth.example.com/.well-known/jwks.json",
-        issuer="https://auth.example.com",
-        audience="https://shop.example.com",
-    ),
-    tools=[fastmcp_tool(tool) for tool in list_tools(api)],
-)
-
-if __name__ == "__main__":
-    server.run(transport="http")
+for tool in list_tools(api):
+    mcp.add_tool(fastmcp_tool(tool))
 ```
 
-The server and the app both check the token, so it must be issued for both, as when they're one service.
+The MCP server and the app both check the token, so it must be issued for both. Here they're one service.
 
 > [!NOTE]
 > If the app is a separate service, MCP forbids passing the user's token on to it. Send a token stored for each user instead: see [Serving many users](#serving-many-users).
